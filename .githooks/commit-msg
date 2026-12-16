@@ -36,7 +36,13 @@ if os.environ.get("GIT_EDITOR") != ":":
     preview = re.search(rb"(?m)^# ------------------------ >8 ------------------------\r?\n"
                         rb"(?:#[^\n]*\n)*diff --git ", message)
     if preview:
-        message = message[:preview.start()]
+        # An edited -m can contain a pasted preview. Drop only patch lines
+        # and path-bearing metadata. Keep unprefixed trailers for validation.
+        tail = message[preview.start():].split(b"\n")
+        patch = (b"+", b"-", b" ", b"@@ ", b"diff --git ", b"Binary files ",
+                 b"rename from ", b"rename to ", b"copy from ", b"copy to ")
+        message = message[:preview.start()] + b"\n".join(
+            line for line in tail if not line.startswith(patch))
 
 subject = True
 for line in message.split(b"\n"):

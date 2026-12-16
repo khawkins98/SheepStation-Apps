@@ -39,3 +39,9 @@ its own installation.
 The hook checks ASCII, subject length and common assistant names, accounts
 and footers. Local hooks cannot identify every alias, enforce PR text or
 check a squash commit created on GitHub. Review these manually.
+
+For editor commits with `git commit -v` or `-vv`, the hook recognizes Git's
+default `#` comment and scissors format. It skips standard patch lines but
+still checks unprefixed trailers below the marker. Custom comment characters
+and diff prefixes are unsupported. If a preview is pasted into a message,
+review the final text for lines that look like patch content.

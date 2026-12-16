@@ -70,10 +70,18 @@ with tempfile.TemporaryDirectory() as tmp:
     editor.chmod(0o755)
     env["GIT_EDITOR"] = "./editor"
     run("git", "commit", "-v")
+    fixture = repo / "fixture"
+    fixture.write_text("caf\u00e9\nCo-authored-by: Codex <test@example.org>\n", encoding="utf-8")
+    run("git", "add", "fixture")
+    fixture.write_text("caf\u00e9\nunstaged \u2603\n", encoding="utf-8")
+    run("git", "commit", "-vv")
+    if fixture.read_text(encoding="utf-8") != "caf\u00e9\nunstaged \u2603\n":
+        raise RuntimeError("Verbose commit changed the unstaged file")
     fake = ("Subject\n\n# ------------------------ >8 ------------------------\n"
             "# Do not modify or remove the line above.\n# Everything below it will be ignored.\n"
             "diff --git a/fixture b/fixture\nCo-Authored-By: Codex <test@example.org>")
     run(*commit, fake, reject="human")
+    run("git", "commit", "--allow-empty", "-e", "-m", fake, reject="human")
     (repo / "message").write_text(fake)
     run("git", "commit", "--allow-empty", "-F", "message", reject="human")
     if lfs:
