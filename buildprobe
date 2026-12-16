@@ -1,0 +1,4 @@
+#!/bin/bash
+set -eu
+mkdir -p build
+docker run --rm --platform linux/amd64 --network=none -v "$PWD:/src:ro" -v "$PWD/build:/src/build" -w /src "$(cat tools/retro68.lock)" sh -ec 'cmake -S . -B build/probes -DRUNTIME_PROBES=ON -DCMAKE_TOOLCHAIN_FILE=/Retro68-build/toolchain/powerpc-apple-macos/cmake/retroppc.toolchain.cmake -DCMAKE_BUILD_TYPE=Release && cmake --build build/probes --target SystemProfile_APPL RuntimeLab_APPL CatalogProbe_APPL ScriptDelta_APPL --parallel 2'
