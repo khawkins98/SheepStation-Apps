@@ -49,8 +49,11 @@ with tempfile.TemporaryDirectory() as tmp:
     commit = ("git", "commit", "--allow-empty", "-m")
     run(*commit, "x" * 72 + "\n\nCo-authored-by: Claude Shannon <test@example.org>")
     for name in ("Claude", "AI Assistant", "Copilot", "ChatGPT", "GPT-5", "Codex",
-                 "Gemini", "Cursor", "Claude Opus 4.5", "OpenAI Codex"):
+                 "Gemini", "Cursor", "Claude Opus 4.5", "OpenAI Codex", "Gemini CLI",
+                 "Gemini Code Assist", "Codex CLI", "GitHub Copilot Chat", "Cursor AI",
+                 "Claude Code [bot]", "Claude Code (model)", "Claude Code[bot]"):
         run(*commit, f"Test\n\n  CO-authored-by: {name} <bot@example.org>", reject="human")
+    run(*commit, "Test\n\nCo-Authored-By: ChatGPT", reject="human")
     run(*commit, "Test\n\nCo-Authored-By: Alias <noreply@anthropic.com>", reject="human")
     for line in ("Claude-Session: private", "https://claude.ai/code/session",
                  "Generated with [Claude Code](link)"):

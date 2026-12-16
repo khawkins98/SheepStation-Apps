@@ -13,10 +13,11 @@ def reject(reason):
 # Check the whole credit line so a human such as Claude Shannon can still
 # be credited. Tool accounts can also appear with a custom display name.
 tool = re.compile(
-    r"(?:claude(?: code| opus| sonnet| haiku)?|(?:openai )?(?:codex|chatgpt|gpt)"
-    r"|(?:github )?copilot|(?:google )?(?:gemini|antigravity)|cursor(?: agent)?"
+    r"(?:claude(?: code| opus| sonnet| haiku)?|(?:openai )?(?:codex(?: cli)?|chatgpt|gpt)"
+    r"|(?:github )?copilot(?: chat)?|(?:google )?(?:gemini(?: cli| code assist)?|antigravity)"
+    r"|cursor(?: ai| agent)?"
     r"|ai(?: assistant| agent)?|aider|devin|windsurf)"
-    r"(?:[ -]?[0-9][\w. -]*)?(?:\[bot\]| \(.*\))?", re.I)
+    r"(?:[ -]?[0-9][\w. -]*)?(?: \(.*\))?(?: ?\[bot\])?", re.I)
 account = re.compile(
     r"(?:noreply|no-reply|claude)@anthropic\.com|(?:codex|noreply)@openai\.com"
     r"|(?:\d+\+)?(?:copilot|copilot-swe-agent|claude|codex|cursor|gemini-code-assist)"
