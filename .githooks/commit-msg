@@ -1,0 +1,44 @@
+#!/usr/bin/env python3
+"""SheepStation commit conventions. Install with python3 tools/install-hooks.py."""
+
+import re
+import sys
+from pathlib import Path
+
+
+def reject(reason):
+    sys.exit(f"commit-msg: {reason}. See CONTRIBUTING.md.")
+
+
+# Check the whole credit line so a human such as Claude Shannon can still
+# be credited. Tool accounts can also appear with a custom display name.
+tool = re.compile(
+    r"(?:claude(?: code| opus| sonnet| haiku)?|(?:openai )?(?:codex|chatgpt|gpt)"
+    r"|(?:github )?copilot|(?:google )?(?:gemini|antigravity)|cursor(?: agent)?"
+    r"|ai(?: assistant| agent)?|aider|devin|windsurf)"
+    r"(?:[ -]?[0-9][\w. -]*)?(?:\[bot\]| \(.*\))?", re.I)
+account = re.compile(
+    r"(?:noreply|no-reply|claude)@anthropic\.com|(?:codex|noreply)@openai\.com"
+    r"|(?:\d+\+)?(?:copilot|copilot-swe-agent|claude|codex|cursor|gemini-code-assist)"
+    r"(?:\[bot\])?@users\.noreply\.github\.com", re.I)
+footer = re.compile(
+    r"claude\.ai/code|^\s*(?:claude|codex|gemini)-session\s*:"
+    r"|generated\s+with\s+(?:\[|claude|codex|copilot|gemini|chatgpt|cursor)", re.I)
+
+subject = True
+for line in Path(sys.argv[1]).read_bytes().split(b"\n"):
+    if line.startswith(b"#") or not line.strip(b" \t\r"):
+        continue
+    if re.search(rb"[^\t\r -~]", line):
+        reject("use plain ASCII in commit messages")
+    text = line.rstrip(b"\r").decode("ascii")
+    if subject and len(text) > 72:
+        reject("keep the subject to 72 characters or fewer")
+    subject = False
+    if footer.search(text):
+        reject("remove assistant session links and generated footers")
+    credit = re.match(r"\s*co-authored-by\s*:\s*(.*)", text, re.I)
+    if credit:
+        name, _, address = credit[1].partition("<")
+        if tool.fullmatch(" ".join(name.split())) or account.fullmatch(address.strip(" >\t")):
+            reject("credit human co-authors only")

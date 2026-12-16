@@ -1,0 +1,70 @@
+"""Exercise the hook in a disposable clone, never against the caller's index."""
+
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+root = Path(__file__).resolve().parents[1]
+env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull)
+
+
+def run(*args, reject=None):
+    cmd = subprocess.run(args, cwd=repo, env=env, capture_output=True, text=True)
+    if reject is None:
+        cmd.check_returncode()
+    elif not cmd.returncode or reject not in cmd.stderr:
+        raise RuntimeError(f"Expected {reject!r} from {args}: {cmd.stderr}")
+
+
+with tempfile.TemporaryDirectory() as tmp:
+    repo = Path(tmp)
+    run("git", "init", "-q")
+    run("git", "config", "user.name", "Test")
+    run("git", "config", "user.email", "test@example.org")
+    lfs = "--lfs" in sys.argv
+    hooks = repo / ".git/hooks"
+    if lfs:
+        run("git", "lfs", "install", "--local")
+        original = {name: (hooks / name).read_bytes() for name in
+                    ("pre-push", "post-commit", "post-checkout", "post-merge")}
+    shutil.copytree(root / ".githooks", repo / ".githooks")
+    (repo / "tools").mkdir()
+    shutil.copy(root / "tools/install-hooks.py", repo / "tools")
+    install = (sys.executable, "tools/install-hooks.py")
+    run("git", "config", "core.hooksPath", "custom")
+    run(*install, reject="Custom hook path")
+    run("git", "config", "--unset", "core.hooksPath")
+    target = hooks / "commit-msg"
+    target.write_text("custom")
+    run(*install, reject="Refusing to overwrite")
+    if target.read_text() != "custom":
+        raise RuntimeError("Replaced custom hook")
+    target.unlink()
+    run(*install)
+    run(*install)
+    commit = ("git", "commit", "--allow-empty", "-m")
+    run(*commit, "x" * 72 + "\n\nCo-authored-by: Claude Shannon <test@example.org>")
+    for name in ("Claude", "AI Assistant", "Copilot", "ChatGPT", "GPT-5", "Codex",
+                 "Gemini", "Cursor", "Claude Opus 4.5", "OpenAI Codex"):
+        run(*commit, f"Test\n\n  CO-authored-by: {name} <bot@example.org>", reject="human")
+    run(*commit, "Test\n\nCo-Authored-By: Alias <noreply@anthropic.com>", reject="human")
+    for line in ("Claude-Session: private", "https://claude.ai/code/session",
+                 "Generated with [Claude Code](link)"):
+        run(*commit, "Test\n\n" + line, reject="session")
+    run(*commit, "x" * 73, reject="72")
+    run(*commit, "Test\n\n\u2603", reject="ASCII")
+    if lfs:
+        for name, data in original.items():
+            hook = hooks / name
+            if hook.read_bytes() != data or not os.access(hook, os.X_OK):
+                raise RuntimeError(f"Changed LFS hook {name}")
+        run("git", "lfs", "track", "*.bin")
+        (repo / "test.bin").write_bytes(b"fixture")
+        run("git", "add", ".gitattributes", "test.bin")
+        run(*commit, "Track a fixture")
+        run("git", "lfs", "fsck")
+print("Commit guard OK" + (" with Git LFS" if lfs else ""))
