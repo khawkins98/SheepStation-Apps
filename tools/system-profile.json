@@ -1,0 +1,23 @@
+{
+  "profile": "macos922-en-v1",
+  "components": [
+    {
+      "file": "AppleScript_1.8.3.smi.hqx",
+      "bytes": 2190354,
+      "sha256": "bf22dc07dec67518ecab2fdd18ed660b69a6344304259d4c43f34306040ad00b",
+      "url": null,
+      "member": "AppleScript 1.8.3.smi",
+      "type": "APPLoneb",
+      "macbinary": "f0946445ae8b7bc8fb0b206edcfacb666c5f57d4305f562d04dd1418930efb90"
+    },
+    {
+      "file": "CarbonLib_161.sit",
+      "bytes": 1710580,
+      "sha256": "7fa43763ef6d52e327473c5d935623f20118f3a50e6d0db0da2493ef05831848",
+      "url": null,
+      "member": "CarbonLib_161/CarbonLib",
+      "type": "INITcbon",
+      "macbinary": "8a5faee4c49295fe03e4b5a079e1724515ec54298711d0945c4d7b37406412df"
+    }
+  ]
+}

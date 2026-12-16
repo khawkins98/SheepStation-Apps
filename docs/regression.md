@@ -1,0 +1,104 @@
+# Regression and migration guide
+
+## Host checks
+
+Use a clean local commit, the [build prerequisites](../README.md) and a cached pinned compiler. Run `make regression` from Apps. It creates two temporary local clones under build, checks out the same commit, runs the fixture and stream tests, packages CueSheet, the default 14 applications and their native installer, and checks all packaged application and document icons. It mutates disposable copies of the disc, application and manifest. Each change must fail for the expected reason. The final comparison checks both forks, Finder metadata, versions of the build tools recorded in the manifests and the generated clips. The temporary builds are discarded. Existing out directories stay untouched.
+
+The compiler probe prints an expected invalid initializer diagnostic for the unmodified PowerPC declaration. It also requires successful compilation with SheepKit on PPC and the stock scalar declaration on 68K. Investigate any change before updating the toolchain. This probe cannot establish runtime compatibility.
+
+For PressView use two independent clean checkouts of the same commit. In each, run `CLASSIC_SDK=/path/to/classic-sdk make extended`. In the first checkout run the following command using its trusted manifest digest.
+
+```sh
+python3 tests/suite.py out/extended --negative --pin "${digest:?Set the trusted manifest digest}" --compare "$second/out/extended"
+```
+
+Record hashes for each delivered image. Comparing payloads allows the envelopes to differ. Check the [artwork procedure](artwork.md) separately when changing a master. A successful host run leaves guest behavior unmeasured.
+
+## Application migration
+
+1. List authored sources, original resources, creator and file types, dependencies, licenses, fixture inputs and working limitations. Remove lab paths, host-share requirements and private SDK material. Keep optional projects separate.
+2. Select the SheepKit event loop, use the narrow PPC overrides and add the target to the appropriate build file. Keep app-specific logic local until the next consumer demonstrates the need for sharing.
+3. Declare the application and any companions in [suite packaging](../tools/suite.py). Check layout, case, both forks, distinct creator codes, Finder flags and generated resources. Exclude alternate test builds and helper tools. Document the first useful task in [family.md](family.md).
+4. Run the host checks above. Use an owned guest and disposable writable fixtures for the following checks. Preserve the prior candidate. Keep private captures, IDE files and disks outside Git.
+5. Record results for that revision. Carry a failed attempt and its retry separately. Report partial coverage explicitly and link follow-ups before closing a tracker.
+
+## Guest checks
+
+For each appearance use a separate writable Mac OS 9.2.2 clone. Record guest version, ROM, memory, theme, source commit, manifest digest, image SHA-256, network and host-share settings. Give the target a distinct name. In Finder copy the complete Applications folder into an empty location, eject the disc, confirm the absence of a Unix volume and launch from the copy. Never replace a system Applications folder. Use the same image on Platinum and Onyx.
+
+| Workflow | Required observation |
+| --- | --- |
+| CueSheet | Follow [the document and audio procedure](guest-test.md) using Applications/Player and Applications/Cues for suite media. Test Finder open and drop, Hold after relaunch, recent scores, missing sound recovery and [long playback](stream.md). Keep test media separate. |
+| SheepShell, SheepDisk, ScriptDeck | Compare the direct-child report to known inputs. Check logical fork sizes and Finder reveal. Cancel a long scan and retry. Use [the investigation procedure](investigations.md) to check handoff, baseline changes and scripted selection. |
+| SheepMonitor and Scout | Refresh and pause a live process list. Search for a known name, verify the result set and reveal the intended file. |
+| SheepEdit and WaveDeck | Confirm search selection and line jump in a known file, then reopen the saved copy. Play a known WAV and a generated tone and record exact output where possible. |
+| PressCheck and optional PressView | Export more than 32 entries. Change just the resource fork without changing length. Rescan and verify the row and digest. Browse the exported result on page two and check full paths for duplicate names. |
+| SheepCommander and SheepArchive | Compare original, copy and restored file by both forks, type, creator and flags. Repeat with a collision and corrupted package. Verify existing files remain intact. |
+| SheepPkg and TimeCapsule | Use separate empty targets. Install, upgrade and roll back. Verify the receipt and both forks. Quit after staging, relaunch and recover. Distinguish staged recovery from interruption during a write. |
+| SheepFetch | Offline, reject an invalid list. In a separate controlled session use a trusted endpoint and independent length and SHA-256. Test a mismatch, then a good download. Record actual network settings. |
+
+Check keyboard navigation, disabled controls, long names, narrow layouts and custom content under each appearance. Quit normally, confirm guest shutdown and review error transitions. Recheck the input image digest.
+
+## Per-run record
+
+Copy this table to the private evidence directory. Use one row per attempt.
+
+| Build and image | Guest and theme | Task and fixture | Expected | Observed and evidence path | Outcome and follow-up |
+| --- | --- | --- | --- | --- | --- |
+| | | | | | |
+
+## Review corrections
+
+An omitted pin is a local consistency check. An explicitly empty pin now fails. The suite verifier checks the actual directory, rejects extra entries and symlinks, and reconstructs SHA256SUMS from the manifest. Move unrelated files out of the suite directory before rebuilding. The two-build check now compares both Monitor package inputs and the first 32 KiB of both partitioned discs. These checks cover known inputs and repeatability. They cannot authenticate a publisher or prove that a Mac can read a disc. Separate build and verify commands prevent parallel Make from starting verification early.
+
+## Phase C managed inbox
+
+For the historical SheepFetch 3 test, build the updater from `c921007`. The current disc offers [four upgrades](#phase-c-recovery-results) from that installation.
+
+Use a disposable guest with all fourteen releases from `6edb693` and eight
+ScriptDeck examples in Documents. Follow the [update guide](updates.md#native-family-update).
+Use a controlled Sheep Depot containing Monitor 1 and 2, plus a third
+entry with one changed byte and the original checksum.
+
+1. Before downloading, open Command-H in SheepPkg and refresh. Require zero
+   rows and disabled Install, even with a populated adjacent Packages folder.
+2. Upgrade only SheepFetch. Open the Depot in the installed copy. Cancel
+   Save in, then try an empty read-only folder. Reload must preserve the
+   selection. Relaunch to restore the default.
+3. Download both good packages. Repeat one download and verify the original.
+   Reject the altered entry. Check for stray temporary files after shutdown.
+4. Command-H in SheepPkg must show only these two releases. Check Manual Apps
+   as the target. Verify and install 1, upgrade to 2 and roll back. The
+   managed Monitor must remain at 4. Shut down and record both forks of
+   every workspace file and managed app together with the receipts.
+5. On a clone, roll managed SheepFetch back to 2 and reinstall 3. Reopen
+   the two downloads in SheepPkg and verify them in SheepFetch. Compare
+   both workspaces, the previous Fetch installation and all managed receipts
+   against the first audit and the two trusted catalogs.
+
+## Phase C recovery results
+
+The private Platinum 1024 by 768 trial used the exact application forks
+from the four new packages. Two 84,842-byte data forks were identical.
+The 2,929-byte resource forks differed by one byte. SheepCommander showed
+Res diff for this pair and Data diff for abc versus xyz. A copied editor
+matched both forks. Refresh cleared the verification marks.
+
+SheepArchive preserved a verified selection after cancel, refused optical
+media and restored the expected 76,149 data bytes and 2,936 resource bytes
+into a writable folder. Repeating Restore preserved the existing file.
+SheepFetch detected a destination renamed in Finder. CueSheet left two
+different Bell.wav sources unresolved, then repaired a different three-cue
+show from two folders. The saved copy reopened. All three paths, notes and
+the cue order matched the stopped disk. Sound Manager used dummy output.
+
+The 640 by 480 Onyx upgrade from the SheepFetch 3 trial offered exactly
+SheepCommander 3, SheepArchive 3, SheepFetch 4 and CueSheet 3. Recheck
+offered none. The stopped-disk comparison verified the active 14 apps,
+four previous releases, their receipts and both forks of 14 workspace
+files against the earlier disk or trusted package bytes. SheepFetch
+verified a file on an optical volume, refused a write, reported the
+missing volume after Finder ejected it and verified a local file after
+reselection. Ejection happened between transfers. Neither mid-transfer
+removal nor physical Macs were measured. Both guests ran Mac OS 9.2.2
+with v02.28, guest-controlled memory, networking and host sharing off.

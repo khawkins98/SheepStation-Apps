@@ -1,0 +1,11 @@
+/build/
+/out/
+*.dsk
+*.pcm
+*.bin
+*.xcoff
+*.pef
+*.wav
+*.pyc
+__pycache__/
+.DS_Store

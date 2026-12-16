@@ -1,0 +1,60 @@
+# SheepCommander comparison
+
+Select different folders with Command-L and Command-R. Select a file in
+either pane. The app looks for the exact same name on the opposite side.
+Tab changes the source pane. Command-V compares the selected pair.
+Command-K copies a file under its original name and refuses to replace
+an existing destination.
+
+| Result | Meaning |
+| --- | --- |
+| Sizes | The data and resource fork lengths match separately. The bytes are unchecked. |
+| Verified | Both forks matched byte for byte. Finder type, creator and flags matched, ignoring the Finder initialization bit. |
+| Data diff | The data forks differed. Resource bytes may still be unchecked. |
+| Res diff | The data forks matched but the resource forks differed. |
+| Info diff | Both forks matched but Finder details differed. |
+| Size diff | At least one fork length differed. |
+| Folder, Kind diff | Both items are folders, or only one is a folder. Contents are not scanned recursively. |
+| Only, ? | No exact match was found in the opposite listing. A question mark means the listing was incomplete. |
+
+A check describes the last comparison. Repeat it after external edits. Selection, scrolling and Tab retain the marks.
+Refresh (Command-U) or opening another folder clears them. A successful
+copy rescans both panes and marks the newly checked pair. A repeated
+verification clears the old result for that pair while it runs.
+The comparison covers at most 512 entries per pane. The Mac file system
+can treat differently capitalized names as identical when creating a file.
+An Only row therefore does not guarantee that Copy can use the name.
+
+The transfer engine compares data first, then resources, in 32 KiB chunks.
+During Verify, a changed identity, modification time, length or Finder detail seen
+between listing and completion invalidates the result. A file can still
+change during cooperative execution without an observable catalog change,
+for example during an edit within one timestamp tick. Stop external writers
+and repeat verification before relying on a check. Dates, icon positions and
+extended Finder information are outside the Verified claim.
+
+## Regression recipe
+
+Use disposable Left and Right folders beside the application. In Left
+place a small application called Editor with both forks. Give both folders
+an Index text file of three bytes, one containing abc and the other xyz.
+Use Notes files of different lengths and identical Take 01 files. Include
+a second pair of applications with matching data, Finder details and fork
+lengths, changing one resource byte on just one side.
+
+1. Copy Editor from Left with Command-K. Expect Verified. Copy again to
+   confirm the duplicate is refused.
+2. Select Index. Sizes must become Data diff after Command-V. Notes should
+   show Size diff immediately.
+3. Verify Take 01 and then the changed application pair. Expect Verified
+   and Res diff respectively. Tab and scroll to check both panes.
+4. Refresh. Equal-length pairs must return to Sizes. Choose the same
+   folder in both panes and verify that Command-V refuses a self-comparison.
+
+For the host comparison checks, run from the Apps checkout.
+
+```sh
+out=$(mktemp -d)
+cc -std=c11 -Wall -Wextra -Werror tests/commander_compare.c -o "$out/check"
+"$out/check"
+```

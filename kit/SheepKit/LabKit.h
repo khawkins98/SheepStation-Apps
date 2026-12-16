@@ -1,0 +1,48 @@
+#ifndef LAB_KIT_H
+#define LAB_KIT_H
+#include <Multiverse.h>
+#ifdef __cplusplus
+extern "C" {
+#endif
+/* One document window per process. Positive IDs route menu items, keys
+   and controls through the same command callback. Zero is reserved. */
+typedef struct {
+ const char *title;
+ int key, id;
+} LabItem;
+typedef struct {
+ void (*paint)(void);
+ void (*command)(int id);
+ void (*click)(Point local);
+ void (*key)(int character);
+ unsigned (*idle)(void);
+} LabActions;
+enum { LabQuit=32767 };
+/* Select an alternate content size before positioning a fixed-size document. */
+int LabBeginSized(const char *title,short *w,short *h,short smallW,short smallH,const LabItem *items);
+int LabBegin(const char *title,short width,short height,const LabItem *items);
+int LabButton(int id,const char *label,int x,int y,int width);
+int LabCheck(int id,const char *label,int x,int y,int width);
+int LabTabs(int id,const char **labels,int count,int x,int y,int width,int height);
+void LabTitle(int id,const char *label);
+void LabVisible(int id,int visible);
+void LabEnable(int id,int enabled);
+int LabValue(int id);
+void LabSet(int id,int value);
+WindowPtr LabWindow(void);
+void LabRenameCommand(int id,const char *label);
+void LabRefresh(void);
+int LabScroll(int id,int x,int y,int h,int page);
+void LabRange(int id,int top,int max);
+void LabEditMenu(void);
+/* Return nonzero to consume an Edit menu item before the input field. */
+void LabEditHandler(int (*handler)(int item));
+unsigned LabModifiers(void);
+void LabInvalidate(int x,int y,int w,int h);
+unsigned long LabSurface(void);
+unsigned long LabText(void);
+void LabRun(LabActions actions);
+#ifdef __cplusplus
+}
+#endif
+#endif

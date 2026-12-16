@@ -1,0 +1,6 @@
+cmake_minimum_required(VERSION 3.16)
+project(CarbonProbe C CXX)
+add_application(CarbonProbe main.c CarbonSize.r CONSOLE TYPE APPL CREATOR RtC1)
+add_application(ViewCheck ViewCheck.c CarbonSize.r TYPE APPL CREATOR VC91)
+add_application(Identity Identity.c CarbonSize.r CONSOLE TYPE APPL CREATOR IC91)
+add_application(Shelf Shelf.c CarbonSize.r TYPE APPL CREATOR Sh91)

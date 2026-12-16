@@ -1,0 +1,101 @@
+IMAGE := $(shell cat tools/retro68.lock)
+.PHONY: build doctor package verify test
+build:
+	@mkdir -p build
+	docker run --rm --platform linux/amd64 --network=none -v "$(CURDIR):/src:ro" -v "$(CURDIR)/build:/src/build" -w /src "$(IMAGE)" sh -ec 'cmake -S . -B build -DCMAKE_TOOLCHAIN_FILE=/Retro68-build/toolchain/powerpc-apple-macos/cmake/retroppc.toolchain.cmake -DCMAKE_BUILD_TYPE=Release && cmake --build build --parallel 2'
+doctor:
+	@for t in git docker python3 cc shasum hformat hmkdir hcopy hattrib humount; do command -v $$t || { echo "Missing command $$t"; exit 1; }; done
+	@python3 -c 'import sys; sys.exit(0 if sys.version_info >= (3,10) else "Python 3.10 or later is required")'
+	@docker image inspect "$(IMAGE)" --format '{{.Id}}' || { echo 'Start Docker and run docker pull --platform linux/amd64 $(IMAGE)'; exit 1; }
+package: build
+	python3 tools/package.py
+verify:
+	python3 tools/verify.py out
+test:
+	@mkdir -p build
+	cc -std=c11 -Wall -Wextra -Werror tests/manual_verify.c -o build/manual_verify
+	build/manual_verify
+	python3 tests/setup_plan.py
+	python3 tests/warm.py
+	cc -std=c11 -Wall -Wextra -Werror tests/archive_destination.c -o build/archive_destination
+	build/archive_destination
+	cc -std=c11 -Wall -Wextra -Werror tests/commander_compare.c -o build/commander_compare
+	build/commander_compare
+	cc -std=c11 -Wall -Wextra -Werror tests/cue_links.c -o build/cue_links
+	build/cue_links
+	cc -std=c11 -Wall -Wextra -Werror tests/monitor_changes.c -o build/monitor_changes
+	build/monitor_changes
+	$(CXX) -std=c++11 -Wall -Wextra -Werror tests/press_manifest.cpp -o build/press_manifest
+	build/press_manifest
+	cc -std=c11 -Wall -Wextra -Werror tests/carbon_plan.c -o build/carbon_plan
+	build/carbon_plan
+	cc -std=c11 -Wall -Wextra -Werror -Ikit/SheepKit tests/station.c -o build/station
+	python3 tests/station.py
+	cc -std=c11 -Wall -Wextra -Werror -Ikit/SheepKit -Iapps/SheepDisk tests/native_station.c -o build/native_station
+	build/native_station
+	cc -std=c11 -O2 -Wall -Wextra -Werror -Ikit/SheepKit tests/usage.c -o build/usage
+	build/usage
+	cc -std=c11 -O2 -Wall -Wextra -Werror -Wno-unused-function -Ikit/SheepKit tests/snapshot.c -o build/snapshot
+	build/snapshot
+	cc -Wall -Werror -Iapps/CueSheet tests/fixtures.c -o build/fixtures
+	build/fixtures
+	cc -std=c11 -O2 -Wall -Wextra -Werror -Wno-unused-function -Iapps/CueSheet tests/stream.c -o build/stream
+	build/stream
+
+.PHONY: suite extended pressview
+suite: package
+	python3 tools/suite.py
+	cd out/suite && shasum -a 256 -c SHA256SUMS
+pressview:
+	bash tools/pressview.sh
+extended: package pressview
+	python3 tools/suite.py --pressview
+	cd out/extended && shasum -a 256 -c SHA256SUMS
+
+.PHONY: regression
+regression:
+	python3 tests/regression.py
+
+.PHONY: test-depot
+test-depot: build
+	python3 tests/depot.py
+
+.PHONY: setup setup-extended setup-binary doctor-extended
+setup: doctor package
+	python3 tools/suite.py --setup
+	cd out/setup && shasum -a 256 -c SHA256SUMS
+setup-extended: doctor-extended package pressview
+	python3 tools/suite.py --setup --pressview
+	cd out/setup-extended && shasum -a 256 -c SHA256SUMS
+doctor-extended: doctor
+	@command -v swift || { echo "Install Swift for PressView"; exit 1; }
+	@test -n "$(CLASSIC_SDK)" && git -C "$(CLASSIC_SDK)" cat-file -e "$$(cat tools/classic-sdk.lock)^{commit}" || { echo 'Set CLASSIC_SDK to a checkout containing the pinned revision in tools/classic-sdk.lock'; exit 1; }
+setup-binary:
+	docker run --rm --platform linux/amd64 --network=none -v "$(CURDIR):/src:ro" -v "$(CURDIR)/build:/src/build" -w /src "$(IMAGE)" sh -ec 'cmake -S . -B build/setup -DBUILD_SUITE_SETUP=ON -DCMAKE_TOOLCHAIN_FILE=/Retro68-build/toolchain/powerpc-apple-macos/cmake/retroppc.toolchain.cmake -DCMAKE_BUILD_TYPE=Release && cmake --build build/setup --parallel 2 --target SheepSetup_APPL'
+
+.PHONY: profile-tools
+profile-tools: doctor
+	@command -v unar || { echo "Install unar for the private System Profile trial"; exit 1; }
+	bash buildprobe
+	bash buildcarbon
+
+# Private convenience builds are deliberately separate from setup and release
+# outputs. Check local archives before starting either build, then recheck the
+# exact bytes that go on the disc. Use one compiler tree at a time.
+.PHONY: workshop workshop-extended
+workshop workshop-extended: doctor
+	@test -n "$$ORIGINALS" && test -n "$$PRIVATE_DISC" || { echo "Set ORIGINALS and PRIVATE_DISC outside the checkout"; exit 1; }
+	python3 tools/system_profile.py "$$ORIGINALS" "$$PRIVATE_DISC" --check
+	$(MAKE) profile-tools
+	$(MAKE) $(if $(filter workshop-extended,$@),setup-extended,setup)
+	python3 tools/system_profile.py "$$ORIGINALS" "$$PRIVATE_DISC" --with-apps $(if $(filter workshop-extended,$@),extended,standard)
+
+.PHONY: update-disc
+update-disc:
+	@mkdir -p build/update-trial/updates
+	python3 -B updates/illustrations.py build/update-trial/updates/Scenes.h
+	@if [ -n "$(CLASSIC_SDK)" ]; then $(MAKE) pressview; elif [ ! -f build/PressView.bin ]; then echo "Set CLASSIC_SDK for the pinned PressView build"; exit 1; fi
+	@cmp -s build/PressView.bin build/update-trial/PressView.bin || cp build/PressView.bin build/update-trial/PressView.bin
+	docker run --rm --pull=never --platform linux/amd64 --network=none -v "$(CURDIR):/src:ro" -v "$(CURDIR)/build/update-trial:/src/build" -w /src "$(IMAGE)" sh -ec 'cmake -S . -B build -DBUILD_SHEEP_UPDATE=ON -DCMAKE_TOOLCHAIN_FILE=/Retro68-build/toolchain/powerpc-apple-macos/cmake/retroppc.toolchain.cmake -DCMAKE_BUILD_TYPE=Release && cmake --build build --parallel 2 --target SheepUpdate_APPL SheepPkg_APPL'
+	python3 -B updates/media.py build/update-trial
+	python3 -B tests/update_catalog.py build/update-trial
