@@ -3,7 +3,7 @@ from pathlib import Path
 import argparse, hashlib, json, struct, subprocess, zlib
 
 ROOT = Path(__file__).resolve().parents[1]
-REVISION = '60995cdaad628436403b11bf83465d47a3b20f12'
+REVISION = '55a0175df40aaaedac48144a20374377062f75a6'
 CATALOG = {
     'CueSheet': ('CuSh', [('APPL', 'Desk'), ('CuLs', 'Score')]),
     'SheepMonitor': ('MnL1', [('APPL', 'Monitor')]),

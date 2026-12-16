@@ -110,3 +110,7 @@ For wrapper integration, distinguish older standalone updater media from the
 current [launcher](../updates/Launcher.c). The latter needs a matching sibling
 SheepPkg. Exercise missing and mismatched managers as well as a complete
 image before enabling that path for users.
+
+### Manual package identity
+
+Verify remembers the digest for that row until the catalog is rebuilt. After a refresh, target change or catalog change, verify again. Direct manual installs remain available for trusted local media. To test, verify a package and then replace it with a valid package having the same header and fork lengths but different contents and a recomputed trailer. Install must report a checksum mismatch, remove its own staging files and preserve both existing versions. Restore the original and retry without refreshing. The unchanged package should install.

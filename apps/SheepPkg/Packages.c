@@ -1,6 +1,7 @@
 #include "LabKit.h"
 #include "Platinum.h"
 #include "Install.h"
+#include "Verification.h"
 #include "Inbox.h"
 #include <stdlib.h>
 #ifdef SHEEP_CENTER
@@ -11,7 +12,7 @@
 #endif
 enum { Catalog=FIRST_COMMAND,Target,Install,Rollback,Verify,Stop,Refresh,Depot,Limit=128,Page=11 };
 static short W=714,H=440;
-typedef struct {FSSpec file;char name[32],leaf[32];unsigned char head[96];uint32_t version;} Package;
+typedef struct {FSSpec file;char name[32],leaf[32];unsigned char head[96];uint32_t version;Verification verified;} Package;
 static Package items[Limit];
 static int count,sel,top,partial,staged,extracted,written;
 static Folder library,destination,stage;
@@ -48,6 +49,7 @@ static void discover(void){
   if(j==513||count==Limit){partial=1;break;}
   if(is_directory(&pb)||n[0]<5||!validLeaf(n)||memcmp(n+n[0]-3,".shp",4))continue;
   Package *p=items+count;
+  p->verified.present=0;
   memcpy(p->leaf,n+1,n[0]);p->leaf[n[0]]=0;p->file=childSpec(library,p->leaf);
   short ref=0;e=FSpOpenDF(&p->file,fsRdPerm,&ref);
   if(!e)e=readExact(ref,p->head,96);
@@ -133,8 +135,14 @@ static unsigned idle(void){
  if(job.active){LabInvalidate(14,348,W-28,20);return 1;}
  if(e){result(e,"");return 30;}
  digestHex(digest,job.hash);
- if(job.mode==CheckOne){result(0,"Verified package contents. Compare this digest with a trusted source.");return 30;}
+ if(job.mode==CheckOne){
+  rememberPackage(&items[sel].verified,job.hash);
+  result(0,"Verified package contents. Compare this digest with a trusted source.");return 30;
+ }
  extracted=1;
+ if(!matchesPackage(&items[sel].verified,job.hash)){
+  result(BadDigest,"");return 30;
+ }
  e=commitStaged(&job,stage,destination,items[sel].name,&pending,&written);
  if(!e)staged=written=extracted=0;
  result(e,"Installed. Verified both forks and saved the receipt.");return 30;

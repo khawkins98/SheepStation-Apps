@@ -1,6 +1,6 @@
 # Finder artwork
 
-The 15 applications ship compact Rez sources in Apps. The editable procedural designs and 36 integer-scaled PNG masters including the updater study live in SheepStation-Assets on branch `feat/classic-artwork`, revision `60995cdaad628436403b11bf83465d47a3b20f12`. Ordinary builds need no LFS download. The drawings are original and private. Public licensing requires owner review.
+The 15 applications ship compact Rez sources in Apps. The editable procedural designs and 36 integer-scaled PNG masters including the updater study live in SheepStation-Assets on branch `main`, revision `55a0175df40aaaedac48144a20374377062f75a6`. Ordinary builds need no LFS download. The drawings are original and private. Public licensing requires owner review.
 
 ## Phase 5 shared design language
 
@@ -38,7 +38,7 @@ Use this same revision for the managed previews. Point ASSETS_SOURCE at a local 
 ```sh
 trial=$(mktemp -d)
 GIT_LFS_SKIP_SMUDGE=1 git clone --no-local --no-checkout "${ASSETS_SOURCE:?Set the local Assets path}" "$trial/art"
-GIT_LFS_SKIP_SMUDGE=1 git -C "$trial/art" checkout --detach 60995cdaad628436403b11bf83465d47a3b20f12
+GIT_LFS_SKIP_SMUDGE=1 git -C "$trial/art" checkout --detach 55a0175df40aaaedac48144a20374377062f75a6
 git -C "$trial/art" lfs pull --include='masters/SheepDisk/**' --exclude=''
 python3 tools/artwork.py --assets "$trial/art" --check SheepDisk
 git -C "$trial/art" lfs pull
