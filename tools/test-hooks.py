@@ -48,10 +48,12 @@ with tempfile.TemporaryDirectory() as tmp:
     run(*install)
     commit = ("git", "commit", "--allow-empty", "-m")
     run(*commit, "x" * 72 + "\n\nCo-authored-by: Claude Shannon <test@example.org>")
+    run(*commit, 'Test\n\nCo-authored-by: "Claude Shannon" <test@example.org>\nReviewed-by: Gemini')
     for name in ("Claude", "AI Assistant", "Copilot", "ChatGPT", "GPT-5", "Codex",
                  "Gemini", "Cursor", "Claude Opus 4.5", "OpenAI Codex", "Gemini CLI",
                  "Gemini Code Assist", "Codex CLI", "GitHub Copilot Chat", "Cursor AI",
-                 "Claude Code [bot]", "Claude Code (model)", "Claude Code[bot]"):
+                 "Claude Code [bot]", "Claude Code (model)", "Claude Code[bot]",
+                 '"Claude Code"', "Anthropic Claude", "OpenAI o3"):
         run(*commit, f"Test\n\n  CO-authored-by: {name} <bot@example.org>", reject="human")
     run(*commit, "Test\n\nCo-Authored-By: ChatGPT", reject="human")
     run(*commit, "Test\n\nCo-Authored-By: Alias <noreply@anthropic.com>", reject="human")
@@ -60,6 +62,20 @@ with tempfile.TemporaryDirectory() as tmp:
         run(*commit, "Test\n\n" + line, reject="session")
     run(*commit, "x" * 73, reject="72")
     run(*commit, "Test\n\n\u2603", reject="ASCII")
+    # Git supplies a preview of staged changes to the editor in verbose mode.
+    (repo / "fixture").write_text("caf\u00e9\n", encoding="utf-8")
+    run("git", "add", "fixture")
+    editor = repo / "editor"
+    editor.write_text('#!/bin/sh\n{ echo Subject; cat "$1"; } > draft && mv draft "$1"\n')
+    editor.chmod(0o755)
+    env["GIT_EDITOR"] = "./editor"
+    run("git", "commit", "-v")
+    fake = ("Subject\n\n# ------------------------ >8 ------------------------\n"
+            "# Do not modify or remove the line above.\n# Everything below it will be ignored.\n"
+            "diff --git a/fixture b/fixture\nCo-Authored-By: Codex <test@example.org>")
+    run(*commit, fake, reject="human")
+    (repo / "message").write_text(fake)
+    run("git", "commit", "--allow-empty", "-F", "message", reject="human")
     if lfs:
         for name, data in original.items():
             hook = hooks / name
