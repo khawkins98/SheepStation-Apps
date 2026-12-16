@@ -1,5 +1,5 @@
 #include "LabKit.h"
-#include "Platinum.h"
+#include "PackageList.h"
 #include "Install.h"
 #include "Depot.h"
 
@@ -31,7 +31,6 @@ static int page=Discover, openHistory, category, selection;
 static int firstRow(void){return row/Slots*Slots;}
 static void searchKey(int c);
 static void discoverClick(Point p);
-static void pager(int x,int y,int width,int first,int size,int limit);
 static int chooseFeature;
 static void browse(int group,int app);
 static void openFeature(void);
@@ -442,22 +441,25 @@ static void paintPanel(void){
         }
         label(12,79,s);
     }
-    bevel(10,90,349,152,bg,1);
-    bevel(12,92,211,22,bg,0);
-    bevel(223,92,68,22,bg,0);
-    bevel(291,92,66,22,bg,0);
-    font(10,bold,fg);
-    label(45,107,"Name");label(230,107,"Version");label(307,107,"Size");
-    boxFill(39,ListY,318,125,paper);
+    packageList(12,95,345,145);
+    packageHeading(12,95,211,history?"Application":"Install");
+    packageHeading(223,95,68,"Version");
+    packageHeading(291,95,66,"Size");
     if(phase==Ready&&count>Slots)pager(40,216,317,firstRow(),Slots,count);
     for(int i=firstRow();i<count&&i<firstRow()+Slots&&phase==Ready;i++){
         int y=ListY+(i-firstRow())*RowH;
         const Release *r=shown(i);
-        if(i==row)boxFill(39,y,318,RowH,0x446682);
-        font(12,0,i==row?paper:ink);
-        label(45,y+17,r->name);
+        /* Historical receipts need not belong to the releases array. Only
+           managed identities get an application icon, never a package file. */
+        short icon=128;
+        for(int j=0;j<Apps;j++)
+            if(!strcmp(releases[FirstOffer+j].name,r->name)){icon=130+j;break;}
+        packageIcon(45,y+4,icon);
+        font(12,0,ink);
+        clipped(68,y+17,150,(char *)r->name);
         sprintf(s,"%lu",r->version);label(230,y+17,s);
-        sprintf(s,"%lu K",(r->bytes+1023)/1024);label(305,y+17,s);
+        sprintf(s,"%lu K",(r->bytes+1023)/1024);label(299,y+17,s);
+        if(i==row)packageFocus(39,y,318,RowH);
     }
     bevel(12,258,345,98,paper,1);
     font(12,bold,ink);
@@ -487,7 +489,7 @@ int main(void){
        !LabButton(Run,"Install",248,371,109)||
        !LabButton(Notes,"Release Notes",234,60,124))return 1;
     if(!panelControls())return 1;
-    if(!manualSetup()||!centerControls())return 1;
+    if(manualSetup()||!centerControls())return 1;
     manual=manualActions();
     loadPrefs();
     navigate(Discover);
