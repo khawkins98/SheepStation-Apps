@@ -24,18 +24,18 @@ releases = [
     ('Monitor 4.shp', 'SheepMonitor', b'MnL1', 4,
      'Compare process partitions at a glance.',
      'Only changed rows need repainting between samples when the chart scale stays fixed. Pause to compare, sort by size or export the raw snapshot.'),
-    ('SheepDisk.shp', 'SheepDisk', b'AtL1', 2,
+    ('SheepDisk.shp', 'SheepDisk', b'AtL1', 3,
      'Inspect disk usage, including both forks.',
      'The new map shows each large tile\'s share of the folder and keys the meter to both fork sizes. '
-     'Save a snapshot to compare usage later. Local scans work without enabling guest services.'),
+     'Save a snapshot to compare usage later. Host actions explain local alternatives on other Macs.'),
     ('SheepEdit.shp', 'SheepEdit', b'ShE1', 2,
      'Edit text and navigate scripts by line.',
      'Follow numbered source lines, find a word or jump to a line. Save changes from the File menu. '
      'Installing this editor leaves your text documents alone.'),
-    ('SheepShell.shp', 'SheepShell', b'ShL1', 2, 'Run local commands and export reports.', 'The opening console now shows commands to try and marks command rows in the transcript. Run a saved script, record a transcript or send a finished scan to SheepDisk.'),
+    ('SheepShell.shp', 'SheepShell', b'ShL1', 3, 'Run locally with optional host services.', 'The opening console now shows commands to try and marks command rows in the transcript. Run a saved script, record a transcript or send a finished scan to SheepDisk.'),
     ('SheepCommander.shp', 'SheepCommander', b'CmD1', 3, 'Distinguish matching sizes from verified files.', 'Compare both forks. Keep verification results in the panes until the next scan.'),
     ('SheepArchive.shp', 'SheepArchive', b'ShA1', 4, 'Choose a safe restore folder.', 'Choose the destination before restoring. Recheck it before reuse and preserve existing files.'),
-    ('SheepFetch.shp', 'SheepFetch', b'ShF1', 5, 'Check the destination before saving.', 'Identify locked or unavailable folders and recheck a custom destination before each transfer. Verify files on read-only media.'),
+    ('SheepFetch.shp', 'SheepFetch', b'ShF1', 6, 'Verify downloads and quit safely.', 'Fix an exit error after opening a Fetch List and transferring a file. Verify downloads before saving.'),
     ('Scout.shp', 'Scout', b'ScOt', 2, 'Find files and reveal them in Finder.', 'Filter a folder by channel and name in the new compact layout. Export the results. Reveal a match in Finder to see it in context.'),
     ('ScriptDeck.shp', 'ScriptDeck', b'ScD1', 3, 'Save samples in Documents:ScriptDeck.', "New scripts stay in Documents:ScriptDeck across updates. Older scripts stay in their original folders. Review scripts before running them."),
     ('WaveDeck.shp', 'WaveDeck', b'WvDk', 2, 'Play uncompressed PCM wave files.', 'Follow playback on the new time ruler. Space starts or stops a short PCM file. Try a rehearsal clip from the Cues folder.'),
@@ -71,6 +71,9 @@ previous = [
 
 # Installed receipts from the last family trial (8b1eebd).
 history = [(name, 1, size, digest) for name, size, digest in previous] + [
+    ('SheepDisk', 2, 130982, '210925c1ff4f39f1885e0b85992ec844dab786e33f5942dd97c23178b24ac838'),
+    ('SheepShell', 2, 145982, '767784799ec03755b9cf84f50e12a6e69280019c4a027ef495078f574c82212a'),
+    ('SheepFetch', 5, 92032, '7adbb97f2e9cd096c8d19d06ee4f0569047e39b4ed7fdc04b5216c5424a7adaa'),
     ('SheepArchive', 3, 91785, '1b033c30c1aa1615eafc0b9d14be4fc93a0a400bb794901cd2372cf336c9ab9a'),
     ('SheepFetch', 4, 92026, '0dc71f4e82f14283f6aaddb013caef0c2829b1c4b830d50ce51a1bcef018db1e'),
     ('TimeCapsule', 2, 100248, '8978f9e82680791a127714c0f72b8387dc0c8827f95c7797471fe4e5e2eccf0e'),

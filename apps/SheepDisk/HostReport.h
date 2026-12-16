@@ -5,12 +5,14 @@ static void stationNumber(unsigned char *dst,uint64_t value,int width){
     while(width){dst[--width]=(unsigned char)value;value>>=8;}
 }
 static const char *sendHostReport(void){
+    if(!stationPresent())return "Host export requires SheepStation. Command-S saves locally.";
     if(running||offline||showing||!completeUsage(&scan))
         return "Choose a complete live map. Local results are unchanged.";
     if(n>256)return "Over 256 rows. Open a smaller folder or save locally.";
     uint32_t reply[4];
-    if(!stationInfo(reply))return "No native disk service. Command-S saves locally.";
-    if(!(reply[1]&StationExport))return "Host export unavailable. Command-S saves locally.";
+    if(!stationInfo(reply))return "Disk service not responding. Command-S saves locally.";
+    if(reply[1]==StationBusy)return "Host busy. Retry or use Command-S to save locally.";
+    if(!(reply[1]&StationExport))return "Check Guest Services permissions. Command-S saves locally.";
     unsigned char msg[87];
     msg[0]='B';
     stationNumber(msg+1,n,2);

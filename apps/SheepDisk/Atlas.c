@@ -143,9 +143,13 @@ static void draw(void){
  bevel(482,H-115,span+2,14,shade,1);
  if(d)boxFill(483,H-114,d,12,FamilySky);
  if(v->r)boxFill(483+d,H-114,span-d,12,FamilySage);
- boxFill(16,H-85,W-32,1,shade);font(10,0,fg);clipped(16,H-68,W-164,status);
- clipped(16,H-50,W-32,notice);
- sprintf(buf,"%d / %s",n,alphabetic?"Name":"Size");label(W-134,H-68,buf);
+ /* On a compact desktop another utility can cover the lower status line.
+    Keep completed action feedback above it without hiding scan progress. */
+ int first=W==624&&!running&&notice[0];
+ int row=first?H-50:H-68;
+ boxFill(16,H-85,W-32,1,shade);font(10,0,fg);clipped(16,row,W-164,status);
+ clipped(16,first?H-68:H-50,W-32,notice);
+ sprintf(buf,"%d / %s",n,alphabetic?"Name":"Size");label(W-134,row,buf);
  boxFill(16,H-42,W-32,1,shade);
  font(10,bold,fg);label(16,H-17,"Snapshots");
  font(10,0,fg);clipped(464,H-17,W-474,showing?"Return locates a change":"Control-click a tile for actions");

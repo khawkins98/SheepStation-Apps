@@ -28,6 +28,9 @@ assert struct.pack(f">{len(words)}H", *words) in binary[128:128+length]
 # The previous illustrated release may be recognized after a full local
 # readback, but none of those receipts can authorize a feed download.
 for old in (
+    '210925c1ff4f39f1885e0b85992ec844dab786e33f5942dd97c23178b24ac838',
+    '767784799ec03755b9cf84f50e12a6e69280019c4a027ef495078f574c82212a',
+    '7adbb97f2e9cd096c8d19d06ee4f0569047e39b4ed7fdc04b5216c5424a7adaa',
     '1b033c30c1aa1615eafc0b9d14be4fc93a0a400bb794901cd2372cf336c9ab9a',
     '0dc71f4e82f14283f6aaddb013caef0c2829b1c4b830d50ce51a1bcef018db1e',
     '8978f9e82680791a127714c0f72b8387dc0c8827f95c7797471fe4e5e2eccf0e',
@@ -80,6 +83,9 @@ expected['CueSheet',3]=expected.pop(('CueSheet',2))
 expected['SheepArchive',4]=expected.pop(('SheepArchive',3))
 expected['SheepFetch',5]=expected.pop(('SheepFetch',4))
 expected['TimeCapsule',3]=expected.pop(('TimeCapsule',2))
+expected['SheepDisk',3]=expected.pop(('SheepDisk',2))
+expected['SheepShell',3]=expected.pop(('SheepShell',2))
+expected['SheepFetch',6]=expected.pop(('SheepFetch',5))
 rows = json.loads((media/'catalog.json').read_text())
 # The first two entries support Vault. The remaining order drives the Discover
 # collection indices and the resource IDs assigned in family.cmake.

@@ -2,7 +2,7 @@
 
 The update-disc build has one package manager and two entry points. Open **SheepPkg** for Discover or **Sheep Update** for the classic Software Update control panel. Sheep Update is a small launcher that exits after asking the matching sibling SheepPkg to show its panel. Keep both files together. The standard suite still builds the standalone [manual package utility](depot.md) separately.
 
-**SheepFetch 3 through 5** need the matching SheepPkg for the new Command-H handoff.
+**SheepFetch 3 through 6** need the matching SheepPkg for the new Command-H handoff.
 Refresh the manager as well as Packages before upgrading. The [manual inbox](depot.md#try-it-safely)
 lives under Documents. Its downloads never become managed update offers
 through Command-H. A successful integrity check alone cannot establish

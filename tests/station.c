@@ -30,12 +30,12 @@ static void expect(int fault,const char *reason,int count,uint32_t now){
 int main(void){
     assert(fread(source,1,StationLength,stdin)==StationLength && getchar()==EOF);
     uint32_t now=0xe0000000;
-    expect(0,"Local Mac OS",0,now);
+    expect(0,"Host disk info requires SheepStation",0,now);
     assert(guards==1);
     first=0x53485354;
-    expect(0,"Local Mac OS",0,now);
+    expect(0,"Host disk info requires SheepStation",0,now);
     first=0;second=0x42616168;
-    expect(0,"Local Mac OS",0,now);
+    expect(0,"Host disk info requires SheepStation",0,now);
     first=0x53485354;
     expect(4,"No disk service",1,now);
     expect(1,"Disk service changed. Retry",2,now);

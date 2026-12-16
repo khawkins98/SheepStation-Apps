@@ -57,6 +57,9 @@ build uses checked-in Rez resources and generated audio.
 
 ## 3. Change one thing and prove it
 
+Use the [QEMU acceptance run](qemu.md) for a second emulator check of local features and optional host fallbacks.
+
+
 1. Write down the user action, expected result and the failure to reproduce.
    Use [the migration checklist](regression.md#application-migration) and
    [development guide](development.md) for new apps. Prefer a shared fix only

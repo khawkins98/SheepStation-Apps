@@ -1,5 +1,7 @@
 # Native SheepStation disk service
 
+See [running without SheepStation](compatibility.md) for portable behavior and test coverage.
+
 ## Using the apps
 
 The PowerPC distribution works with no helper, network connection or shared folder. The optional native service requires the matching SheepStation core build. In SheepShell type `station` to see the primary ATA device's capacity, write mode and host export permission, followed by the Mac volume table. The image may contain more than one volume. The response gives no host path and makes no assertion about which partition contains a selected folder.

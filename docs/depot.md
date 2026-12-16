@@ -143,3 +143,7 @@ SheepFetch 5, SheepArchive 4 and TimeCapsule 3 use catalog identity checks
 when work spans multiple event-loop turns. A moved or replaced temporary
 file may require manual cleanup. Inspect the folder before retrying.
 Creation dates and file IDs cannot distinguish exact volume clones.
+
+SheepFetch 6 keeps the successfully bound URL Access library connected
+until process teardown. See the [QEMU comparison](qemu.md) for the exit
+failure after choosing a list and transferring data. See the [SheepStation repeat](qemu.md#sheepstation-repeat) for the corresponding guest checks.

@@ -268,6 +268,9 @@ int main(void){
  online=bindClient(&client);readList(&list,0);
  LabRun((LabActions){drawPage,action,click,key,idle});
  if(running)finish(userCanceledErr);
- if(online)CloseConnection(&client.connection);
+ /* Keep the one successful URLAccessLib connection until process teardown.
+    Closing it here after NavGetFile and an HTTP transfer reproduced a
+    type 10 quit on 9.2.2. Individual URL references still end in finish().
+    Failed symbol binding releases its unused connection in bindClient. */
  return 0;
 }

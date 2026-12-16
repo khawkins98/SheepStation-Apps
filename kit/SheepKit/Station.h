@@ -33,7 +33,7 @@ static const char *stationQuery(char *text,StationRead readRecord,uint32_t now){
     unsigned char a[StationLength],b[StationLength];
     char label[17],bytes[21];
     text[0]=0;
-    if(!stationPresent())return "Local Mac OS";
+    if(!stationPresent())return "Host disk info requires SheepStation";
     if(!readRecord(a))return "No disk service";
     if(memcmp(a,"SSDI",4)||a[4]!=1||a[6]||a[7])return "Unsupported disk service";
     if(a[5]!=1)return "Disk information disabled";

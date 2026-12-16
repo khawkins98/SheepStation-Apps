@@ -2,7 +2,7 @@
    the 68k stub. Real Mixed Mode dispatch is covered by the guest trials. */
 #include <assert.h>
 #include <stdint.h>
-static int signatures, calls, interrupt, deny;
+static int signatures, calls, interrupt, deny, busy;
 #define STATION_TEST
 #define STATION_WORD(a) ((a)==0x2860 ? ((signatures&1)?0x53485354u:0u) : ((signatures&2)?0x42616168u:0u))
 #include "Station.h"
@@ -19,7 +19,7 @@ static void CallUniversalProc(void *stub,int info,const unsigned char *request,u
     reply[0]=0x53440101;
     if(*body=='I'){
         assert(length==1);
-        reply[1]=deny?1:7;reply[2]=1;reply[3]=512;
+        reply[1]=busy?8:deny?1:7;reply[2]=1;reply[3]=512;
         return;
     }
     assert(!deny);
@@ -45,16 +45,22 @@ int main(void){
     char text[StationText];
     for(signatures=0;signatures<3;signatures++){
         assert(!stationNativeReport(text));
-        assert(!strcmp(stationQuery(text,NULL,0),"Local Mac OS"));
-        assert(strstr(sendHostReport(),"No native") && !calls);
+        assert(!strcmp(stationQuery(text,NULL,0),"Host disk info requires SheepStation"));
+        assert(strstr(sendHostReport(),"requires SheepStation") && !calls);
     }
     signatures=3;interrupt=1;
     assert(!stationNativeReport(text));
+    calls=0;
+    assert(strstr(sendHostReport(),"not responding") && calls==1);
     interrupt=0;deny=1;
     assert(stationNativeReport(text) && strstr(text,"4294967808") && strstr(text,"off"));
     calls=0;
-    assert(strstr(sendHostReport(),"unavailable") && calls==1);
-    deny=0;
+    assert(strstr(sendHostReport(),"Guest Services") && calls==1);
+    deny=0;busy=1;calls=0;
+    assert(strstr(sendHostReport(),"busy") && calls==1);
+    busy=0;signatures=0;calls=0;
+    assert(strstr(sendHostReport(),"requires SheepStation") && !calls);
+    signatures=3;
     for(interrupt=1;interrupt<=4;interrupt++){
         calls=0;
         assert(!strstr(sendHostReport(),"Sent ") && calls==interrupt);

@@ -50,7 +50,7 @@ On 16 December 2026 the second group ran in isolated Mac OS 9.2.2 guests with RO
 * [SheepCommander 3](commander-compare.md) distinguishes matching fork sizes from verified content and identifies which fork differs. Refresh clears the results.
 * [SheepArchive 4](archive-recovery.md) asks for a restore folder before the first extraction. Choose a folder outside Installed.
 * [CueSheet 3](cue-recovery.md) checks links on open. Command-R looks for missing clips in a selected folder. Command-K checks the repaired list before you save a copy.
-* [SheepFetch 5](depot.md#try-it-safely) checks a custom folder again before a transfer. If it moved or went offline, reconnect the volume and choose Save in. Verify can still read a locked volume.
+* [SheepFetch 6](depot.md#try-it-safely) checks a custom folder again before a transfer. If it moved or went offline, reconnect the volume and choose Save in. Verify can still read a locked volume.
 
 **Before upgrading or rolling back**, save working files outside Installed. The manager rotates entire application folders. Older generated scripts, downloads and restored files saved there can move into Previous or Retained folders. See [the ScriptDeck trial](family-review.md#release-priorities).
 
@@ -68,7 +68,7 @@ Build results and packaging checks alone do not demonstrate guest usability. For
 
 ## Managed utilities
 
-The update disc offers SheepMonitor 4, SheepArchive 4 and SheepFetch 5. All three support 640 by 480. The Kaleidoscope registration reminder can obscure lower status lines. Use a larger desktop for more room.
+The update disc offers SheepMonitor 4, SheepArchive 4 and SheepFetch 6. All three support 640 by 480. The Kaleidoscope registration reminder can obscure lower status lines. Use a larger desktop for more room.
 
 * **SheepMonitor** scales partition bars against the largest sampled process. Press Command-T to sort, Space to pause, Command-R to take a single step and Command-S to save a text report. Reported free memory can exceed the partition value. Active ticks accumulate over time. The ordinary suite still includes the practice build of SheepMonitor. Use MonitorLive.bin for the dashboard. The two practice builds and TimeCapsule pins stay unchanged.
 * **SheepArchive** initially measures the selected file on disk. After Pack, Verify or Restore succeeds, the meter shows the two logical fork sizes inside the archive. Selecting another item clears that result. Try packing a test application in Inbox and restoring to an empty Restored folder. A duplicate restore leaves the existing copy intact.
