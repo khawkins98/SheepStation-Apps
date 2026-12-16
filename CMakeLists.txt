@@ -1,0 +1,54 @@
+cmake_minimum_required(VERSION 3.16)
+project(SheepStationApps C)
+add_compile_options(-Wall -Wextra -Werror -Wno-unused-function)
+add_library(SheepKit STATIC kit/SheepKit/LabKit.c kit/SheepKit/Edit.c)
+target_include_directories(SheepKit PUBLIC kit/SheepKit)
+target_compile_definitions(SheepKit PRIVATE LAB_DOCUMENT=1)
+target_link_libraries(SheepKit PUBLIC AppearanceLib NavigationLib)
+# Retro68 Rez only tracks the primary input. Refresh embedded resources on edit.
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+  apps/CueSheet/CueSheet.r apps/CueSheet/Icons.r apps/CueSheet/Dictionary.r)
+file(READ apps/CueSheet/CueSheet.r cue_resources)
+foreach(part IN ITEMS Icons Dictionary)
+    file(READ apps/CueSheet/${part}.r component)
+    string(REPLACE "#include \"${part}.r\"" "${component}" cue_resources "${cue_resources}")
+endforeach()
+file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/CueResources.r" CONTENT "${cue_resources}")
+add_application(CueSheet apps/CueSheet/CueSheet.c "${CMAKE_CURRENT_BINARY_DIR}/CueResources.r" TYPE APPL CREATOR CuSh)
+target_link_libraries(CueSheet SheepKit DragLib)
+
+# A separate executable for the lab. Never staged on the user image.
+add_application(CueTest tests/CueTest.c tests/Monitor.r kit/SheepKit/LabKit.c kit/SheepKit/Edit.c TYPE APPL CREATOR CuT1)
+target_include_directories(CueTest PRIVATE kit/SheepKit)
+target_link_libraries(CueTest AppearanceLib NavigationLib AppleScriptLib)
+
+include(family.cmake)
+
+option(RUNTIME_PROBES "Build private classic runtime probes" OFF)
+if(RUNTIME_PROBES)
+add_application(SystemProfile tests/SystemProfile.c tests/Monitor.r kit/SheepKit/LabKit.c kit/SheepKit/Edit.c TYPE APPL CREATOR SyP1)
+target_include_directories(SystemProfile PRIVATE kit/SheepKit)
+target_link_libraries(SystemProfile AppearanceLib NavigationLib)
+
+add_application(RuntimeLab tests/RuntimeLab.c tests/Monitor.r kit/SheepKit/LabKit.c kit/SheepKit/Edit.c TYPE APPL CREATOR RtL1)
+target_include_directories(RuntimeLab PRIVATE kit/SheepKit)
+target_link_libraries(RuntimeLab AppearanceLib NavigationLib AppleScriptLib)
+enable_language(CXX)
+add_application(CatalogProbe tests/Carbon/main.c tests/Monitor.r kit/SheepKit/LabKit.c kit/SheepKit/Edit.c TYPE APPL CREATOR RtF1)
+target_compile_definitions(CatalogProbe PRIVATE CLASSIC=1)
+target_include_directories(CatalogProbe PRIVATE kit/SheepKit)
+target_link_libraries(CatalogProbe AppearanceLib NavigationLib)
+add_application(ScriptDelta tests/ScriptDelta.c tests/Monitor.r kit/SheepKit/LabKit.c kit/SheepKit/Edit.c TYPE APPL CREATOR AsD1)
+target_include_directories(ScriptDelta PRIVATE kit/SheepKit)
+target_link_libraries(ScriptDelta AppearanceLib NavigationLib AppleScriptLib)
+endif()
+
+# Only the installer build has the fork digests exported from its own HFS disc.
+if(BUILD_SUITE_SETUP)
+    configure_file(kit/SheepKit/Standard.r SheepSetupSize.r COPYONLY)
+    add_application(SheepSetup installer/Setup.c kit/SheepKit/Reveal.c
+                    "${CMAKE_CURRENT_BINARY_DIR}/SetupIcons.r" "${CMAKE_CURRENT_BINARY_DIR}/SheepSetupSize.r"
+                    TYPE APPL CREATOR SsU1)
+    target_include_directories(SheepSetup PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
+    target_link_libraries(SheepSetup LabKit ObjectSupportLib)
+endif()

@@ -1,0 +1,935 @@
+{
+  "actions" : [
+
+  ],
+  "appInfo" : {
+    "creator" : "PrVw",
+    "minimumMemory" : 4194304,
+    "name" : "PressView",
+    "preferredMemory" : 8388608
+  },
+  "bindings" : [
+
+  ],
+  "graphql" : {
+    "namespace" : "Generated",
+    "serverURL" : "http:\/\/localhost:4000\/graphql"
+  },
+  "menus" : [
+    {
+      "id" : "appleMenu",
+      "items" : [
+        {
+          "actionId" : "showAbout",
+          "enabled" : false,
+          "hasCheckMark" : false,
+          "id" : "A3923922-CCF5-4BD4-BBA5-4AFFF5C0B912",
+          "isSeparator" : false,
+          "title" : "About PressView..."
+        }
+      ],
+      "menuType" : "apple",
+      "title" : "Apple"
+    },
+    {
+      "id" : "fileMenu",
+      "items" : [
+        {
+          "actionId" : "open",
+          "enabled" : true,
+          "hasCheckMark" : false,
+          "id" : "open",
+          "isSeparator" : false,
+          "shortcut" : "]",
+          "title" : "Next Page"
+        },
+        {
+          "actionId" : "rescan",
+          "enabled" : true,
+          "hasCheckMark" : false,
+          "id" : "rescan",
+          "isSeparator" : false,
+          "shortcut" : "O",
+          "title" : "Open..."
+        },
+        {
+          "actionId" : "export",
+          "enabled" : true,
+          "hasCheckMark" : false,
+          "id" : "export",
+          "isSeparator" : false,
+          "shortcut" : "[",
+          "title" : "Previous"
+        },
+        {
+          "actionId" : "toggle",
+          "enabled" : true,
+          "hasCheckMark" : false,
+          "id" : "toggle",
+          "isSeparator" : false,
+          "shortcut" : "T",
+          "title" : "Switch Buttons"
+        },
+        {
+          "enabled" : true,
+          "hasCheckMark" : false,
+          "id" : "8880D7DA-7456-43B8-B1FD-9D062C8727AC",
+          "isSeparator" : true,
+          "title" : "-"
+        },
+        {
+          "actionId" : "quit",
+          "enabled" : true,
+          "hasCheckMark" : false,
+          "id" : "quit",
+          "isSeparator" : false,
+          "shortcut" : "Q",
+          "title" : "Quit"
+        }
+      ],
+      "menuType" : "standard",
+      "title" : "File"
+    }
+  ],
+  "version" : 2,
+  "windows" : [
+    {
+      "height" : 475,
+      "id" : "mainWindow",
+      "title" : "PressView",
+      "views" : [
+        {
+          "children" : [
+            {
+              "actionId" : "toolbar",
+              "children" : [
+                {
+                  "actionId" : "mark",
+                  "children" : [
+
+                  ],
+                  "id" : "mark",
+                  "layout" : {
+                    "flexGrow" : 0,
+                    "height" : {
+                      "points" : 28
+                    },
+                    "width" : {
+                      "points" : 28
+                    }
+                  },
+                  "name" : "mark",
+                  "properties" : {
+
+                  },
+                  "type" : "spacer"
+                },
+                {
+                  "actionId" : "title",
+                  "children" : [
+
+                  ],
+                  "id" : "title",
+                  "layout" : {
+
+                  },
+                  "name" : "title",
+                  "properties" : {
+                    "bold" : false,
+                    "fontSize" : 18,
+                    "title" : "PressView"
+                  },
+                  "type" : "text"
+                },
+                {
+                  "actionId" : "subtitle",
+                  "children" : [
+
+                  ],
+                  "id" : "subtitle",
+                  "layout" : {
+
+                  },
+                  "name" : "subtitle",
+                  "properties" : {
+                    "bold" : false,
+                    "fontSize" : 12,
+                    "title" : "ClassicUI buttons"
+                  },
+                  "type" : "text"
+                },
+                {
+                  "actionId" : "space1",
+                  "children" : [
+
+                  ],
+                  "id" : "space1",
+                  "layout" : {
+                    "flexGrow" : 1
+                  },
+                  "name" : "space1",
+                  "properties" : {
+
+                  },
+                  "type" : "spacer"
+                },
+                {
+                  "actionId" : "refresh",
+                  "children" : [
+
+                  ],
+                  "id" : "refresh",
+                  "layout" : {
+                    "width" : {
+                      "points" : 82
+                    }
+                  },
+                  "name" : "refresh",
+                  "properties" : {
+                    "buttonStyle" : "pushButton",
+                    "title" : "Open..."
+                  },
+                  "type" : "button"
+                },
+                {
+                  "actionId" : "save",
+                  "children" : [
+
+                  ],
+                  "id" : "save",
+                  "layout" : {
+                    "width" : {
+                      "points" : 90
+                    }
+                  },
+                  "name" : "save",
+                  "properties" : {
+                    "buttonStyle" : "pushButton",
+                    "title" : "Previous"
+                  },
+                  "type" : "button"
+                }
+              ],
+              "id" : "toolbar",
+              "layout" : {
+                "alignItems" : "center"
+              },
+              "name" : "toolbar",
+              "properties" : {
+                "spacing" : 12
+              },
+              "type" : "hStack"
+            },
+            {
+              "actionId" : "tabs",
+              "children" : [
+                {
+                  "actionId" : "browse",
+                  "children" : [
+                    {
+                      "actionId" : "all",
+                      "children" : [
+
+                      ],
+                      "id" : "all",
+                      "layout" : {
+                        "flexGrow" : 1,
+                        "height" : {
+                          "points" : 10
+                        }
+                      },
+                      "name" : "all",
+                      "properties" : {
+                        "columns" : [
+                          {
+                            "alignment" : 0,
+                            "cellType" : "text",
+                            "flexGrow" : 1,
+                            "id" : "name",
+                            "isEditable" : false,
+                            "sampleText" : "",
+                            "title" : "Document",
+                            "width" : 145
+                          },
+                          {
+                            "alignment" : 0,
+                            "cellType" : "text",
+                            "flexGrow" : 0,
+                            "id" : "category",
+                            "isEditable" : false,
+                            "sampleText" : "",
+                            "title" : "Category",
+                            "width" : 120
+                          },
+                          {
+                            "alignment" : 0,
+                            "cellType" : "text",
+                            "flexGrow" : 0,
+                            "id" : "build",
+                            "isEditable" : false,
+                            "sampleText" : "",
+                            "title" : "Resource",
+                            "width" : 154
+                          },
+                          {
+                            "alignment" : 0,
+                            "cellType" : "text",
+                            "flexGrow" : 0,
+                            "id" : "state",
+                            "isEditable" : false,
+                            "sampleText" : "",
+                            "title" : "Status",
+                            "width" : 92
+                          },
+                          {
+                            "alignment" : 0,
+                            "cellType" : "text",
+                            "flexGrow" : 0,
+                            "id" : "liked",
+                            "isEditable" : false,
+                            "sampleText" : "",
+                            "title" : "Favorite",
+                            "width" : 68
+                          }
+                        ],
+                        "isHierarchical" : false,
+                        "rowHeight" : 26,
+                        "showsBorder" : true,
+                        "showsHeaders" : true
+                      },
+                      "type" : "columnListView"
+                    }
+                  ],
+                  "id" : "browse",
+                  "layout" : {
+
+                  },
+                  "name" : "browse",
+                  "properties" : {
+                    "title" : "Browse"
+                  },
+                  "type" : "tabItem"
+                },
+                {
+                  "actionId" : "favorites",
+                  "children" : [
+                    {
+                      "actionId" : "liked",
+                      "children" : [
+
+                      ],
+                      "id" : "liked",
+                      "layout" : {
+                        "flexGrow" : 1,
+                        "height" : {
+                          "points" : 10
+                        }
+                      },
+                      "name" : "liked",
+                      "properties" : {
+                        "columns" : [
+                          {
+                            "alignment" : 0,
+                            "cellType" : "text",
+                            "flexGrow" : 1,
+                            "id" : "name",
+                            "isEditable" : false,
+                            "sampleText" : "",
+                            "title" : "Document",
+                            "width" : 145
+                          },
+                          {
+                            "alignment" : 0,
+                            "cellType" : "text",
+                            "flexGrow" : 0,
+                            "id" : "category",
+                            "isEditable" : false,
+                            "sampleText" : "",
+                            "title" : "Category",
+                            "width" : 120
+                          },
+                          {
+                            "alignment" : 0,
+                            "cellType" : "text",
+                            "flexGrow" : 0,
+                            "id" : "build",
+                            "isEditable" : false,
+                            "sampleText" : "",
+                            "title" : "Resource",
+                            "width" : 154
+                          },
+                          {
+                            "alignment" : 0,
+                            "cellType" : "text",
+                            "flexGrow" : 0,
+                            "id" : "state",
+                            "isEditable" : false,
+                            "sampleText" : "",
+                            "title" : "Status",
+                            "width" : 92
+                          },
+                          {
+                            "alignment" : 0,
+                            "cellType" : "text",
+                            "flexGrow" : 0,
+                            "id" : "liked",
+                            "isEditable" : false,
+                            "sampleText" : "",
+                            "title" : "Favorite",
+                            "width" : 68
+                          }
+                        ],
+                        "isHierarchical" : false,
+                        "rowHeight" : 26,
+                        "showsBorder" : true,
+                        "showsHeaders" : true
+                      },
+                      "type" : "columnListView"
+                    }
+                  ],
+                  "id" : "favorites",
+                  "layout" : {
+
+                  },
+                  "name" : "favorites",
+                  "properties" : {
+                    "title" : "Favorites"
+                  },
+                  "type" : "tabItem"
+                },
+                {
+                  "actionId" : "details",
+                  "children" : [
+                    {
+                      "actionId" : "metadata",
+                      "children" : [
+                        {
+                          "actionId" : "detailTitle",
+                          "children" : [
+
+                          ],
+                          "id" : "detailTitle",
+                          "layout" : {
+
+                          },
+                          "name" : "detailTitle",
+                          "properties" : {
+                            "bold" : false,
+                            "fontSize" : 16,
+                            "title" : "Document"
+                          },
+                          "type" : "text"
+                        },
+                        {
+                          "actionId" : "rule",
+                          "children" : [
+
+                          ],
+                          "id" : "rule",
+                          "layout" : {
+
+                          },
+                          "name" : "rule",
+                          "properties" : {
+
+                          },
+                          "type" : "separator"
+                        },
+                        {
+                          "actionId" : "purposeLine",
+                          "children" : [
+                            {
+                              "actionId" : "purposeLabel",
+                              "children" : [
+
+                              ],
+                              "id" : "purposeLabel",
+                              "layout" : {
+                                "minWidth" : {
+                                  "points" : 125
+                                }
+                              },
+                              "name" : "purposeLabel",
+                              "properties" : {
+                                "bold" : false,
+                                "fontSize" : 12,
+                                "title" : "Summary"
+                              },
+                              "type" : "text"
+                            },
+                            {
+                              "actionId" : "purpose",
+                              "children" : [
+
+                              ],
+                              "id" : "purpose",
+                              "layout" : {
+
+                              },
+                              "name" : "purpose",
+                              "properties" : {
+                                "bold" : false,
+                                "fontSize" : 12,
+                                "title" : " "
+                              },
+                              "type" : "text"
+                            }
+                          ],
+                          "id" : "purposeLine",
+                          "layout" : {
+                            "alignItems" : "center"
+                          },
+                          "name" : "purposeLine",
+                          "properties" : {
+                            "spacing" : 8
+                          },
+                          "type" : "hStack"
+                        },
+                        {
+                          "actionId" : "buildLine",
+                          "children" : [
+                            {
+                              "actionId" : "buildLabel",
+                              "children" : [
+
+                              ],
+                              "id" : "buildLabel",
+                              "layout" : {
+                                "minWidth" : {
+                                  "points" : 125
+                                }
+                              },
+                              "name" : "buildLabel",
+                              "properties" : {
+                                "bold" : false,
+                                "fontSize" : 12,
+                                "title" : "Resource"
+                              },
+                              "type" : "text"
+                            },
+                            {
+                              "actionId" : "build",
+                              "children" : [
+
+                              ],
+                              "id" : "build",
+                              "layout" : {
+
+                              },
+                              "name" : "build",
+                              "properties" : {
+                                "bold" : false,
+                                "fontSize" : 12,
+                                "title" : " "
+                              },
+                              "type" : "text"
+                            }
+                          ],
+                          "id" : "buildLine",
+                          "layout" : {
+                            "alignItems" : "center"
+                          },
+                          "name" : "buildLine",
+                          "properties" : {
+                            "spacing" : 8
+                          },
+                          "type" : "hStack"
+                        },
+                        {
+                          "actionId" : "pathLine",
+                          "children" : [
+                            {
+                              "actionId" : "pathLabel",
+                              "children" : [
+
+                              ],
+                              "id" : "pathLabel",
+                              "layout" : {
+                                "minWidth" : {
+                                  "points" : 125
+                                }
+                              },
+                              "name" : "pathLabel",
+                              "properties" : {
+                                "bold" : false,
+                                "fontSize" : 12,
+                                "title" : "Location"
+                              },
+                              "type" : "text"
+                            },
+                            {
+                              "actionId" : "path",
+                              "children" : [
+
+                              ],
+                              "id" : "path",
+                              "layout" : {
+
+                              },
+                              "name" : "path",
+                              "properties" : {
+                                "bold" : false,
+                                "fontSize" : 12,
+                                "title" : " "
+                              },
+                              "type" : "text"
+                            }
+                          ],
+                          "id" : "pathLine",
+                          "layout" : {
+                            "alignItems" : "center"
+                          },
+                          "name" : "pathLine",
+                          "properties" : {
+                            "spacing" : 8
+                          },
+                          "type" : "hStack"
+                        },
+                        {
+                          "actionId" : "stateLine",
+                          "children" : [
+                            {
+                              "actionId" : "stateLabel",
+                              "children" : [
+
+                              ],
+                              "id" : "stateLabel",
+                              "layout" : {
+                                "minWidth" : {
+                                  "points" : 125
+                                }
+                              },
+                              "name" : "stateLabel",
+                              "properties" : {
+                                "bold" : false,
+                                "fontSize" : 12,
+                                "title" : "Change"
+                              },
+                              "type" : "text"
+                            },
+                            {
+                              "actionId" : "state",
+                              "children" : [
+
+                              ],
+                              "id" : "state",
+                              "layout" : {
+
+                              },
+                              "name" : "state",
+                              "properties" : {
+                                "bold" : false,
+                                "fontSize" : 12,
+                                "title" : " "
+                              },
+                              "type" : "text"
+                            }
+                          ],
+                          "id" : "stateLine",
+                          "layout" : {
+                            "alignItems" : "center"
+                          },
+                          "name" : "stateLine",
+                          "properties" : {
+                            "spacing" : 8
+                          },
+                          "type" : "hStack"
+                        },
+                        {
+                          "actionId" : "tipLine",
+                          "children" : [
+                            {
+                              "actionId" : "tipLabel",
+                              "children" : [
+
+                              ],
+                              "id" : "tipLabel",
+                              "layout" : {
+                                "minWidth" : {
+                                  "points" : 125
+                                }
+                              },
+                              "name" : "tipLabel",
+                              "properties" : {
+                                "bold" : false,
+                                "fontSize" : 12,
+                                "title" : "SHA prefix"
+                              },
+                              "type" : "text"
+                            },
+                            {
+                              "actionId" : "tip",
+                              "children" : [
+
+                              ],
+                              "id" : "tip",
+                              "layout" : {
+
+                              },
+                              "name" : "tip",
+                              "properties" : {
+                                "bold" : false,
+                                "fontSize" : 12,
+                                "title" : " "
+                              },
+                              "type" : "text"
+                            }
+                          ],
+                          "id" : "tipLine",
+                          "layout" : {
+                            "alignItems" : "center"
+                          },
+                          "name" : "tipLine",
+                          "properties" : {
+                            "spacing" : 8
+                          },
+                          "type" : "hStack"
+                        }
+                      ],
+                      "id" : "metadata",
+                      "layout" : {
+                        "paddingLeft" : {
+                          "points" : 14
+                        },
+                        "paddingRight" : {
+                          "points" : 14
+                        },
+                        "paddingTop" : {
+                          "points" : 8
+                        }
+                      },
+                      "name" : "metadata",
+                      "properties" : {
+                        "spacing" : 11
+                      },
+                      "type" : "vStack"
+                    }
+                  ],
+                  "id" : "details",
+                  "layout" : {
+
+                  },
+                  "name" : "details",
+                  "properties" : {
+                    "title" : "Details"
+                  },
+                  "type" : "tabItem"
+                }
+              ],
+              "id" : "tabs",
+              "layout" : {
+                "flexGrow" : 1,
+                "height" : {
+                  "points" : 20
+                }
+              },
+              "name" : "tabs",
+              "properties" : {
+                "selectedIndex" : 0
+              },
+              "type" : "tabView"
+            },
+            {
+              "actionId" : "actions",
+              "children" : [
+                {
+                  "actionId" : "summary",
+                  "children" : [
+                    {
+                      "actionId" : "selection",
+                      "children" : [
+
+                      ],
+                      "id" : "selection",
+                      "layout" : {
+
+                      },
+                      "name" : "selection",
+                      "properties" : {
+                        "bold" : false,
+                        "fontSize" : 14,
+                        "title" : " "
+                      },
+                      "type" : "text"
+                    },
+                    {
+                      "actionId" : "description",
+                      "children" : [
+
+                      ],
+                      "id" : "description",
+                      "layout" : {
+
+                      },
+                      "name" : "description",
+                      "properties" : {
+                        "bold" : false,
+                        "fontSize" : 10,
+                        "title" : " "
+                      },
+                      "type" : "text"
+                    }
+                  ],
+                  "id" : "summary",
+                  "layout" : {
+                    "flexGrow" : 1
+                  },
+                  "name" : "summary",
+                  "properties" : {
+                    "spacing" : 3
+                  },
+                  "type" : "vStack"
+                },
+                {
+                  "actionId" : "fav",
+                  "children" : [
+
+                  ],
+                  "id" : "fav",
+                  "layout" : {
+                    "width" : {
+                      "points" : 132
+                    }
+                  },
+                  "name" : "fav",
+                  "properties" : {
+                    "buttonStyle" : "pushButton",
+                    "title" : "Add Favorite"
+                  },
+                  "type" : "button"
+                },
+                {
+                  "actionId" : "launch",
+                  "children" : [
+
+                  ],
+                  "id" : "launch",
+                  "layout" : {
+                    "width" : {
+                      "points" : 82
+                    }
+                  },
+                  "name" : "launch",
+                  "properties" : {
+                    "buttonStyle" : "pushButton",
+                    "title" : "Next Page"
+                  },
+                  "type" : "button"
+                }
+              ],
+              "id" : "actions",
+              "layout" : {
+                "alignItems" : "center"
+              },
+              "name" : "actions",
+              "properties" : {
+                "spacing" : 12
+              },
+              "type" : "hStack"
+            },
+            {
+              "actionId" : "sep",
+              "children" : [
+
+              ],
+              "id" : "sep",
+              "layout" : {
+
+              },
+              "name" : "sep",
+              "properties" : {
+
+              },
+              "type" : "separator"
+            },
+            {
+              "actionId" : "footer",
+              "children" : [
+                {
+                  "actionId" : "status",
+                  "children" : [
+
+                  ],
+                  "id" : "status",
+                  "layout" : {
+
+                  },
+                  "name" : "status",
+                  "properties" : {
+                    "bold" : false,
+                    "fontSize" : 10,
+                    "title" : "Ready"
+                  },
+                  "type" : "text"
+                },
+                {
+                  "actionId" : "space3",
+                  "children" : [
+
+                  ],
+                  "id" : "space3",
+                  "layout" : {
+                    "flexGrow" : 1
+                  },
+                  "name" : "space3",
+                  "properties" : {
+
+                  },
+                  "type" : "spacer"
+                },
+                {
+                  "actionId" : "count",
+                  "children" : [
+
+                  ],
+                  "id" : "count",
+                  "layout" : {
+
+                  },
+                  "name" : "count",
+                  "properties" : {
+                    "bold" : false,
+                    "fontSize" : 10,
+                    "title" : "Local catalog"
+                  },
+                  "type" : "text"
+                }
+              ],
+              "id" : "footer",
+              "layout" : {
+                "alignItems" : "center"
+              },
+              "name" : "footer",
+              "properties" : {
+                "spacing" : 8
+              },
+              "type" : "hStack"
+            }
+          ],
+          "id" : "root",
+          "layout" : {
+            "flexGrow" : 1,
+            "paddingBottom" : {
+              "points" : 10
+            },
+            "paddingLeft" : {
+              "points" : 14
+            },
+            "paddingRight" : {
+              "points" : 14
+            },
+            "paddingTop" : {
+              "points" : 14
+            }
+          },
+          "name" : "Root",
+          "properties" : {
+            "spacing" : 10
+          },
+          "type" : "vStack"
+        }
+      ],
+      "width" : 660
+    }
+  ]
+}

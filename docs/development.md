@@ -1,0 +1,85 @@
+# Development conventions
+
+## Boundaries
+
+Keep an app's code, resource descriptions and file-format checks together. SheepKit currently retains the LabKit API so migration needs no wholesale rename. The library used by CueSheet enables document lifecycle callbacks. The small test helper uses the ordinary non-document event loop. Keep optional IDE tools out of user packages. A second application should demonstrate each new shared abstraction.
+
+The local PowerPC compatibility layer must precede every Multiversal include in a translation unit using TEGetPoint. It declares the structure return and checks selected Navigation Services layouts. It does not patch the installed SDK. Keep 68K and other compilers outside the override. Retest the original function declaration, line metrics and editor under both appearances when updating the compiler.
+
+## UI baseline
+
+- Use standard controls, menus, keyboard equivalents and Navigation Services. Check focus, activation, modified state and quit behavior.
+- Keep both cue names and numbers visible. Distinguish armed from playing with labels as well as color. Ignore a second Go during playback. Stop must remain available while editing.
+- In Platinum and Onyx, inspect both native surfaces and the fixed light custom content. Test long notes, keyboard-only operation and file cancellation.
+- Store small authored resources with the application. Introduce an optional pinned artwork checkout only when an illustrated target needs it. Require source, license and conversion provenance. Keep large captures, guest media, compiled output and proprietary development files outside Git.
+
+## Current decisions
+
+- Use the ordinary SheepKit event loop for utilities. CueSheet and SheepEdit also share document lifecycle support. Keep the compatibility overrides narrow. PressView remains an optional Classic SDK comparison because the native apps can build independently.
+- [Artwork](artwork.md) covers 15 applications and two document families. Keep reviewed generated Rez includes with the apps so a routine build needs no LFS download. Pin a remote checkout only once that revision is available to collaborators.
+- [Candidate 02](candidate-02.md) records current coverage. Prioritize audio continuity, real timing and failure testing over expanding the shared control library. Retain the isolated StudioLink prototype outside the product until paths, stationery and project assumptions are portable.
+
+## Build and launch a print trial
+
+[Cam Henlin’s Retro68 guide](https://henlin.net/2021/12/03/a-simplified-guide-to-development-using-retro68-and-pce-macplus/) combines a build and emulator launch, configures editor includes and sends diagnostics to a host log through an emulated serial port. The guide targets a 68K Mac Plus. Our local print trial adapts the launch pattern to the pinned PowerPC tools and an isolated SheepStation guest.
+
+The maintainer-only UpdateLab wrapper lives outside Git alongside its fixtures. From UpdateLab, run `bash Press/run.sh dayProof01` with a fresh name beginning with day or dark. It rebuilds the extended catalog including PressView, makes a new print disc, rebuilds the emulator and boots the named disposable clone using slot 11. It leaves Finder interaction and app launch to the tester. The script depends on the local boot template, SDK checkout, owned base disks and configured Engine. The portable build remains `CLASSIC_SDK=/path/to/classic-sdk make update-disc`.
+
+Prefer the pinned toolchain headers for editor navigation. Keep serial tracing out of shipping apps since a real Macintosh may have a printer attached. The trial uses a host build log, guest screenshots and offline inspection after shutdown. It adds no guest serial output or debugger.
+
+## Shortening the build and launch cycle
+
+Use [LaunchAPPL shared mode](https://github.com/autc04/Retro68#launchappl-and-the-test-suite) with a disposable development guest. Use a private, empty scratch folder for this guest alone. Quit the previous app and run LaunchAPPLServer from a writable folder with no valuable files named Retro68App or out. Choose Connection > Shared Files and select the scratch share. The pinned Docker image contains the host client. Our PPC server was built separately from [Retro68 source](https://github.com/autc04/Retro68/tree/195f854709fe44307f64953c79a9d30bebcdc0ac/LaunchAPPL). Keep this arrangement out of ordinary installations.
+
+After building with `make update-disc`, inspect a file or send it to the waiting guest.
+
+```sh
+python3 tools/warm.py build/update-trial/MonitorLive.bin
+python3 tools/warm.py build/update-trial/MonitorLive.bin --share /path/to/scratch
+```
+
+Look for SheepMonitor 4 in front, pause it and try Refresh. Quit within 45 seconds. The client also has a 60-second outer timeout for an unresponsive server. If channel files remain after interruption, stop the server and use a fresh scratch share. A successful client exit alone cannot establish which build ran. For a returned MacBinary copy, check the creator and both fork digests. Finder flags and filenames can change.
+
+```sh
+python3 tools/warm.py build/update-trial/MonitorLive.bin --compare /path/to/Retro68App.bin
+```
+
+This comparison checks identity against local output. Use trusted inputs. Keep the offline media route for release checks.
+
+## Repainting a live list
+
+[SheepMonitor](../apps/SheepMonitor/Changes.h) compares visible slots after sorting. Narrow invalidation lets QuickDraw clip drawing during BeginUpdate. Updating the sample and footer still matters when no process changes. The largest partition sets every bar's scale, so even an offscreen process can force a full redraw. Keep ordinary exposure, sort and scrolling paths intact.
+
+To compare pixels, pause, refresh once, capture the window, sort twice without resampling and capture it again. Keep the pointer outside. The client areas matched on Platinum and Onyx at 640 by 480. This checks rendering on those samples. It does not measure live CPU time.
+
+## REALbasic as a second implementation
+
+The 3.5.2 demo produced a standalone PPC folder counter. Run the same small folder through a stopped-disk inventory and the compiled app. Check child counts, data lengths and resource lengths independently. On the Players fixture the app found four files, one directory, 278,929 data bytes and 13,948 resource bytes. Across three fresh guest copies, all 16 repeated selections matched the stopped disk. Each mode accounted for six Integer and two Double checks. An earlier anomalous IDE reading did not recur. Its cause remains unknown. Use the demo for small comparisons only. Its compiled apps expire and the prototype uses bounded lists and integer totals.
+
+## Phase C ForkScope comparison
+
+Host edits used the same window-title change, the same private Finder icon
+and the same running Mac OS 9.2.2 guest. The stopwatch included staging,
+build, transfer of both forks, launch, title inspection and capture. The
+three successful warm trials per path excluded app quit and IDE setup.
+
+| Path | Median seconds | Range |
+| --- | ---: | ---: |
+| Retro68, cached CMake tree, new container per edit | 3.31 | 2.67 to 4.65 |
+| CodeWarrior 8, open Debug project, 1.25 s bridge pause | 4.34 | 3.25 to 4.43 |
+| CodeWarrior 8, same checks without the pause | 2.11 | 2.04 to 5.61 |
+
+The launcher and observer took as much as 4.65 seconds on one trial.
+One additional attempt stopped before compiling because the Control Strip
+briefly had focus. Retry that state for a bounded time. Refuse an unexpected
+project, target, editor, dialog or selection. The new IDE selection highlight
+also required review before reusing a pixel check. Keep Retro68 as the
+default for repeatable builds and CodeWarrior as an optional reference.
+A fixed delay can be trialled at zero when every changed build is checked.
+
+A deliberate preprocessor error left the previous executable intact on both
+paths. Require a fresh marker in the data fork and in the captured window.
+The unchanged CMake run returned identical forks. Explicit Compile and Make
+on unchanged source in CodeWarrior produced a different data hash and the
+same resource hash on one repeat. The cause was not isolated. The comparison
+covers one application, two different build configurations and an emulator.

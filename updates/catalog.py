@@ -1,0 +1,124 @@
+"""Pair approved local packages with notes and compile their digests into the updater."""
+from pathlib import Path
+import hashlib
+import json
+import sys
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT/'apps/TimeCapsule'))
+sys.path.insert(0, str(ROOT/'tools'))
+from vault import archive
+from depot import parcel
+
+# All builds of SheepMonitor still request one sample per second.
+releases = [
+    ('Monitor 1.shp', 'SheepMonitor', b'MnL1', 1,
+     'Inspect running applications and memory.',
+     'The first practice release shows process names, memory partitions and active ticks. '
+     'Pause the live list to inspect a sample, or export the same readings to a text file.'),
+    ('Monitor 2.shp', 'SheepMonitor', b'MnL1', 2,
+     'Checks less often between live samples.',
+     'This second practice release waits up to 30 ticks instead of 10 between idle checks. '
+     'It still requests one live sample per second. It also identifies itself as SheepMonitor 2 in the window title. '
+     'Sorting, pausing and exporting snapshots remain available.'),
+    ('Monitor 4.shp', 'SheepMonitor', b'MnL1', 4,
+     'Compare process partitions at a glance.',
+     'Only changed rows need repainting between samples when the chart scale stays fixed. Pause to compare, sort by size or export the raw snapshot.'),
+    ('SheepDisk.shp', 'SheepDisk', b'AtL1', 2,
+     'Inspect disk usage, including both forks.',
+     'The new map shows each large tile\'s share of the folder and keys the meter to both fork sizes. '
+     'Save a snapshot to compare usage later. Local scans work without enabling guest services.'),
+    ('SheepEdit.shp', 'SheepEdit', b'ShE1', 2,
+     'Edit text and navigate scripts by line.',
+     'Follow numbered source lines, find a word or jump to a line. Save changes from the File menu. '
+     'Installing this editor leaves your text documents alone.'),
+    ('SheepShell.shp', 'SheepShell', b'ShL1', 2, 'Run local commands and export reports.', 'The opening console now shows commands to try and marks command rows in the transcript. Run a saved script, record a transcript or send a finished scan to SheepDisk.'),
+    ('SheepCommander.shp', 'SheepCommander', b'CmD1', 3, 'Distinguish matching sizes from verified files.', 'Compare both forks. Keep verification results in the panes until the next scan.'),
+    ('SheepArchive.shp', 'SheepArchive', b'ShA1', 4, 'Choose a safe restore folder.', 'Choose the destination before restoring. Recheck it before reuse and preserve existing files.'),
+    ('SheepFetch.shp', 'SheepFetch', b'ShF1', 5, 'Check the destination before saving.', 'Identify locked or unavailable folders and recheck a custom destination before each transfer. Verify files on read-only media.'),
+    ('Scout.shp', 'Scout', b'ScOt', 2, 'Find files and reveal them in Finder.', 'Filter a folder by channel and name in the new compact layout. Export the results. Reveal a match in Finder to see it in context.'),
+    ('ScriptDeck.shp', 'ScriptDeck', b'ScD1', 3, 'Save samples in Documents:ScriptDeck.', "New scripts stay in Documents:ScriptDeck across updates. Older scripts stay in their original folders. Review scripts before running them."),
+    ('WaveDeck.shp', 'WaveDeck', b'WvDk', 2, 'Play uncompressed PCM wave files.', 'Follow playback on the new time ruler. Space starts or stops a short PCM file. Try a rehearsal clip from the Cues folder.'),
+    ('CueSheet.shp', 'CueSheet', b'CuSh', 3, 'Reconnect missing WAV files.', 'Check links when opening a show. Choose a folder to reconnect missing clips by name and save a copy.'),
+    ('PressCheck.shp', 'PressCheck', b'PrCk', 2, 'Check files before sending a job.', 'Compare both forks on a compact desktop. Command-J jumps to changes or risky aliases. Review the report before sharing a job.'),
+    ('PressView.shp', 'PressView', b'PrVw', 2, 'Read a PressCheck report page by page.', 'Open a PressCheck report with Command-O. Inspect both forks and follow favorites across pages. This companion reader uses the Classic SDK. Its license is included.'),
+    ('TimeCapsule.shp', 'TimeCapsule', b'TmC1', 3, 'Rehearse a recoverable installation.', 'Browse the journal and use the supplied Vault to stage and restore practice releases of SheepMonitor. The exercise keeps its own history apart from your installed apps.')
+]
+
+
+# Trusted v1 receipts from the illustrated catalog (Apps 7bd3537).
+# Only installed copies can match these. No former package is offered or fetched.
+previous = [
+    ('PressCheck', 92041, 'fcd92011c880a8ed674516bd3642621307c9f3465a4159282a4276aaf1771b6c'),
+    ('PressView', 634930, '0785bbfc3134ac2e422070fbabbdcca801d0ec75385ae74bfcef70d9b67b0f9d'),
+
+    ('ScriptDeck', 82823, '8bbe9d4192b0b6389a9f197ae809e66b87dcdf2aaecf405e71b67d65e6dc2b16'),
+    ('CueSheet', 100914, '909aa3099bef4bdfcaf21d51d7011528a83c8ec7a754c43d3e0450a7172d88ac'),
+    ('TimeCapsule', 96102, 'c8d40ee54cdacc6bc5cd1b49357c519dc9e3d92499a55e3dac21a1e57720e56b'),
+
+    ('SheepArchive', 91757, 'ce5a8c105d5d5013c68ac8f48211a60c7313ac1649b228b97e5312e6301aab6e'),
+    ('SheepFetch', 87879, 'e122966016a1f383a69dfc54546a5656d9c545b6d3e40e3da99f1615097e5193'),
+
+    ('SheepEdit', 87899, '1f7f29180a93d65f7ac9be6cd4f82f866e1053aef20fbee66ff151219433d321'),
+    ('SheepCommander', 83481, '28aadc60a77f9b6018d510069c8d27ac6587137af02ca381def8fe9f3410bf86'),
+    ('Scout', 78092, '20d5b5e658dc4ff1eee557804d8c3fe4fe599d0f8c9ce7ebe415d443b4a162e1'),
+
+    ('SheepDisk', 126886, '72c4a3388fd89e0b0325634f10e09ec31602dcd56a7b682420b819ed5dd7d79c'),
+    ('SheepShell', 145982, 'e91dc08b8c3a3d9d4ec36acf86ee2b877b9fff06bc314e359daf4684c164abea'),
+    ('WaveDeck', 60985, '1f7b671893beda8aea51ed176cf68de9c795529aca04b044c96a32856bd7a612'),
+]
+
+
+# Installed receipts from the last family trial (8b1eebd).
+history = [(name, 1, size, digest) for name, size, digest in previous] + [
+    ('SheepArchive', 3, 91785, '1b033c30c1aa1615eafc0b9d14be4fc93a0a400bb794901cd2372cf336c9ab9a'),
+    ('SheepFetch', 4, 92026, '0dc71f4e82f14283f6aaddb013caef0c2829b1c4b830d50ce51a1bcef018db1e'),
+    ('TimeCapsule', 2, 100248, '8978f9e82680791a127714c0f72b8387dc0c8827f95c7797471fe4e5e2eccf0e'),
+    ('CueSheet', 2, 100908, '65092d95691cfb50a88cff6f273935fa367866f57235d811c8e1cbd1cc2ec98f'),
+    ('SheepCommander', 2, 87627, 'e92d9b1bae7f6de2b4bc7d861191217e3f44edebd6ca5f952e5fd9685725455f'),
+    ('SheepArchive', 2, 91757, 'f9b5a222fe915ed3e6c5057b9524504c7bd23a0893ffebe31c3dc5d5afc72412'),
+    ('SheepFetch', 3, 87924, '219f710e2d86e3f67405f59dd96f13cf34ed390d7008c4557d13a76e7c88bc82'),
+    ('SheepFetch', 2, 87879, 'b2a528acaf0db8e30c77748ad91fd77ad3511c00ef037b7387e28f213522aefc'),
+    ('SheepMonitor', 3, 83309, '57d73bee5e8ce05e2b5e6918ebe34aa5ae78bfaf3e2919bd6202579621ac05d6'),
+    ('ScriptDeck', 2, 91071, 'b4c0ad9f11f501e53940903d71dd1834878b91c7538d11d3c07c44ca101f0b74'),
+]
+
+
+def build(base):
+    out = base/'updates'
+    out.mkdir(exist_ok=True)
+    records, rows = [], []
+    for leaf, name, creator, version, summary, notes in releases:
+        data = ((base/'Vault'/leaf).read_bytes() if name == 'SheepMonitor' and version < 3
+                else archive(base/'MonitorLive.bin', version, name, creator) if name == 'SheepMonitor'
+                else archive(base/(name+'.bin'), version, name, creator))
+        # The optional SDK build can reuse a local MacBinary. A version
+        # bump alone changes the package digest even with identical forks.
+        if name == 'PressView':
+            original = archive(base/'PressView.bin', 1, name, creator)
+            if (name, len(original), original[-32:].hex()) in previous:
+                raise ValueError('Cached PressView 1. Rebuild with CLASSIC_SDK set.')
+        if parcel(data) != (name, version) or data[44:48] != creator:
+            raise ValueError('Package identity mismatch')
+        (out/leaf).write_bytes(data)
+        digest = data[-32:].hex()
+        records.append(dict(name=name, file=leaf, version=version, bytes=len(data),
+                            sha256=hashlib.sha256(data).hexdigest(), digest=digest,
+                            summary=summary, notes=notes))
+        fields = [leaf, name, version, len(data), digest, summary, notes]
+        rows.append(' {' + ','.join(map(json.dumps, fields)) + '}')
+    (out/'Releases.h').write_text('static const Release releases[]={\n'+',\n'.join(rows)+'\n};\n')
+    with (out/'Releases.h').open('a') as header:
+        header.write('static const struct { Release prior; unsigned char hash[32]; } historyPins[]={\n')
+        for name, version, size, digest in history:
+            pin = bytes.fromhex(digest)
+            assert len(pin) == 32 and any(r['name'] == name and r['version'] > version for r in records)
+            fields = ['', name, version, size, '', 'Earlier release.', 'Installed from a previous catalog.']
+            header.write(' {{' + ','.join(map(json.dumps, fields)) + '},{' +
+                         ','.join(map(str, pin)) + '}},\n')
+        header.write('};\n')
+    (out/'catalog.json').write_text(json.dumps(records,indent=2)+'\n')
+
+
+if __name__ == '__main__':
+    build(Path(sys.argv[1]))

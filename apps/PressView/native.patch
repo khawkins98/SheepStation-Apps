@@ -1,0 +1,343 @@
+diff --git a/Apps/ClassicUI/Button.cpp b/Apps/ClassicUI/Button.cpp
+index dbe63ea..2250f19 100644
+--- a/Apps/ClassicUI/Button.cpp
++++ b/Apps/ClassicUI/Button.cpp
+@@ -216,11 +216,79 @@ ButtonView::ButtonView(const std::string& title, ActionCallback action)
+ }
+ 
+ ButtonView::~ButtonView() {
++#if defined(CLASSICUI_NATIVE_BUTTONS) && !defined(CLASSIC_PREVIEW)
++    destroyControls();
++#endif
+ }
+ 
++#if defined(CLASSICUI_NATIVE_BUTTONS) && !defined(CLASSIC_PREVIEW)
++void ButtonView::copyTitle(Str255 name) const {
++    name[0] = static_cast<unsigned char>(mTitle.size());
++    std::memcpy(name + 1, mTitle.data(), mTitle.size());
++}
++
++void ButtonView::rebuildButton() {
++    if (mNative) DisposeControl(mNative);
++    mNative = nullptr;
++    if (!mWantsNative || !mOwner || mIsDefault || mTitle.size() > 255) return;
++
++    // Control Manager reference, standard Appearance push button, CDEF 23.
++    // Retro68 Multiversal lacks kControlPushButtonProc. The caller registers
++    // with Appearance Manager before opting in. Allocation failure uses SDK art.
++    constexpr short kAppearancePushButton = 368;
++    Str255 name;
++    copyTitle(name);
++    mNative = NewControl(mOwner, &mNativeFrame, name, mVisible, 0, 0, 1,
++                         kAppearancePushButton, 0);
++}
++
++void ButtonView::useNativeButton(bool enabled) {
++    if (mWantsNative == enabled) return;
++    mWantsNative = enabled;
++    if (mOwner) {
++        rebuildButton();
++        setNeedsRedraw();
++    }
++}
++
++void ButtonView::createControls(WindowPtr window, const Rect& bounds) {
++    mOwner = window;
++    mNativeFrame = bounds;
++    rebuildButton();
++}
++
++void ButtonView::destroyControls() {
++    // Views can outlive ClassicWindow, which disposes the owner after this hook.
++    if (mNative) DisposeControl(mNative);
++    mNative = nullptr;
++    mOwner = nullptr;
++}
++
++void ButtonView::updateControlBounds(const Rect& bounds) {
++    if (EqualRect(&mNativeFrame, &bounds)) return;
++    mNativeFrame = bounds;
++    if (!mNative) return;
++    if (mVisible) HideControl(mNative);
++    MoveControl(mNative, bounds.left, bounds.top);
++    SizeControl(mNative, bounds.right - bounds.left, bounds.bottom - bounds.top);
++    if (mVisible) ShowControl(mNative);
++}
++
++void ButtonView::setControlsVisible(bool visible) {
++    if (visible == mVisible) return;
++    mVisible = visible;
++    if (!mNative) return;
++    if (visible) ShowControl(mNative);
++    else HideControl(mNative);
++}
++#endif
++
+ void ButtonView::setDefault(bool isDefault) {
+     if (isDefault == mIsDefault) return;
+     mIsDefault = isDefault;
++#if defined(CLASSICUI_NATIVE_BUTTONS) && !defined(CLASSIC_PREVIEW)
++    if (mWantsNative && mOwner) rebuildButton();
++#endif
+     // Grow the frame around the button rather than shrinking the button
+     // inside its ring, so a default button matches the others beside it.
+     float delta = (isDefault ? 2 : -2) * kDefaultRingInset;
+@@ -232,6 +300,13 @@ void ButtonView::setDefault(bool isDefault) {
+ }
+ 
+ void ButtonView::draw(const Rect& parentBounds) {
++#if defined(CLASSICUI_NATIVE_BUTTONS) && !defined(CLASSIC_PREVIEW)
++    if (mNative) {
++        // ClassicWindow calls DrawControls after it paints the view tree.
++        clearNeedsRedraw();
++        return;
++    }
++#endif
+     Rect bounds = absoluteFrame();
+ 
+     PenNormal();
+@@ -293,6 +368,15 @@ bool ButtonView::handleClick(Point localPt) {
+     Rect bounds = absoluteFrame();
+     if (!PtInRect(localPt, &bounds)) return false;
+ 
++#if defined(CLASSICUI_NATIVE_BUTTONS) && !defined(CLASSIC_PREVIEW)
++    if (mNative) {
++        // TrackControl handles drag-out cancellation. Fire the same callback
++        // once, only after the control manager has finished tracking.
++        if (mVisible && TrackControl(mNative, localPt, nullptr) == inButton && mAction)
++            mAction();
++        return true;
++    }
++#endif
+     // Show pressed state
+     mHilited = true;
+     setNeedsRedraw();
+@@ -332,6 +416,17 @@ bool ButtonView::handleClick(Point localPt) {
+ }
+ 
+ void ButtonView::press() {
++#if defined(CLASSICUI_NATIVE_BUTTONS) && !defined(CLASSIC_PREVIEW)
++    if (mNative) {
++        if (!mVisible) return;
++        HiliteControl(mNative, inButton);
++        unsigned long start = TickCount();
++        while (TickCount() - start < 8) {}
++        HiliteControl(mNative, 0);
++        if (mAction) mAction();
++        return;
++    }
++#endif
+     Rect bounds = absoluteFrame();
+     mHilited = true;
+     draw(bounds);
+diff --git a/Apps/ClassicUI/Button.h b/Apps/ClassicUI/Button.h
+index 7b10001..8261153 100644
+--- a/Apps/ClassicUI/Button.h
++++ b/Apps/ClassicUI/Button.h
+@@ -9,6 +9,9 @@
+ #pragma once
+ 
+ #include "View.h"
++#if defined(CLASSICUI_NATIVE_BUTTONS) && !defined(CLASSIC_PREVIEW)
++#include <Controls.h>
++#endif
+ 
+ #include <string>
+ 
+@@ -24,10 +27,31 @@ public:
+ 
+     const char* viewTypeName() const override { return "Button"; }
+ 
++    // Opt in per ordinary push button. Default rings keep ClassicUI's exact layout.
++#if defined(CLASSICUI_NATIVE_BUTTONS) && !defined(CLASSIC_PREVIEW)
++    void useNativeButton(bool enabled);
++    bool hasNativeButton() const { return mNative != nullptr; }
++    void createControls(WindowPtr window, const Rect& bounds) override;
++    void destroyControls() override;
++    void updateControlBounds(const Rect& bounds) override;
++    void setControlsVisible(bool visible) override;
++#else
++    void useNativeButton(bool) {}
++    bool hasNativeButton() const { return false; }
++#endif
++
+     // Changes the title; the button keeps its size.
+     void setTitle(const std::string& title) {
+         if (title == mTitle) return;
+         mTitle = title;
++#if defined(CLASSICUI_NATIVE_BUTTONS) && !defined(CLASSIC_PREVIEW)
++        // Overlong titles fall back instead of silently truncating a label.
++        if (mNative && title.size() <= 255) {
++            Str255 name;
++            copyTitle(name);
++            SetControlTitle(mNative, name);
++        } else if (mOwner && mWantsNative) rebuildButton();
++#endif
+         setNeedsRedraw();
+     }
+     const std::string& title() const { return mTitle; }
+@@ -44,6 +68,15 @@ public:
+     void press();
+ 
+ private:
++#if defined(CLASSICUI_NATIVE_BUTTONS) && !defined(CLASSIC_PREVIEW)
++    void copyTitle(Str255 name) const;
++    void rebuildButton();
++    WindowPtr mOwner = nullptr;
++    ControlHandle mNative = nullptr;
++    Rect mNativeFrame{};
++    bool mWantsNative = false;
++    bool mVisible = true;
++#endif
+     std::string mTitle;
+     ActionCallback mAction;
+     bool mIsDefault = false;
+diff --git a/Apps/ClassicUI/ClassicWindow.cpp b/Apps/ClassicUI/ClassicWindow.cpp
+index 27f176f..21fa475 100644
+--- a/Apps/ClassicUI/ClassicWindow.cpp
++++ b/Apps/ClassicUI/ClassicWindow.cpp
+@@ -622,7 +622,7 @@ bool ClassicWindow::processEvent() {
+                             break;
+ 
+                         case inGrow: {
+-                            Rect sizeRect = {100, 100, 2000, 2000}; // min/max size
++                            Rect sizeRect = {316, 412, 2000, 2000}; // min/max size
+                             long newSize = GrowWindow(whichWindow, event.where, &sizeRect);
+                             if (newSize != 0) {
+                                 short newWidth = newSize & 0xFFFF;
+@@ -712,6 +712,10 @@ bool ClassicWindow::processEvent() {
+                 if (!handled) handled = TextFieldView::handleKeyEvent(event);
+                 if (!handled) handled = BlockEditorView::handleKeyEvent(event);
+                 if (!handled) handled = TextEditorView::handleKeyEvent(event);
++                if (!handled && !(event.modifiers & cmdKey) && key >= 28 && key <= 31) {
++                    ClassicWindow* front = lookup(FrontWindow());
++                    if (front && front->unhandledArrow && front->unhandledArrow(key)) front->invalidate();
++                }
+                 // Return and Enter press the front window's default button,
+                 // Escape its Cancel button.
+                 if (!handled && (key == '\r' || key == 0x03 || key == 0x1B)) {
+diff --git a/Apps/ClassicUI/ClassicWindow.h b/Apps/ClassicUI/ClassicWindow.h
+index 30bd56c..c717c1d 100644
+--- a/Apps/ClassicUI/ClassicWindow.h
++++ b/Apps/ClassicUI/ClassicWindow.h
+@@ -75,6 +75,8 @@ public:
+ 
+     // Non-blocking: process one event, returns false when window should close
+     bool processEvent();
++    // Optional fallback for read-only inspectors. Text editors take priority.
++    std::function<bool(char)> unhandledArrow;
+ 
+     // Force redraw
+     void invalidate();
+diff --git a/Apps/ClassicUI/ColumnListView.cpp b/Apps/ClassicUI/ColumnListView.cpp
+index c575e3c..9d63115 100644
+--- a/Apps/ClassicUI/ColumnListView.cpp
++++ b/Apps/ClassicUI/ColumnListView.cpp
+@@ -287,6 +287,10 @@ void ColumnListViewImpl::addVisibleRows(const std::vector<ColumnListRow>& rows,
+ void ColumnListViewImpl::draw(const Rect& parentBounds) {
+   Rect bounds = absoluteFrame();
+ 
++  // A paper-white list inside a tinted container must restore its parent's erase color.
++  RGBColor parentBack;
++  GetBackColor(&parentBack);
++  BackColor(whiteColor);
+   EraseRect(&bounds);
+ 
+   if (mShowsBorder) {
+@@ -375,6 +379,7 @@ void ColumnListViewImpl::draw(const Rect& parentBounds) {
+     TEUpdate(&mEditRect, mEditTE);
+   }
+ 
++  GA::BackRGB(parentBack);
+   clearNeedsRedraw();
+ 
+   // Consume deferred editing request now that layout is valid
+@@ -410,8 +415,12 @@ void ColumnListViewImpl::drawHeaders(const Rect& headerBounds) {
+       static_cast<short>(x + colW)
+     };
+ 
+-    // GA bevel: white fill, dark right/bottom edges
+-    EraseRect(&cellRect);
++    // Fill the raised button face before drawing its existing beveled edges.
++    GA::SetForeColor(GA::kGray2);
++    PaintRect(&cellRect);
++    GA::SetForeColor(GA::kGray3);
++    MoveTo(cellRect.left,cellRect.bottom-2);
++    LineTo(cellRect.right-1,cellRect.bottom-2);
+ 
+     // Light top-left bevel
+     GA::SetForeColor(GA::kWhite);
+@@ -461,9 +470,12 @@ void ColumnListViewImpl::drawHeaders(const Rect& headerBounds) {
+ }
+ 
+ void ColumnListViewImpl::drawRow(const VisibleRow& row, const Rect& rowRect, bool selected) {
+-  // Selection highlight - solid black with white text (System 7 style)
+   if (selected) {
++    RGBColor accent = {0x3939,0x4848,0x8787};
++    GA::ForeRGB(accent);
++    GA::BackRGB(accent);
+     PaintRect(&rowRect);
++    ForeColor(blackColor);
+   }
+ 
+   // Draw each cell (uses mCachedEffectiveWidths from draw())
+@@ -540,6 +552,7 @@ void ColumnListViewImpl::drawRow(const VisibleRow& row, const Rect& rowRect, boo
+     drawCell(cell, col, cellRect, indent, selected);
+     x += colW;
+   }
++  if (selected) BackColor(whiteColor);
+ }
+ 
+ void ColumnListViewImpl::drawCell(const CellContent& cell, const ListColumn& col,
+diff --git a/Apps/ClassicUI/ProgressBar.cpp b/Apps/ClassicUI/ProgressBar.cpp
+index 715cb82..5a6e7b5 100644
+--- a/Apps/ClassicUI/ProgressBar.cpp
++++ b/Apps/ClassicUI/ProgressBar.cpp
+@@ -100,7 +100,12 @@ void ProgressBarView::drawDeterminate(const Rect& track) {
+ 
+     short trackHeight = track.bottom - track.top;
+     for (short y = 0; y < trackHeight && y < 10; y++) {
+-      GA::SetForeColor(gradientColors[y]);
++      if (mTinted) {
++        // Retain the stock highlight and shadow, mixing each ramp stop with the tint.
++        RGBColor stop = GA::GetColor(gradientColors[y]);
++        auto mix=[](unsigned short a,unsigned short b){return static_cast<unsigned short>((2UL*a+3UL*b)/5);};
++        GA::ForeRGB({mix(stop.red,mTint.red),mix(stop.green,mTint.green),mix(stop.blue,mTint.blue)});
++      } else GA::SetForeColor(gradientColors[y]);
+       MoveTo(track.left, track.top + y);
+       LineTo(track.left + fillWidth - 1, track.top + y);
+     }
+diff --git a/Apps/ClassicUI/ProgressBar.h b/Apps/ClassicUI/ProgressBar.h
+index c2276f2..6013df6 100644
+--- a/Apps/ClassicUI/ProgressBar.h
++++ b/Apps/ClassicUI/ProgressBar.h
+@@ -23,6 +23,7 @@ public:
+ 
+   const char* viewTypeName() const override { return "ProgressBar"; }
+ 
++  void tint(RGBColor color) { mTint = color; mTinted = true; setNeedsRedraw(); }
+   float value() const { return mValue; }
+   void setValue(float v);
+ 
+@@ -38,6 +39,8 @@ private:
+   void drawIndeterminate(const Rect& track);
+   void drawBackground(const Rect& track, short fillWidth);
+ 
++  RGBColor mTint{};
++  bool mTinted = false;
+   float mValue;  // 0.0 to 1.0
+   bool mIndeterminate = false;
+   int mAnimFrame = 0;
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index b3904bc..5408391 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -102,7 +102,7 @@ if(CLASSIC_SDK_NATIVE)
+   set(CLASSIC_SDK_PREVIEW_MAC_FONTS "${_classic_sdk_mac_fonts}" CACHE FILEPATH
+     "Resource file of the Mac's bitmap fonts for the preview, or empty")
+ else()
+-  if(NOT CMAKE_SYSTEM_NAME STREQUAL "Retro68")
++  if(NOT CMAKE_SYSTEM_NAME MATCHES "^(Retro68|RetroPPC)$")
+     message(FATAL_ERROR "Select the Retro68 toolchain, or use -DCLASSIC_SDK_NATIVE=ON for preview")
+   endif()
+   add_library(classic_sdk_atomics STATIC Apps/ClassicUI/atomic_compat.c)
