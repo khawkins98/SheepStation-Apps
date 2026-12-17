@@ -1,7 +1,9 @@
 # Contributing to SheepStation Apps
 
 Read the [development guide](docs/start-here.md) for the pinned toolchain and
-test paths. Start a feature branch from current `origin/main`. Run `make test`
+test paths. New to SheepKit? [Build a small utility](docs/first-app.md)
+before changing the suite. See the [agent checklist](AGENTS.md) for a short
+handoff. Start a feature branch from current `origin/main`. Run `make test`
 and the build and guest checks relevant to the change. Keep disk images,
 proprietary software, builds and screenshots outside Git.
 

@@ -106,3 +106,13 @@ update-disc:
 	docker run --rm --pull=never --platform linux/amd64 --network=none -v "$(CURDIR):/src:ro" -v "$(CURDIR)/build/update-trial:/src/build" -w /src "$(IMAGE)" sh -ec 'cmake -S . -B build -DBUILD_SHEEP_UPDATE=ON -DCMAKE_TOOLCHAIN_FILE=/Retro68-build/toolchain/powerpc-apple-macos/cmake/retroppc.toolchain.cmake -DCMAKE_BUILD_TYPE=Release && cmake --build build --parallel 2 --target SheepUpdate_APPL SheepPkg_APPL'
 	python3 -B updates/media.py build/update-trial
 	python3 -B tests/update_catalog.py build/update-trial
+
+.PHONY: first-app
+first-app: doctor
+	@mkdir -p build/first-app
+	docker run --rm --pull=never --platform linux/amd64 --network=none \
+		-v "$(CURDIR):/src:ro" -v "$(CURDIR)/build/first-app:/src/build" \
+		-w /src "$(IMAGE)" sh -ec 'cmake -S . -B build -DBUILD_FIRST_APP=ON \
+		-DCMAKE_TOOLCHAIN_FILE=/Retro68-build/toolchain/powerpc-apple-macos/cmake/retroppc.toolchain.cmake \
+		-DCMAKE_BUILD_TYPE=Release && cmake --build build --parallel 2 --target SheepCount_APPL'
+	python3 -B tools/first_app.py
