@@ -39,7 +39,7 @@ target_link_libraries(Scout LabKit ObjectSupportLib)
 # Preserve the existing Shell and Disk builds until the optimized Finder
 # readback has been exercised through their own menu and event paths.
 target_compile_definitions(Scout PRIVATE LAB_SELECTION_ALIAS=1)
-family_app(SheepCommander Commander CmD1)
+family_app(SheepCommander Commander CmD1 apps/SheepCommander/Commander.r)
 family_app(SheepArchive Archive ShA1)
 option(BUILD_SHEEP_UPDATE "Build the private Sheep Update catalog" OFF)
 if(BUILD_SHEEP_UPDATE)

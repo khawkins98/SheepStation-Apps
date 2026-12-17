@@ -330,7 +330,7 @@ static void run(void) {
   refreshDeck();
 }
 static void examples(int workflow) {
-  const char *names[] = {"Answer.scpt", "Failure.scpt", "Loop.scpt", "FolderReport.scpt", "LongResult.scpt", "FitResult.scpt", "EdgeResult.scpt", "PageResult.scpt", "TreeReport.scpt", "Investigation.scpt", "Rehearsal.scpt"};
+  const char *names[] = {"Answer.scpt", "Failure.scpt", "Loop.scpt", "FolderReport.scpt", "LongResult.scpt", "FitResult.scpt", "EdgeResult.scpt", "PageResult.scpt", "TreeReport.scpt", "Investigation.scpt", "Rehearsal.scpt", "ViewCheck.scpt"};
   const char *sources[] = {
       "return 6 * 7", "error \"Deliberate ScriptDeck fixture\" number 1234",
       "repeat\rset x to 1 + 1\rend repeat",
@@ -359,7 +359,10 @@ static void examples(int workflow) {
       "set schedule to \"Rehearsal / 30 second intervals  \"\r"
       "repeat with cue from 1 to 24\r"
       "set schedule to schedule & \"Cue \" & (cue as text) & \" at \" & (((cue - 1) * 30) as text) & \" seconds  \"\r"
-      "end repeat\rreturn schedule"};
+      "end repeat\rreturn schedule",
+      "tell application \"SheepMonitor\"\rset sampleText to monitor status\rend tell\r"
+      "tell application \"SheepCommander\"\rset paneText to pane status\rend tell\r"
+      "return sampleText & return & paneText"};
   ComponentInstance c = OpenDefaultComponent('osa ', 'ascr');
   OSErr e = c ? 0 : -1;
   /* The updater rotates the entire application folder. Resolve Documents
@@ -376,8 +379,8 @@ static void examples(int workflow) {
     refreshDeck();
     return;
   }
-  for (int i = 0; !e && i < 11; i++) {
-    if ((i==3?1:i==8?2:i==9?3:i==10?4:0)!=workflow) continue;
+  for (int i = 0; !e && i < 12; i++) {
+    if ((i==3?1:i==8?2:i==9?3:i==10?4:i==11?5:0)!=workflow) continue;
     AEDesc src = {typeNull, NULL}, data = {typeNull, NULL};
     long id = 0;
     FSSpec file;
@@ -411,7 +414,7 @@ static void examples(int workflow) {
           e = ce;
       }
       if (e) FSpDelete(&file);
-      else if(workflow==4)selectScript(&file);
+      else if(workflow==4||workflow==5)selectScript(&file);
     }
     if (id)
       OSADispose(c, id);
@@ -420,11 +423,13 @@ static void examples(int workflow) {
   }
   if (c)
     CloseComponent(c);
-  const char *what = workflow==4 ? "Rehearsal.scpt" : workflow==3 ? "Investigation.scpt" : workflow==2 ? "TreeReport.scpt" : workflow ? "FolderReport.scpt" : "seven examples";
+  const char *what = workflow==5 ? "ViewCheck.scpt" : workflow==4 ? "Rehearsal.scpt" : workflow==3 ? "Investigation.scpt" : workflow==2 ? "TreeReport.scpt" : workflow ? "FolderReport.scpt" : "seven examples";
   if(e==dupFNErr)
     strcpy(status, "Existing script preserved. Choose it in Documents:ScriptDeck.");
   else if(e)
     snprintf(status, sizeof status, "Could not create %s (error %d).", what,e);
+  else if(workflow==5)
+    strcpy(status,"Created Documents:ScriptDeck:ViewCheck.scpt. Run reads Monitor and Commander.");
   else if(workflow==4)
     strcpy(status,"Created Documents:ScriptDeck:Rehearsal.scpt. Press Run to calculate.");
   else
@@ -463,6 +468,7 @@ static void command(int id) {
     else snprintf(status,sizeof status,"Could not save result (%d).",e);
     refreshDeck();
   }
+  if (id == 12) examples(5);
   if (id == 11) examples(4);
   if (id == 4)
     examples(0);
@@ -481,6 +487,7 @@ int main(void) {
   const LabItem menu[] = {{"Choose compiled script...", 'O', 1},
                           {"Run selected script", 'R', 2},
                           {"Save Result...", 'S', 3},
+                          {"Create Monitor and Commander check", 'V', 12},
                           {"Create rehearsal sample", 'N', 11},
                           {"Create examples", 'E', 4},
                           {"Create investigation", 'I', 10},

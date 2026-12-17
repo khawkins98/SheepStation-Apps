@@ -155,7 +155,9 @@ static void done(OSErr e){
  }
  buttons();
 }
+#include "Events.h"
 static unsigned idle(void){
+ recordIdle();
  if(!task.active)return 30;
  OSErr e=stepTransfer(&task);
  if(!task.active){done(e);return 30;}
@@ -173,10 +175,10 @@ static void command(int id){
   message[0]=0;LabRefresh();return;
  }
  if(id==LeftPane||id==RightPane){
-  int s=id-1;OSErr e=chooseFolder(&panes[s].dir,s?"Choose right folder":"Choose left folder");
+  int s=id-1;FSSpec file;OSErr e=chooseFolderSpec(&file,s?"Choose right folder":"Choose left folder");
   if(e){sprintf(message,"Folder unchanged (%d).",e);LabRefresh();return;}
-  side=s;readPane(panes+s);message[0]=0;
- }else if(id==Refresh){refresh();strcpy(message,"Refreshed both folders.");}
+  paneCommand(s?'rfol':'lfol',&file);return;
+ }else if(id==Refresh){paneCommand('rfsh',NULL);return;}
  else{
   Pane *p=panes+side;
   if(id==Parent){if(p->parent>1){p->dir.id=p->parent;readPane(p);}message[0]=0;}
@@ -204,7 +206,7 @@ static void command(int id){
 }
 static void key(int c){
  if(c==27){command(CancelCopy);return;}if(task.active)return;
- if(c==9){side=1-side;message[0]=0;LabRefresh();return;}
+ if(c==9){paneCommand(side?'left':'rght',NULL);return;}
  if(c==8){command(Parent);return;}
  Pane *p=panes+side;if(!p->count)return;
  if(c==30&&p->sel)p->sel--;
@@ -219,6 +221,7 @@ static void click(Point pt){
  int s=pt.h>=12+span+8,x=12+s*(span+8);
  if(pt.h<x||pt.h>=x+span)return;
  Pane *p=panes+s;
+ if(pt.v<102){paneCommand(s?'rght':'left',NULL);return;}
  if(pt.v>=102){
   int i=(pt.v-102)/20+p->top;
   if(i>=p->count)return;
@@ -239,7 +242,9 @@ int main(void){
  const char *titles[]={"Left...","Right...","Up","Refresh","Copy","Verify","Stop"};
  for(int i=0;i<7;i++)if(!LabButton(i+1,titles[i],W==624?154+i*66:190+i*80,12,W==624?62:74))return 1;
  refresh();buttons();strcpy(message,"Choose the left and right folders, then select a file.");
- LabRun((LabActions){drawCmd,command,click,key,idle});
+ if(recordBegin('CmD1',verbs,sizeof verbs/sizeof verbs[0],paneEvent))
+  strcpy(message,"Apple Events unavailable. Recording disabled.");
+ LabRun((LabActions){drawCmd,command,click,key,idle});recordEnd();
  if(task.active)finishTransfer(&task,userCanceledErr);
  return 0;
 }

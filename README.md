@@ -10,6 +10,8 @@ Use [Install Sheep Apps](docs/setup.md) to install and verify the whole suite in
 
 Try the [disk investigation workflow](docs/investigations.md) across SheepShell, SheepDisk and ScriptDeck. See the [consolidation review](docs/consolidation.md) for tracker status, toolchain decisions and remaining work. Run `make regression` on a clean commit for the [two-build regression pass](docs/regression.md).
 
+[Record view changes](docs/recordable-views.md) in Script Editor, replay a [SheepDisk investigation](docs/recordable-disk.md) or read Monitor and Commander state from ScriptDeck. These commands work locally without a host bridge. The optional [SheepOverview experiment](docs/sheep-overview.md) uses Apple Events to switch documents with participating applications.
+
 ## Build and test
 
 On macOS use Git, Make, host C and C++ compilers, Python 3.10 or later, Docker with linux/amd64 support, and hfsutils. The [pinned Retro68 image](tools/retro68.lock) supplies the cross compiler. The first pull needs network access. The compile runs with container networking disabled. The default build needs no SheepLab tree, host share, CodeWarrior installation or artwork checkout. The managed disc also needs artwork and a PressView build.

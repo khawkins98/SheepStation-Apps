@@ -1,4 +1,5 @@
 #include "LabKit.h"
+#include "Record.h"
 #include "Family.h"
 #include "LabSave.h"
 #include "Reveal.h"
@@ -14,6 +15,7 @@ enum { Up=1,Scan,Stop,Mode,Choose,Export,Order,ShowItem,SaveTree,LoadTree,DiffTr
 static short W=714,H=496;
 static int changePage;
 static Usage scan;
+static int initialMap;
 static Node *nodes=scan.items;
 static int order[UsageLimit],size,n,scope,selected,mode,running,alphabetic;
 static short volume;
@@ -54,6 +56,7 @@ static void list(void){
  LabRefresh();
 }
 static void begin(void){
+ initialMap=0;
  showing=compared=offline=0;
  usageStart(&scan,volume,home,rootName);
  if(catalogIdentity(&scan))strcpy(rootName,scan.items[0].name);
@@ -68,6 +71,7 @@ static void finish(void){
  if(pinned&&completeUsage(&scan))compareTo(&baseline);
 }
 static unsigned idle(void){
+ recordIdle();
  if(!running)return 30;
  usageStep(&scan,catalogItem,32);size=scan.count;
  if(scan.state){finish();return 30;}
@@ -145,19 +149,21 @@ static void draw(void){
  if(v->r)boxFill(483+d,H-114,span-d,12,FamilySage);
  /* On a compact desktop another utility can cover the lower status line.
     Keep completed action feedback above it without hiding scan progress. */
- int first=W==624&&!running&&notice[0];
+ char *feedback=recordNotice(notice);
+ int first=W==624&&!running&&feedback[0];
  int row=first?H-50:H-68;
  boxFill(16,H-85,W-32,1,shade);font(10,0,fg);clipped(16,row,W-164,status);
- clipped(16,first?H-68:H-50,W-32,notice);
+ clipped(16,first?H-68:H-50,W-32,feedback);
  sprintf(buf,"%d / %s",n,alphabetic?"Name":"Size");label(W-134,row,buf);
  boxFill(16,H-42,W-32,1,shade);
  font(10,bold,fg);label(16,H-17,"Snapshots");
  font(10,0,fg);clipped(464,H-17,W-474,showing?"Return locates a change":"Control-click a tile for actions");
 }
+#include "Commands.h"
 /* A chosen FSSpec describes the folder entry, so resolve its catalog ID before
    replacing the root. Cancellation and lookup errors retain the current map. */
 static void choose(void){
- LabOptions options;LabReply reply;GrafPtr port;FSSpec file;CInfoPBRec pb;
+ LabOptions options;LabReply reply;GrafPtr port;FSSpec file;
  memset(&options,0,sizeof options);memset(&reply,0,sizeof reply);
  OSErr e=NavGetDefaultDialogOptions(&options.api);
  if(!e){
@@ -169,24 +175,7 @@ static void choose(void){
    NavDisposeReply(&reply.api);
   }
  }
- if(!e){
-  memset(&pb,0,sizeof pb);pb.hFileInfo.ioNamePtr=file.name;
-  pb.hFileInfo.ioVRefNum=file.vRefNum;pb.hFileInfo.ioDirID=file.parID;
-  e=PBGetCatInfoSync(&pb);
-  if(!e&&!(pb.hFileInfo.ioFlAttrib&0x10))e=dirNFErr;
-  if(!e){
-   long id=pb.dirInfo.ioDrDirID;Str255 canonical;
-   /* Navigation may return a directory FSSpec with an empty leaf. Ask for the
-      resolved directory by ID so the title also works for volume roots. */
-   memset(&pb,0,sizeof pb);pb.dirInfo.ioNamePtr=canonical;
-   pb.dirInfo.ioVRefNum=file.vRefNum;pb.dirInfo.ioDrDirID=id;pb.dirInfo.ioFDirIndex=-1;
-   e=PBGetCatInfoSync(&pb);
-   if(!e){
-    volume=file.vRefNum;home=id;
-    memcpy(rootName,canonical+1,canonical[0]);rootName[canonical[0]]=0;begin();return;
-   }
-  }
- }
+ if(!e){commitView('mapf',&file);return;}
  if(e!=userCanceledErr){snprintf(status,sizeof status,"Choose folder error %d",e);LabRefresh();}
 }
 static void export(void){
@@ -241,7 +230,7 @@ static OSErr revealSelected(void){
 static void command(int id){
  if(id==HostReport){strcpy(notice,sendHostReport());LabRefresh();return;}
  if(id==DiskInfo){stationReport(notice);LabRefresh();return;}
- if(id==Stop&&running){usageStop(&scan);finish();return;}
+ if(id==Stop&&running){commitView('halt',NULL);return;}
  if(running)return;
  if(id==Changes){
   if(!compared){dropWarning("Open a snapshot and rescan, or compare a completed map.");return;}
@@ -250,14 +239,10 @@ static void command(int id){
  if(id==SaveTree){saveSnapshot();return;}
  if(id==LoadTree||id==DiffTree){pickSnapshot(id==DiffTree);return;}
  if(id==Scan&&offline){dropWarning("Open the original disk to rescan.");return;}
- if(id==Mode){showing=0;mode=(mode+1)%3;list();return;}
- if(id==Order||id==Up){showing=0;LabRefresh();}
- if(id==Order){
-  /* Changing order must retain identity, even for zero-byte entries with no tile.
-     The scan provenance is independent of navigation and save feedback. */
-  int keep=selected;alphabetic=!alphabetic;list();selected=keep;LabRefresh();
- }
- if(id==Scan)begin();
+ if(id==Mode){commitView(forks[(mode+1)%3],NULL);return;}
+ if(id==Order){commitView(alphabetic?'size':'name',NULL);return;}
+ if(id==Up){showing=0;LabRefresh();}
+ if(id==Scan)commitView('rscn',NULL);
  if(id==Choose)choose();
  if(id==Export){if(showing)exportChanges();else export();}
  if(id==ShowItem)revealSelected();
@@ -347,11 +332,11 @@ static void dropWarning(const char *text){
 }
 static OSErr folderDrop(FSSpec *file){
  if(running){dropWarning("Stop the current scan first.");return userCanceledErr;}
+ /* Finder can supply any HFS item. Reject a file before the recorder sees
+    its path. The handler validates again at playback time. */
  long id;OSErr e=usageFolder(file,&id);
  if(e){dropWarning("Drop a readable folder.");return e;}
- home=id;volume=file->vRefNum;
- memcpy(rootName,file->name+1,file->name[0]);rootName[file->name[0]]=0;
- begin();return noErr;
+ return commitView('mapf',file);
 }
 #include "Events.h"
 int main(void){
@@ -372,5 +357,8 @@ int main(void){
     !LabButton(Stop,"Stop",620,13,78))return 1;
  if(!LabButton(SaveTree,"Save...",125,H-33,75)||!LabButton(LoadTree,"Open...",204,H-33,75)||
     !LabButton(DiffTree,"Compare...",283,H-33,90)||!LabButton(Changes,"Map / List",377,H-33,80))return 1;
- begin();diskEvents(1);enableDrops(folderDrop,dropWarning);LabRun((LabActions){draw,command,click,key,idle});disableDrops();diskEvents(0);return 0;
+ begin();initialMap=1;
+ recordBegin('AtL1',verbs,sizeof verbs/sizeof verbs[0],investigation);
+ enableDrops(folderDrop,dropWarning);LabRun((LabActions){draw,command,click,key,idle});
+ disableDrops();recordEnd();return 0;
 }

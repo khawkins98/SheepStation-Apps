@@ -11,6 +11,7 @@ from catalog import inventory
 from setup_disc import TITLE
 from artwork_check import check as verify_art
 from verify import inspect_app, sha
+from suite import verify_dictionary
 
 
 def check_setup(image, manifest):
@@ -69,6 +70,7 @@ def check(directory, pin=None):
         if data[73]&0x21 != 0x20:
             raise ValueError('Missing bundle flag or stale initialization for '+name)
         verify_art(name, directory/(name+'.bin'))
+        verify_dictionary(name, directory/(name+'.bin'))
     print(directory, len(apps), 'verified apps, manifest', sha(raw))
     return m
 
@@ -87,6 +89,17 @@ def negative(directory):
                 print('Rejected', name)
             else:
                 raise RuntimeError('Accepted changed '+name)
+
+        # A stale dictionary can be internally consistent with the manifest.
+        # Test that check directly, without failing on a file digest first.
+        for name in ('SheepDisk', 'SheepMonitor', 'SheepCommander'):
+            try:
+                verify_dictionary(name, copy/'Scout.bin')
+            except ValueError as exc:
+                if str(exc) != 'Missing or outdated Apple Event dictionary for '+name:
+                    raise
+            else:
+                raise RuntimeError('Accepted unrelated resources for '+name)
 
         reject('empty pin', 'Mismatch against trusted manifest digest', '')
         (copy/'helper').touch()
