@@ -8,7 +8,7 @@ those builds.
 ## 1. Identify the source
 
 During private development, use the maintainer's reviewed feature checkout.
-A clone of a stub main branch will not contain these tools. Start with
+For a release, start from the approved revision in a fresh clone. Check
 `git worktree list`, `git status -sb` and `git rev-parse HEAD`. A checkout
 named Apps may be on a different branch. Never switch somebody else's worktree.
 Use a fresh branch or detached checkout at the reviewed commit for verification.

@@ -11,7 +11,7 @@ typedef struct {
 #include "Releases.h"
 
 enum { Again=1, Switch, Run, Notes, Box=10, W=369, H=404,
-       Count=sizeof releases/sizeof releases[0], Ready, Checking, Installing, Failed };
+       Count=sizeof releases/sizeof releases[0], Ready, Checking, Installing, Failed, Cancelled };
 enum { FirstOffer=2, Apps=Count-FirstOffer };
 _Static_assert(Apps==14,"Review collection indices and the three Monitor releases");
 
@@ -73,7 +73,7 @@ static void refresh(void){
     LabRenameCommand(Again,"Check Again");
     LabEnable(Again,!busy()&&!reading&&!confirm);
     LabTitle(Switch,busy()||confirm?"Cancel":history?"Updates":"Installed");
-    LabEnable(Switch,!reading&&phase!=Failed);
+    LabEnable(Switch,!reading&&(phase==Ready||busy()));
     LabTitle(Run,confirm?"Confirm":history?"Roll Back":"Install");
     LabEnable(Run,edit&&(history?(count&&list[row]->previous):selected()));
     LabVisible(Notes,count&&phase==Ready&&!confirm);
@@ -128,7 +128,13 @@ static void fail(OSErr e){
     phase=Failed;count=confirm=reading=0;
     strcpy(status,e==userCanceledErr?"Cancelled.":e==BadDigest?"Package check failed.":
            e==Unmanaged?"Unknown or changed installation.":e==fnfErr?"Package missing.":"Update stopped.");
+    /* A cancelled transfer can still leave staging files. Only promise a
+       simple retry when cleanup succeeded. */
     if(e==Interrupted||job.cleanup)strcpy(detail,"Check staging and retained folders in Finder.");
+    else if(e==userCanceledErr){
+        phase=Cancelled;
+        sprintf(detail,"%d installed this run.",completed);
+    }
     else sprintf(detail,"%d installed this run. Check again. (%d)",completed,(int)e);
     refresh();
 }
@@ -478,9 +484,10 @@ static void paintPanel(void){
         else strcpy(s,"New install in the adjacent Installed folder.");
         label(22,326,s);
     }else{
-        label(22,280,phase==Failed?"Check the local files":busy()?"Checking both forks":"Local applications");
+        label(22,280,phase==Cancelled?"Completed installs are kept.":phase==Failed?"Check the local files":busy()?"Checking both forks":"Local applications");
         font(11,0,ink);
-        label(22,305,phase==Failed?"Use a writable copy of the complete folder.":
+        label(22,305,phase==Cancelled?"Choose Check Again to see remaining updates.":
+              phase==Failed?"Use a writable copy of the complete folder.":
               busy()?"Cancel leaves completed installs in place.":
               history?"No applications installed here.":"No updates available in this catalog.");
     }
