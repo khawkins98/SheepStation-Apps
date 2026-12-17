@@ -12,13 +12,14 @@ static OSErr receiveTree(const AppleEvent *event){
  free(tree);free(data);return e;
 }
 static pascal OSErr investigation(const AppleEvent *event,AppleEvent *reply,long id){
+ /* A launch by SheepShell may immediately supply the map. Only the automatic
+    startup scan can be superseded without an explicit cancellation. */
+ if(running&&!initialMap&&(id=='scan'||id=='show'))return errAEEventNotHandled;
  if(id=='show')return receiveTree(event);
- FSSpec f;Size actual;DescType type;char text[192];
+ FSSpec f;char text[192];
  OSErr e=noErr;
- if(id!='bigg'){
-  e=AEGetParamPtr((AppleEvent*)event,keyDirectObject,typeFSS,&type,(Ptr)&f,sizeof f,&actual);
-  if(e)return e;
-  if(actual!=sizeof f||type!=typeFSS||f.name[0]>63)return paramErr;
+ if(id=='scan'||id=='diff'||id=='mapf'){
+  e=recordFile(event,&f);if(e)return e;
  }
  if(id=='scan'){
   long folder;e=usageFolder(&f,&folder);if(e)return e;
@@ -38,19 +39,15 @@ static pascal OSErr investigation(const AppleEvent *event,AppleEvent *reply,long
      the Apple Event error instead of inferring success from translated UI. */
   e=revealSelected();if(e)return e;
   snprintf(text,sizeof text,"%s",nodes[selected].name);
- }else return errAEEventNotHandled;
- return AEPutParamPtr(reply,keyDirectObject,typeChar,text,strlen(text));
-}
-static AEEventHandlerUPP handler;
-static OSType verbs[]={'show','scan','diff','bigg'};
-static void diskEvents(int install){
- if(install)handler=NewAEEventHandlerUPP(investigation);
- if(!handler){dropWarning("Apple Events unavailable.");return;}
- for(int j=0;j<4;j++){
-  if(install){
-   if(AEInstallEventHandler('AtL1',verbs[j],handler,verbs[j],false))
-    dropWarning("An Apple Event could not be installed.");
-  }else AERemoveEventHandler('AtL1',verbs[j],handler,false);
+ }else{
+  if(id!='stat'){
+   e=perform(id,id=='mapf'?&f:NULL);
+   if(e)return e;
+  }
+  snprintf(text,sizeof text,"%s / %s / %s / %d entries",
+           running?"Scanning":offline?"Snapshot":scan.state,forkNames[mode],
+           alphabetic?"name":"size",size-1);
  }
- if(!install)DisposeAEEventHandlerUPP(handler);
+ return recordResult(reply,text);
 }
+static const OSType verbs[]={'show','scan','diff','bigg','mapf','rscn','halt','both','data','rsrc','name','size','stat'};

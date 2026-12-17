@@ -5,7 +5,7 @@
 #include "Family.h"
 #include "SourceText.h"
 #include <stdio.h>
-enum {Load=1,SaveCopy,FindMode,NextHit,LineMode,Go,UndoEdit,Discard,NewFile,ScrollDoc};
+enum {Load=1,SaveCopy,FindMode,NextHit,LineMode,Go,UndoEdit,Discard,NewFile,ScrollDoc,Share};
 static short W=742,H=500;
 static TEHandle doc;
 static Rect view;
@@ -21,11 +21,21 @@ static int snapshot(void){
  text[n]=0;return n;
 }
 static void note(const char *s){snprintf(status,sizeof status,"%s",s);LabRefresh();}
+#ifdef SHEEP_OVERVIEW
+#include "ShareTitle.h"
+#else
+#define stopSharing() ((void)0)
+#endif
 static void activateDoc(void){
  style();if(foreground&&!query)TEActivate(doc);else TEDeactivate(doc);
 }
 void LabDocumentActivate(int active){foreground=!!active;activateDoc();}
-void LabDocumentDispose(void){TEDeactivate(doc);TEDispose(doc);doc=NULL;}
+void LabDocumentDispose(void){
+#ifdef SHEEP_OVERVIEW
+ overviewRevoke(&grant);overviewEnd();
+#endif
+ TEDeactivate(doc);TEDispose(doc);doc=NULL;
+}
 static void focus(int mode){
  if(mode)fieldMode=mode;
  query=mode;EditFocus(mode!=0);activateDoc();LabRefresh();
@@ -51,6 +61,7 @@ static void remember(void){
  undoStart=(**doc).selStart;undoEnd=(**doc).selEnd;
 }
 static void replaceDoc(const char *s,const char *name){
+ stopSharing();
  style();TESetText((Ptr)s,strlen(s),doc);TESetSelect(0,0,doc);
  if(s!=saved)strcpy(saved,s);
  if(name!=title)snprintf(title,sizeof title,"%.63s",name);
@@ -112,7 +123,7 @@ static void saveText(void){
    if(e)FSpDelete(&f);
    else{
     e=NavCompleteSave(&rep.api,0);
-    if(!e){memcpy(title,f.name+1,f.name[0]);title[f.name[0]]=0;strcpy(saved,text);dirty=0;}
+    if(!e){stopSharing();memcpy(title,f.name+1,f.name[0]);title[f.name[0]]=0;strcpy(saved,text);dirty=0;}
    }
   }
   NavDisposeReply(&rep.api);
@@ -158,9 +169,16 @@ static void jump(int mode){
 }
 static void action(int id){
  if(id!=Discard)confirmDiscard=0;
+#ifdef SHEEP_OVERVIEW
+ if(id==Share)toggleSharing();
+ if(id==Load||id==SaveCopy)inDialog=1;
+#endif
  if(id==Load)chooseText();
  if(id==NewFile&&LabMayClose()){replaceDoc("","Untitled");note("New source.");}
  if(id==SaveCopy)saveText();
+#ifdef SHEEP_OVERVIEW
+ if(id==Load||id==SaveCopy)inDialog=0;
+#endif
  if(id==FindMode||id==LineMode){
   focus(id);EditSet("");note(id==LineMode?"Enter a line number and press Return.":"Enter exact text and press Return.");
  }
@@ -262,7 +280,11 @@ static void drawPage(void){
 }
 static unsigned idle(void){if(!query&&foreground){style();TEIdle(doc);}return 10;}
 int main(void){
- static const LabItem menu[]={{"New",'N',NewFile},{"Open...",'O',Load},{"Save a Copy...",'S',SaveCopy},{"Undo",'Z',UndoEdit},{"Find...",'F',FindMode},{"Find Next",'G',NextHit},{"Go to Line...",'L',LineMode},{"Discard Changes",0,Discard},{"Quit",'Q',LabQuit},{NULL,0,0}};
+ static const LabItem menu[]={{"New",'N',NewFile},{"Open...",'O',Load},{"Save a Copy...",'S',SaveCopy},{"Undo",'Z',UndoEdit},{"Find...",'F',FindMode},{"Find Next",'G',NextHit},{"Go to Line...",'L',LineMode},{"Discard Changes",0,Discard},
+#ifdef SHEEP_OVERVIEW
+ {"Share Title Locally",'K',Share},
+#endif
+ {"Quit",'Q',LabQuit},{NULL,0,0}};
  if(!LabBeginSized("SheepEdit",&W,&H,624,408,menu))return 1;
  LabEditMenu();LabEditHandler(edit);
  style();SetRect(&view,60,91,W-41,H-69);doc=TENew(&view,&view);if(!doc)return 1;
@@ -273,8 +295,13 @@ int main(void){
     !LabButton(LineMode,"Line",W-151,51,65)||!LabButton(Go,"Go",W-78,51,64))return 1;
  EditFocus(0);range();
  AEEventHandlerUPP odoc=NewAEEventHandlerUPP(receiveFile);
- if(odoc&&AEInstallEventHandler(kCoreEventClass,kAEOpenDocuments,odoc,0,false))note("Use Open to choose a file.");
+ if(odoc&&AEInstallEventHandler(kCoreEventClass,kAEOpenDocuments,odoc,0,false)){
+  DisposeAEEventHandlerUPP(odoc);odoc=NULL;note("Use Open to choose a file.");
+ }
+#ifdef SHEEP_OVERVIEW
+ startProvider();
+#endif
  LabRun((LabActions){drawPage,action,click,key,idle});
- if(odoc){AERemoveEventHandler(kCoreEventClass,kAEOpenDocuments,odoc,false);DisposeAEEventHandlerUPP(odoc);}
+ if(odoc&&!AERemoveEventHandler(kCoreEventClass,kAEOpenDocuments,odoc,false))DisposeAEEventHandlerUPP(odoc);
  return 0;
 }
