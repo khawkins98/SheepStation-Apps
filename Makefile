@@ -13,7 +13,7 @@ verify:
 	python3 tools/verify.py out
 test:
 	@mkdir -p build
-	cc -std=c11 -Wall -Wextra -Werror tests/manual_verify.c -o build/manual_verify
+	cc -std=c11 -Wall -Wextra -Werror -Ikit/SheepKit tests/manual_verify.c -o build/manual_verify
 	build/manual_verify
 	python3 tests/setup_plan.py
 	python3 tests/warm.py

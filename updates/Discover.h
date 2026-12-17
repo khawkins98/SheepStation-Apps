@@ -162,7 +162,7 @@ static void paintFeature(void){
         emblem(17,y+2,130+i);
         font(11,bold,j==cursor?paper:ink);label(56,y+22,releases[FirstOffer+i].name);
     }
-    if(found>discoverPage.rows)pager(discoverPage,start,found);
+    if(found>discoverPage.rows)pager(discoverPage,start,found,ink);
     else{
         sprintf(s,"%d application%s",found,found==1?"":"s");
         font(11,0,muted);label(24,333,s);

@@ -12,7 +12,9 @@ typedef UsageBytes Bytes;
 typedef UsageNode Node;
 enum { Up=1,Scan,Stop,Mode,Choose,Export,Order,ShowItem,SaveTree,LoadTree,DiffTree,Changes,DiskInfo,HostReport };
 static short W=714,H=496;
-static int changePage;
+#include "ChangePage.h"
+#include "Pager.h"
+static ListPage changePage;
 static Usage scan;
 static Node *nodes=scan.items;
 static int order[UsageLimit],size,n,scope,selected,mode,running,alphabetic;
@@ -296,7 +298,7 @@ static void key(int c){
  if(showing){
   if(c==13)locateChange();
   else if(c==27)command(Changes);
-  else if(c>=28&&c<=31){showChange(changeRow+(c==28?-changePage:c==29?changePage:c==30?-1:1));LabRefresh();}
+  else if(c>=28&&c<=31){showChange(changeRow+(c==28?-changePage.rows:c==29?changePage.rows:c==30?-1:1));LabRefresh();}
   return;
  }
  if(c>=32&&c<=255){findName(c);return;}
@@ -328,10 +330,8 @@ static void click(Point p){
   for(int j=visible-1;j>=0;j--)if(p.h<edges[j]){scope=crumbs[j];showing=0;list();return;}
  }
  if(showing){
-  if(p.v>=102&&p.v<102+20*changePage){
-   int row=changeRow/changePage*changePage+(p.v-102)/20;
-   if(row<changes.count){showChange(row);LabRefresh();}
-  }
+  int row=pageHit(changePage,p.h,p.v,pageStart(changePage,changeRow),changes.count);
+  if(row>=0){showChange(row);LabRefresh();}
   return;
  }
  for(int i=0;i<n;i++){
@@ -359,7 +359,7 @@ int main(void){
  ProcessSerialNumber me={0,kCurrentProcess};ProcessInfoRec pi;FSSpec file;
  memset(&pi,0,sizeof pi);pi.processInfoLength=sizeof pi;pi.processAppSpec=&file;
  if(!LabBeginSized("SheepDisk",&W,&H,624,408,menu)||GetProcessInformation(&me,&pi))return 1;
- changePage=(H-262)/20;
+ changePage=changeLayout(W,H);
  volume=file.vRefNum;home=file.parID;
  if(W==624){
   if(!LabButton(Choose,"Choose...",124,13,79)||!LabButton(Mode,"Fork",208,13,51)||

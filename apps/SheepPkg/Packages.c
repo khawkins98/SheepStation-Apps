@@ -96,7 +96,7 @@ static void display(void){
   clipped(368,y+14,W-395,p->leaf);
   if(i==choice.row)packageFocus(layout.x,y,layout.width,layout.height);
  }
- if(count>layout.rows)pager(layout,top,count);
+ if(count>layout.rows)pager(layout,top,count,ink);
  bevel(15,226,W-30,96,paper,1);
  if(count){
   Package *p=items+choice.row;

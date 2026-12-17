@@ -440,7 +440,7 @@ static void paintPanel(void){
     packageHeading(12,95,211,history?"Application":"Install");
     packageHeading(223,95,68,"Version");
     packageHeading(291,95,66,"Size");
-    if(phase==Ready&&count>managedPage.rows)pager(managedPage,firstRow(),count);
+    if(phase==Ready&&count>managedPage.rows)pager(managedPage,firstRow(),count,ink);
     for(int i=firstRow();i<count&&i<firstRow()+managedPage.rows&&phase==Ready;i++){
         int y=pageRowY(managedPage,i);
         const Release *r=shown(i);

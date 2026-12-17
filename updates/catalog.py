@@ -24,9 +24,9 @@ releases = [
     ('Monitor 4.shp', 'SheepMonitor', b'MnL1', 4,
      'Compare process partitions at a glance.',
      'Only changed rows need repainting between samples when the chart scale stays fixed. Pause to compare, sort by size or export the raw snapshot.'),
-    ('SheepDisk.shp', 'SheepDisk', b'AtL1', 3,
+    ('SheepDisk.shp', 'SheepDisk', b'AtL1', 4,
      'Inspect disk usage, including both forks.',
-     'The new map shows each large tile\'s share of the folder and keys the meter to both fork sizes. '
+     'Use Previous and Next to browse snapshot changes. Return locates the selected item. '
      'Save a snapshot to compare usage later. Host actions explain local alternatives on other Macs.'),
     ('SheepEdit.shp', 'SheepEdit', b'ShE1', 2,
      'Edit text and navigate scripts by line.',
@@ -71,6 +71,7 @@ previous = [
 
 # Installed receipts from the last family trial (8b1eebd).
 history = [(name, 1, size, digest) for name, size, digest in previous] + [
+    ('SheepDisk', 3, 130982, 'd40a11a4a382a3a51429d73fc67033dd3a1f18db06f553bf7d4699a849877fff'),
     ('SheepDisk', 2, 130982, '210925c1ff4f39f1885e0b85992ec844dab786e33f5942dd97c23178b24ac838'),
     ('SheepShell', 2, 145982, '767784799ec03755b9cf84f50e12a6e69280019c4a027ef495078f574c82212a'),
     ('SheepFetch', 5, 92032, '7adbb97f2e9cd096c8d19d06ee4f0569047e39b4ed7fdc04b5216c5424a7adaa'),

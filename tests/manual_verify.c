@@ -1,4 +1,5 @@
 #include <assert.h>
+#include "../apps/SheepDisk/ChangePage.h"
 #include "../apps/SheepPkg/Verification.h"
 #include "../apps/SheepPkg/PackageSelection.h"
 #include "../kit/SheepKit/PackagePages.h"
@@ -41,6 +42,8 @@ int main(void){
  assert(!view.digest[0]);
  checkPage(manualPage(624));
  checkPage(manualPage(714));
+ checkPage(changeLayout(624,408));
+ checkPage(changeLayout(714,496));
  checkPage(managedPage);
  checkPage(discoverPage);
  /* Discover's Next starts at x=131. The managed buttons end before y=237. */
