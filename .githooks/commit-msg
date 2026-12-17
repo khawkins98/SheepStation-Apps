@@ -28,6 +28,47 @@ footer = re.compile(
     r"claude\.ai/code|^\s*(?:claude|codex|gemini)-session\s*:"
     r"|generated\s+with\s+(?:\[|claude|codex|copilot|gemini|chatgpt|cursor)", re.I)
 
+# Match SheepStation's closing references, including negated phrases and
+# split lines. Only a deliberate body line may close an issue.
+closing = re.compile(
+    r"(?<![A-Za-z0-9_])(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s*:?\s*"
+    r"(?:https?://github\.com/[\w.-]+/[\w.-]+/issues/\d+|[\w.-]+/[\w.-]+#\d+"
+    r"|#\d+|GH-\d+)(?![\w/])", re.I)
+
+
+def check_closures(text):
+    fence = None
+    blocked = set()
+    offset = 0
+    for line in text.split("\n"):
+        marker = re.match(r"\s*(`{3,}|~{3,})", line)
+        if marker and fence in (None, marker[1][0]):
+            fence = None if fence else marker[1][0]
+        if fence or marker:
+            blocked.add(offset)
+        offset += len(line) + 1
+    for match in closing.finditer(text):
+        start = match.start()
+        if (start in blocked or (start and text[start-1] != "\n")
+                or "\n" in match[0]):
+            reject("put each deliberate issue closure on its own line")
+
+
+# PR titles become permanent subjects. Keep ordinary working commits
+# compatible with the main project's more permissive commit-msg hook.
+if len(sys.argv) == 3 and sys.argv[1] == "--title":
+    title = sys.argv[2]
+    if len(title) > 72 or re.search(r"[^ -~]", title):
+        reject("use at most 72 printable ASCII characters for the PR title")
+    if not re.fullmatch(r"(?:feat|fix|perf|docs|diag|test|bench|refactor|chore)"
+                        r"(?:\([a-z0-9][a-z0-9._/-]*(?:,[a-z0-9][a-z0-9._/-]*)*\))?"
+                        r": \S(?:.*\S)?", title):
+        reject("use type(scope): subject or type: subject")
+    if footer.search(title):
+        reject("remove assistant session links and generated footers")
+    check_closures(title)
+    sys.exit(0)
+
 message = Path(sys.argv[1]).read_bytes()
 # With -v Git appends the staged diff to the editor buffer. Git sets
 # GIT_EDITOR=: when no editor is used, so -F and -m cannot hide a credit
@@ -44,16 +85,16 @@ if os.environ.get("GIT_EDITOR") != ":":
         message = message[:preview.start()] + b"\n".join(
             line for line in tail if not line.startswith(patch))
 
-subject = True
+lines = []
 for line in message.split(b"\n"):
     if line.startswith(b"#") or not line.strip(b" \t\r"):
         continue
     if re.search(rb"[^\t\r -~]", line):
         reject("use plain ASCII in commit messages")
     text = line.rstrip(b"\r").decode("ascii")
-    if subject and len(text) > 72:
+    if not lines and len(text) > 72:
         reject("keep the subject to 72 characters or fewer")
-    subject = False
+    lines.append(text)
     if footer.search(text):
         reject("remove assistant session links and generated footers")
     credit = re.match(r"\s*co-authored-by\s*:\s*(.*)", text, re.I)
@@ -64,3 +105,5 @@ for line in message.split(b"\n"):
             name = name[1:-1].strip()
         if tool.fullmatch(name) or account.fullmatch(address.strip(" >\t")):
             reject("credit human co-authors only")
+
+check_closures("\n".join(lines))

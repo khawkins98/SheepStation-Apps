@@ -5,15 +5,37 @@ test paths. Start a feature branch from current `origin/main`. Run `make test`
 and the build and guest checks relevant to the change. Keep disk images,
 proprietary software, builds and screenshots outside Git.
 
-## Commit messages and pull requests
+## Commits, pull requests and squash merges
 
-* Use plain ASCII for commit messages. Limit commit subjects and PR titles to
-  72 ASCII characters. Explain the reason for the change in the body.
-* Credit human contributors only. Omit AI co-author trailers, assistant
-  session links and generated footers from commits, PRs, issues and comments.
-* State what changed, how you tested it and what remains unmeasured. Use
-  a standalone line such as `Fixes #123` only when intentionally closing an issue.
-  Review the final squash title and body before merging.
+Follow [SheepStation's conventions](https://github.com/khawkins98/SheepStation/blob/main/CONTRIBUTING.md#branches-commits-and-pull-requests).
+Give each PR one coherent outcome. Write the title as the commit subject you
+want on `main`. Use `type(scope): subject` or `type: subject` with a short
+imperative description and at most 72 printable ASCII characters in total.
+
+Use `feat`, `fix`, `perf`, `docs`, `diag`, `test`, `bench`, `refactor` or
+`chore`. A scope names the affected component. For example, `docs: explain
+the review process` needs no scope. Run the same title check as CI locally.
+
+```sh
+python3 .githooks/commit-msg --title "feat(packages): show package details below the list"
+```
+
+Use the same style for local commits. The local hook checks ASCII across
+the message and caps subjects at 72 characters. The PR check also enforces
+the conventional prefix. Keep AI credits, generated footers and assistant
+session links out of commits, PRs, issues and comments. Credit human
+contributors only.
+
+Use the [PR template](.github/pull_request_template.md). Describe the user
+impact, implementation, acceptance evidence, checks on the final revision
+and remaining limits. Put each intentional issue closure on a separate line
+starting in column one, such as `Fixes #123`. For partial work, use
+`Part of #123`. Avoid closing keywords in titles, examples and negations.
+
+When squash merging, use the reviewed PR title even for a single-commit
+PR. Check the final subject length including any appended PR number. Edit
+the proposed body to remove intermediate commit messages and check credits,
+links and issue references before confirming the merge.
 
 ## Enable the local commit check
 

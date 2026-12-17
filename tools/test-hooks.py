@@ -46,7 +46,23 @@ with tempfile.TemporaryDirectory() as tmp:
     target.unlink()
     run(*install)
     run(*install)
+    title = (sys.executable, ".githooks/commit-msg", "--title")
+    for value in ("feat(guest-tools): review setup", "docs: explain setup",
+                  "perf(jit,ati): reduce work", "fix: " + "x" * 67):
+        run(*title, value)
+    for value in ("Unscoped prose", "fix(): no scope", "bad: unknown", "fix(scope): ",
+                  "docs:  leading space", "fix: trailing space ", "docs: #1\nfix: extra"):
+        run(*title, value, reject="commit-msg")
+    run(*title, "fix: " + "x" * 68, reject="72")
+    run(*title, "feat: caf\u00e9", reject="ASCII")
+    run(*title, "docs: does not close #1", reject="closure")
+    run(*title, "docs: Generated with [Claude Code]", reject="session")
     commit = ("git", "commit", "--allow-empty", "-m")
+    run(*commit, "fix: handle missing files\n\nFixes #12\nPart of #9")
+    for phrase in ("does not fix #1", "resolves GH-3 later and fixes #4",
+                   "close\nowner/repo#42", "```\nCloses #1\n```", "  Fixes #2",
+                   "See: fixed https://github.com/example/repo/issues/1"):
+        run(*commit, "test: protect references\n\n" + phrase, reject="closure")
     run(*commit, "x" * 72 + "\n\nCo-authored-by: Claude Shannon <test@example.org>")
     run(*commit, 'Test\n\nCo-authored-by: "Claude Shannon" <test@example.org>\nReviewed-by: Gemini')
     for name in ("Claude", "AI Assistant", "Copilot", "ChatGPT", "GPT-5", "Codex",
