@@ -15,7 +15,7 @@ def require(condition, message):
         raise ValueError(message)
 
 
-def verify_disk(image, catalog, workflows, network):
+def verify_disk(image, catalog, workflows, network, upgrade_from=None):
     reader = hfs.Reader(image)
     try:
         volume = hfs.select_volume(reader, hfs.parse_apm(reader))[1]
@@ -28,22 +28,41 @@ def verify_disk(image, catalog, workflows, network):
             extents = [hfs.Extent(a, b) for a, b in record['extents']]
             return volume.read_fork(hfs.Fork(record['size'], record['totalBlocks'], extents), name)
 
-        rows = [r for r in json.loads(catalog.read_text())
-                if (r['name'], r['version']) not in {('SheepMonitor', 1), ('SheepMonitor', 2)}]
-        require(len(rows) == len({row['name'] for row in rows}) == 14, 'expected 14 offers')
-        for row in rows:
+        def offers(source):
+            rows = [r for r in json.loads(source.read_text())
+                    if (r['name'], r['version']) not in {('SheepMonitor', 1), ('SheepMonitor', 2)}]
+            require(len(rows) == len({row['name'] for row in rows}) == 14, 'expected 14 offers')
+            return {row['name']: row for row in rows}
+
+        def verify_release(source, row, suffix=''):
             name = row['name']
-            blob = (catalog.parent / row['file']).read_bytes()
+            blob = (source.parent / row['file']).read_bytes()
             data, resource, version = struct.unpack_from('>III', blob, 60)
             require(version == row['version'] and len(blob) == 128 + data + resource, name)
             digest = hashlib.sha256(blob[:-32]).digest()
             require(digest == blob[-32:] and digest.hex() == row['digest'], name + ' digest')
-            root = INSTALLED + name + '/'
+            root = INSTALLED + name + suffix + '/'
             require(fork(root + name) == blob[96:96 + data], name + ' data fork')
             require(fork(root + name, 'resourceFork') == blob[96 + data:-32], name + ' resource fork')
             expected = (f'SheepPkg 1\rApplication {name}\rVersion {version}\r'
                         f'SHA256 {digest.hex()}\rHeader {blob[:96].hex()}\r').encode()
             require(fork(root + 'SheepPkg Receipt') == expected, name + ' receipt')
+
+        current = offers(catalog)
+        for row in current.values():
+            verify_release(catalog, row)
+        if upgrade_from:
+            prior = offers(upgrade_from)
+            require(prior.keys() == current.keys(), 'different families')
+            changed = 0
+            for name, old in prior.items():
+                new = current[name]
+                if old['digest'] != new['digest']:
+                    require(new['version'] > old['version'], name + ' needs a version bump')
+                    verify_release(upgrade_from, old, ' Previous')
+                    changed += 1
+            require(changed, 'expected at least one upgrade')
+            print(f'Matched both forks and receipts for {changed} previous releases.')
         print('Matched both forks and receipts for all 14 installed releases.')
         if workflows:
             for key in ('dataFork', 'resourceFork'):
@@ -93,7 +112,8 @@ if __name__ == '__main__':
     parser.add_argument('--workflows', action='store_true')
     parser.add_argument('--network', action='store_true')
     parser.add_argument('--audio', type=Path)
+    parser.add_argument('--upgrade-from', type=Path, help='prior catalog with adjacent packages')
     args = parser.parse_args()
-    verify_disk(args.image, args.catalog, args.workflows, args.network)
+    verify_disk(args.image, args.catalog, args.workflows, args.network, args.upgrade_from)
     if args.audio:
         verify_audio(args.audio)

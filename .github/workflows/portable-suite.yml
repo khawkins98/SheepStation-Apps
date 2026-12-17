@@ -1,0 +1,31 @@
+name: Portable suite
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  reproduce:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install HFS tools and fetch the pinned compiler
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends hfsutils libdigest-sha-perl
+          compiler=$(cat tools/retro68.lock)
+          [[ "$compiler" =~ ^ghcr\.io/autc04/retro68@sha256:[0-9a-f]{64}$ ]] || exit 1
+          docker pull --platform linux/amd64 "$compiler"
+          make doctor
+      - name: Exercise commit checks
+        run: python3 tools/test-hooks.py
+      - name: Build twice and compare application forks and Finder metadata
+        # A root-owned build tree cannot be removed by the runner's regression harness.
+        run: make regression DOCKER_USER="--user $(id -u):$(id -g) -e HOME=/tmp"

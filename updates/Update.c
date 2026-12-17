@@ -10,9 +10,9 @@ typedef struct {
 } Release;
 #include "Releases.h"
 
-enum { Again=1, Switch, Run, Notes, Box=10, W=369, H=404, ListY=115, RowH=25,
-       Count=sizeof releases/sizeof releases[0], Ready, Checking, Installing, Failed };
-enum { Slots=4, FirstOffer=2, Apps=Count-FirstOffer };
+enum { Again=1, Switch, Run, Notes, Box=10, W=369, H=404,
+       Count=sizeof releases/sizeof releases[0], Ready, Checking, Installing, Failed, Cancelled };
+enum { FirstOffer=2, Apps=Count-FirstOffer };
 _Static_assert(Apps==14,"Review collection indices and the three Monitor releases");
 
 typedef struct {const Release *offer,*current,*previous; int selected;} Row;
@@ -28,7 +28,7 @@ static char status[96],detail[96];
 #include "Shortcut.h"
 enum { Discover=61, Updates, Library, Sources, Advanced, Local, Managed, Setup, SetupButton=77, ReviewButton, AllOffers };
 static int page=Discover, openHistory, category, selection;
-static int firstRow(void){return row/Slots*Slots;}
+static int firstRow(void){return pageStart(managedPage,row);}
 static void searchKey(int c);
 static void discoverClick(Point p);
 static int chooseFeature;
@@ -47,6 +47,9 @@ static const LabItem menu[]={
 };
 
 static int busy(void){return phase==Checking||phase==Installing;}
+/* Install consumes the checked set across every page. Rollback consumes
+   the focused row itself, so its confirmation must lock focus as well. */
+static int canBrowseRows(void){return phase==Ready&&!reading&&!(confirm&&history);}
 static const Release *shown(int i){return history?list[i]->current:list[i]->offer;}
 static int selected(void){
     int n=0;
@@ -62,7 +65,7 @@ static void refresh(void){
         LabRenameCommand(Again,"Update Now");
         for(int id=Switch;id<=Notes;id++)LabEnable(id,0);
         LabVisible(Notes,0);
-        for(int i=0;i<Slots;i++)LabVisible(Box+i,0);
+        for(int i=0;i<managedPage.rows;i++)LabVisible(Box+i,0);
         LabRefresh();
         return;
     }
@@ -70,17 +73,17 @@ static void refresh(void){
     LabRenameCommand(Again,"Check Again");
     LabEnable(Again,!busy()&&!reading&&!confirm);
     LabTitle(Switch,busy()||confirm?"Cancel":history?"Updates":"Installed");
-    LabEnable(Switch,!reading&&phase!=Failed);
+    LabEnable(Switch,!reading&&(phase==Ready||busy()));
     LabTitle(Run,confirm?"Confirm":history?"Roll Back":"Install");
     LabEnable(Run,edit&&(history?(count&&list[row]->previous):selected()));
     LabVisible(Notes,count&&phase==Ready&&!confirm);
     LabEnable(Notes,count&&phase==Ready&&!confirm);
     LabTitle(Notes,reading?"Back to List":"Release Notes");
-    for(int i=0;i<Slots;i++){
+    for(int i=0;i<managedPage.rows;i++){
         int slot=firstRow()+i;
-        int show=edit&&!confirm&&!history&&slot<count;
+        int show=edit&&!history&&slot<count;
         LabVisible(Box+i,show);
-        LabEnable(Box+i,show);
+        LabEnable(Box+i,show&&!confirm);
         if(show)LabSet(Box+i,list[slot]->selected);
     }
     LabRefresh();
@@ -125,7 +128,13 @@ static void fail(OSErr e){
     phase=Failed;count=confirm=reading=0;
     strcpy(status,e==userCanceledErr?"Cancelled.":e==BadDigest?"Package check failed.":
            e==Unmanaged?"Unknown or changed installation.":e==fnfErr?"Package missing.":"Update stopped.");
+    /* A cancelled transfer can still leave staging files. Only promise a
+       simple retry when cleanup succeeded. */
     if(e==Interrupted||job.cleanup)strcpy(detail,"Check staging and retained folders in Finder.");
+    else if(e==userCanceledErr){
+        phase=Cancelled;
+        sprintf(detail,"%d installed this run.",completed);
+    }
     else sprintf(detail,"%d installed this run. Check again. (%d)",completed,(int)e);
     refresh();
 }
@@ -341,14 +350,19 @@ static void command(int id){
     if(id==AllOffers&&!history){
         for(int i=0;i<count;i++)list[i]->selected=1;
     }else if(id==Notes&&count)reading=1;
-    else if(id>=Box&&id<Box+Slots&&firstRow()+id-Box<count&&!history){
+    else if(id>=Box&&id<Box+managedPage.rows&&firstRow()+id-Box<count&&!history){
         row=firstRow()+id-Box;list[row]->selected^=1;
     }else if(id==Run){
         completed=0;
         if(history){
             if(count&&list[row]->previous)confirm=1;
         }else if(selected()){
-            if(prefs.ask)confirm=1;
+            if(prefs.ask){
+                confirm=1;
+                if(!list[row]->selected){
+                    for(int i=0;i<count;i++)if(list[i]->selected){row=i;break;}
+                }
+            }
             else{installSelected();return;}
         }
     }
@@ -371,8 +385,8 @@ static void key(int c){
         return;
     }
     if(c==27){if(reading)command(Notes);else if(confirm||busy())command(Switch);return;}
-    if(phase!=Ready||reading||confirm)return;
-    if(c==32&&count&&!history){command(Box+row%Slots);return;}
+    if(!canBrowseRows())return;
+    if(c==32&&count&&!history&&!confirm){command(Box+row%managedPage.rows);return;}
     if(c==30&&row)row--;
     if(c==31&&row+1<count)row++;
     refresh();
@@ -386,14 +400,9 @@ static void click(Point p){
         return;
     }
     if(p.h>=10&&p.h<54&&p.v>=8&&p.v<52){command(Notes);return;}
-    if(phase==Ready&&!reading&&!confirm&&p.h>=16&&p.h<W-16&&
-       p.v>=ListY&&p.v<ListY+RowH*Slots){
-        int i=firstRow()+(p.v-ListY)/RowH;
-        if(i<count){row=i;refresh();}
-    }else if(phase==Ready&&!reading&&!confirm&&p.v>=216&&p.v<239){
-        if(p.h>=40&&p.h<116&&firstRow())row=firstRow()-Slots;
-        if(p.h>=281&&p.h<357&&firstRow()+Slots<count)row=firstRow()+Slots;
-        refresh();
+    if(canBrowseRows()){
+        int i=pageHit(managedPage,p.h,p.v,firstRow(),count);
+        if(i>=0){row=i;refresh();}
     }
 }
 #include "Center.h"
@@ -414,7 +423,7 @@ static void paintPanel(void){
     if(busy()){
         bevel(62,34,288,13,0xeeeeee,1);
         boxFill(64,36,284*job.done/transfer->bytes,9,0x537892);
-    }else label(62,43,confirm?(history?"The current copy will be retained.":"Click Confirm to begin installation."):detail);
+    }else label(62,43,confirm?(history?"The current copy will be retained.":"Review checked items. Cancel to edit."):detail);
     if(reading){
         const Release *r=shown(row);
         sprintf(s,"%s %lu",r->name,r->version);
@@ -445,9 +454,9 @@ static void paintPanel(void){
     packageHeading(12,95,211,history?"Application":"Install");
     packageHeading(223,95,68,"Version");
     packageHeading(291,95,66,"Size");
-    if(phase==Ready&&count>Slots)pager(40,216,317,firstRow(),Slots,count);
-    for(int i=firstRow();i<count&&i<firstRow()+Slots&&phase==Ready;i++){
-        int y=ListY+(i-firstRow())*RowH;
+    if(canBrowseRows()&&count>managedPage.rows)pager(managedPage,firstRow(),count,ink);
+    for(int i=firstRow();i<count&&i<firstRow()+managedPage.rows&&phase==Ready;i++){
+        int y=pageRowY(managedPage,i);
         const Release *r=shown(i);
         /* Historical receipts need not belong to the releases array. Only
            managed identities get an application icon, never a package file. */
@@ -459,7 +468,7 @@ static void paintPanel(void){
         clipped(68,y+17,150,(char *)r->name);
         sprintf(s,"%lu",r->version);label(230,y+17,s);
         sprintf(s,"%lu K",(r->bytes+1023)/1024);label(299,y+17,s);
-        if(i==row)packageFocus(39,y,318,RowH);
+        if(i==row)packageFocus(39,y,318,managedPage.height);
     }
     bevel(12,258,345,98,paper,1);
     font(12,bold,ink);
@@ -470,20 +479,22 @@ static void paintPanel(void){
         label(22,305,shown(row)->summary);
         if(history&&p->previous)sprintf(s,"Roll back to version %lu.",p->previous->version);
         else if(history)strcpy(s,"No previous release available.");
+        else if(confirm&&!p->selected)strcpy(s,"Unchecked. This item will stay as it is.");
         else if(p->current)sprintf(s,"Version %lu is installed. Keeps a backup.",p->current->version);
         else strcpy(s,"New install in the adjacent Installed folder.");
         label(22,326,s);
     }else{
-        label(22,280,phase==Failed?"Check the local files":busy()?"Checking both forks":"Local applications");
+        label(22,280,phase==Cancelled?"Completed installs are kept.":phase==Failed?"Check the local files":busy()?"Checking both forks":"Local applications");
         font(11,0,ink);
-        label(22,305,phase==Failed?"Use a writable copy of the complete folder.":
+        label(22,305,phase==Cancelled?"Choose Check Again to see remaining updates.":
+              phase==Failed?"Use a writable copy of the complete folder.":
               busy()?"Cancel leaves completed installs in place.":
               history?"No applications installed here.":"No updates available in this catalog.");
     }
 }
 int main(void){
     if(!LabBegin("SheepPkg",624,414,menu))return 1;
-    for(int i=0;i<Slots;i++)if(!LabCheck(Box+i,"",16,ListY+i*RowH+2,21))return 1;
+    for(int i=0;i<managedPage.rows;i++)if(!LabCheck(Box+i,"",16,pageRowY(managedPage,i)+2,21))return 1;
     if(!LabButton(Again,"Check Again",12,371,106)||
        !LabButton(Switch,"Installed",132,371,102)||
        !LabButton(Run,"Install",248,371,109)||

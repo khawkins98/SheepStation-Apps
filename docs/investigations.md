@@ -89,3 +89,21 @@ The first Onyx script run selected Swatches but timed out confirming the selecti
 For both appearances we installed only the updated SheepDisk from the fresh diagnostic disc on the existing disposable setup, ejected it and reran the saved script. SheepDisk was the only application whose fork hashes changed. Both returned one addition, zero removals, zero changes and Swatches as the largest file, with 5,058,181 logical bytes in the rescanned folder. Onyx additionally detected a rename and a file moved outside the root alongside the duplicate. Platinum disabled baseline operations after cancellation and recovered the original comparison on retry.
 
 The original and updated diagnostic discs retained SHA-256 digests `b8ee35e129811ba022bc3b6f14b304bb39fad4f926ca80b20525dcde053396ef` and `3d0f4e5e39a5bf0f58897b1d085b864caa1fa7263f437a5aa4de27987a52ccd1`. All five guest sessions shut down normally. The private Investigation gallery and logs stay outside Git. Tests do not establish reliable timing on slow disks, compatibility with physical Macs, or detection of all possible file edits.
+
+## Browsing long comparisons
+
+SheepDisk 4 adds Previous and Next to the changes view. They move focus to
+the first change on the adjacent page. Left and Right keep the existing
+keyboard shortcuts. Return locates the focused item when it still exists.
+The smaller window shows six changes per page and the larger one shows ten.
+The list shares SheepPkg's button geometry and Appearance colors. The page
+number uses light text on the dark map. Folder selection and snapshot saving
+still use the existing native dialogs, and the window keeps the SheepDisk icon.
+
+### Finder confirmation
+
+On Mac OS 9.2.2, Finder selected the nested SheepCommander application but
+returned -1728 when SheepDisk asked it to resolve the selection in a second
+Apple Event. The revised SheepDisk 4 uses Scout's single selection query.
+It requests an alias and verifies volume, parent ID and filename before
+bringing Finder forward. A successful Reveal request alone is insufficient.

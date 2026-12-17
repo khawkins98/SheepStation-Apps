@@ -102,14 +102,15 @@ static void showChange(int row){
           old&&now?"  ->  ":"",after);
 }
 static void drawChanges(void){
- int first=changeRow/changePage*changePage;
- font(11,bold,paper);label(26,96,"Changes since baseline     /     Arrows move      Return locates      Command-G toggles map");
- for(int j=first;j<changes.count&&j<first+changePage;j++){
+ int first=pageStart(changePage,changeRow);
+ font(11,bold,paper);label(26,96,"Changes     /     Arrows move     Return locates     Command-G shows map");
+ for(int j=first;j<changes.count&&j<first+changePage.rows;j++){
   char row[196];describeChange(j,row,sizeof row);
-  int y=116+20*(j-first);
-  if(j==changeRow)boxFill(19,y-14,W-38,19,0x2964a1);
+  int y=pageRowY(changePage,j)+14;
+  if(j==changeRow)boxFill(changePage.x,y-14,changePage.width,changePage.height-1,0x2964a1);
   font(11,0,paper);clipped(28,y,W-54,row);
  }
+ if(changes.count>changePage.rows)pager(changePage,first,changes.count,paper);
  if(!changes.count)label(28,128,"No measured differences.");
 }
 static void locateChange(void){

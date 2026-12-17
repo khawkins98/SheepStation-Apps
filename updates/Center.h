@@ -30,7 +30,7 @@ static void navigate(int id){
     scheduling=confirm=reading=0;
     panel=id==Home;
     for(int i=Again;i<=Notes;i++){LabVisible(i,0);LabEnable(i,0);}
-    for(int i=0;i<Slots;i++)LabVisible(Box+i,0);
+    for(int i=0;i<managedPage.rows;i++)LabVisible(Box+i,0);
     for(int i=UpdateNow;i<=Done;i++)LabVisible(i,0);
     for(int i=ManualFirst;i<=ManualLast;i++)LabVisible(i,full);
     for(int i=71;i<=76;i++)LabVisible(i,center&&(page==Discover?i!=76:i!=73));

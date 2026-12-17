@@ -75,7 +75,7 @@ python3 tools/warm.py build/update-trial/MonitorLive.bin
 python3 tools/warm.py build/update-trial/MonitorLive.bin --share /path/to/scratch
 ```
 
-Look for SheepMonitor 4 in front, pause it and try Refresh. Quit within 45 seconds. The client also has a 60-second outer timeout for an unresponsive server. If channel files remain after interruption, stop the server and use a fresh scratch share. A successful client exit alone cannot establish which build ran. For a returned MacBinary copy, check the creator and both fork digests. Finder flags and filenames can change.
+Look for SheepMonitor 5 in front, pause it and try Refresh. Quit within 45 seconds. The client also has a 60-second outer timeout for an unresponsive server. If channel files remain after interruption, stop the server and use a fresh scratch share. A successful client exit alone cannot establish which build ran. For a returned MacBinary copy, check the creator and both fork digests. Finder flags and filenames can change.
 
 ```sh
 python3 tools/warm.py build/update-trial/MonitorLive.bin --compare /path/to/Retro68App.bin

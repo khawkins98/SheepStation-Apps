@@ -10,6 +10,7 @@ from artwork_check import check as verify_art, resources
 from record_dictionary import SUITES, dictionary
 from artwork import CATALOG
 from disc import wrap
+from volume_icon import install as install_icon
 from macbinary import prepare
 from verify import CLIPS, inspect_app, sha
 
@@ -54,12 +55,13 @@ def assemble(stage, apps, setup=None):
         subprocess.run(args, check=True, env=dict(os.environ, HOME=str(home)))
     h('hformat', '-l', 'Sheep Apps', disk)
     try:
+        install_icon(h, home, 'apps')
         forks = populate(stage, home, h, apps, setup)
     finally:
         h('humount')
     from catalog import inventory
     image = wrap(disk.read_bytes(), 'Sheep Apps')
-    if set(inventory(image[32768:])) != disc_files(apps, setup is not None):
+    if set(inventory(image[32768:])) != disc_files(apps, setup is not None) | {'Icon\r'}:
         raise ValueError('Unexpected file on the application disc')
     disk.write_bytes(image)
     return forks

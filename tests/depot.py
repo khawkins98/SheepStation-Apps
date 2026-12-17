@@ -11,6 +11,7 @@ from threading import Thread
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT/'tools'))
+from volume_icons import verify as verify_icon
 import depot
 from catalog import normalize, scan
 
@@ -59,9 +60,11 @@ def test(directory):
     disc = depot.publish(files, directory)
     image = disc.read_bytes()
     assert image[33828:33840] == b'\x0bSheep Depot'
+    verify_icon(image, 'depot')
     volume = image[32768:]
     listed, words = scan(volume, True)
     assert not words and normalize(volume) == volume
+    assert listed.pop((2,b'Icon\r'))[0][4:13] == b'iconMACS\x40'
     assert {name.decode(): hashes[0] for (_,name),(_,hashes) in listed.items()} == {
         name:sha256(data).hexdigest() for name,data in files.items()}
     for off in (1024+20,1024+150,1024+152,1024+84):

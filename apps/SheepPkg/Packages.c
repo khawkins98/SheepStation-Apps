@@ -75,26 +75,28 @@ static void update(void){
  LabRefresh();
 }
 static void display(void){
+ ListPage layout=manualPage(W);
+ int top=pageStart(layout,choice.row);
  char b[130];unsigned long fg=LabText();
  boxFill(0,0,W,H,LabSurface());familyHeading("SheepPkg",137,fg);
  font(10,bold,fg);label(16,61,"Catalog");clipped(74,61,227,libraryName);
  label(326,61,"Install into");clipped(403,61,W-440,targetName);
- packageList(15,76,W-30,PagerY+22-76);
+ packageList(15,76,W-30,layout.barY+PageButtonHeight+1-76);
  sprintf(b,"%d releases%s",count,partial?" (partial)":"");
  packageHeading(15,76,254,b);
  packageHeading(269,76,92,"Version");
  packageHeading(361,76,W-376,"Package file");
- for(int i=choice.top;i<count&&i<choice.top+Page;i++){
-  int y=RowsY+(i-choice.top)*RowHeight;Package *p=items+i;
+ for(int i=top;i<count&&i<top+layout.rows;i++){
+  int y=pageRowY(layout,i);Package *p=items+i;
   /* A manual package can claim any name. Keep the local package icon
      rather than giving it the identity of a managed release. */
   packageIcon(23,y+2,128);
   font(11,bold,ink);clipped(46,y+14,214,p->name);
   font(10,0,ink);number(351,y+14,p->version);
   clipped(368,y+14,W-395,p->leaf);
-  if(i==choice.row)packageFocus(15,y,W-30,RowHeight);
+  if(i==choice.row)packageFocus(layout.x,y,layout.width,layout.height);
  }
- if(count>Page)pager(16,PagerY,W-32,choice.top,Page,count);
+ if(count>layout.rows)pager(layout,top,count,ink);
  bevel(15,226,W-30,96,paper,1);
  if(count){
   Package *p=items+choice.row;
@@ -216,7 +218,8 @@ static void key(int c){
 }
 static void click(Point pt){
  if(job.active)return;
- int i=packageHit(pt.h,pt.v,W,choice.top,count);
+ ListPage layout=manualPage(W);
+ int i=pageHit(layout,pt.h,pt.v,pageStart(layout,choice.row),count);
  if(i>=0){selectPackage(&choice,i);message[0]=0;update();}
 }
 #ifdef SHEEP_CENTER
