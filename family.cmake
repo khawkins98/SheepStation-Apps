@@ -32,7 +32,7 @@ add_application(SheepDisk "${CMAKE_CURRENT_BINARY_DIR}/SheepDiskIcons.r" apps/Sh
 target_link_libraries(SheepDisk LabKit ObjectSupportLib DragLib)
 # A cold themed Finder exceeded two seconds in the nested ScriptDeck request.
 # Bound each of the three calls, including both selection checks.
-target_compile_definitions(SheepDisk PRIVATE LAB_FINDER_WAIT=300)
+target_compile_definitions(SheepDisk PRIVATE LAB_FINDER_WAIT=300 LAB_SELECTION_ALIAS=1)
 family_icons(Scout)
 add_application(Scout "${CMAKE_CURRENT_BINARY_DIR}/ScoutIcons.r" apps/Scout/Scout.c apps/Scout/Scout.r ${kit}/Reveal.c TYPE APPL CREATOR ScOt)
 target_link_libraries(Scout LabKit ObjectSupportLib)

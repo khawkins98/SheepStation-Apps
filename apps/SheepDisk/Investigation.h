@@ -103,7 +103,7 @@ static void showChange(int row){
 }
 static void drawChanges(void){
  int first=pageStart(changePage,changeRow);
- font(11,bold,paper);label(26,96,"Changes since baseline     /     Arrows move      Return locates      Command-G toggles map");
+ font(11,bold,paper);label(26,96,"Changes     /     Arrows move     Return locates     Command-G shows map");
  for(int j=first;j<changes.count&&j<first+changePage.rows;j++){
   char row[196];describeChange(j,row,sizeof row);
   int y=pageRowY(changePage,j)+14;

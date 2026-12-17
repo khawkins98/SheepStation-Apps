@@ -99,3 +99,11 @@ The smaller window shows six changes per page and the larger one shows ten.
 The list shares SheepPkg's button geometry and Appearance colors. The page
 number uses light text on the dark map. Folder selection and snapshot saving
 still use the existing native dialogs, and the window keeps the SheepDisk icon.
+
+### Finder confirmation
+
+On Mac OS 9.2.2, Finder selected the nested SheepCommander application but
+returned -1728 when SheepDisk asked it to resolve the selection in a second
+Apple Event. The revised SheepDisk 4 uses Scout's single selection query.
+It requests an alias and verifies volume, parent ID and filename before
+bringing Finder forward. A successful Reveal request alone is insufficient.
