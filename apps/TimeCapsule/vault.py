@@ -6,6 +6,13 @@ import struct
 import sys
 
 
+# The managed updater preserves Installed:Vault, including journals.
+# Trust only these two earlier practice packages from a21642a locally.
+prior_vault = (
+    ('SheepMonitor', 1, 79213, '6c85ec1f8682d152bc008a996deaf88f2b7839e2b48a13016bc985727e7a2b95'),
+    ('SheepMonitor', 2, 79213, '861eeb7b52611ee29a570ad22a5dbc831dff7a8ab428589eab436fffe09b9447'),
+)
+
 def archive(source, version, name='SheepMonitor', creator=b'MnL1'):
     # Only the trusted build recipes choose an application identity.
     leaf = name.encode('ascii')
@@ -41,7 +48,9 @@ def main(build):
         content = archive(build / (name + '.bin'), version)
         (folder / f'Monitor {version}.shp').write_bytes(content)
         pins.append(' "' + content[-32:].hex() + '"')
-    (build / 'MonitorPins.h').write_text('static const char *pins[]={\n' + ',\n'.join(pins) + '\n};\n')
+    earlier = [f' "{digest}"' for _, _, _, digest in prior_vault]
+    (build / 'MonitorPins.h').write_text('static const char *pins[]={\n' + ',\n'.join(pins) + '\n};\n'
+                                         + 'static const char *priorPins[]={\n' + ',\n'.join(earlier) + '\n};\n')
 
 
 if __name__ == '__main__':

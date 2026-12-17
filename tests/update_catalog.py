@@ -30,10 +30,18 @@ length, = struct.unpack_from(">I", binary, 83)
 assert struct.pack(f">{len(words)}H", *words) in binary[128:128+length]
 # The previous illustrated release may be recognized after a full local
 # readback, but none of those receipts can authorize a feed download.
-for old in (
-    # a21642a receipt digests must stay local to SheepPkg.
+# Preserved Vault archives must also pass TimeCapsule's local checks.
+old_vault = (
     '6c85ec1f8682d152bc008a996deaf88f2b7839e2b48a13016bc985727e7a2b95',
     '861eeb7b52611ee29a570ad22a5dbc831dff7a8ab428589eab436fffe09b9447',
+)
+capsule = (base/'TimeCapsule.bin').read_bytes()
+capsule = capsule[128:128+struct.unpack_from('>I', capsule, 83)[0]]
+for digest in old_vault:
+    assert digest.encode() in capsule
+for old in (
+    *old_vault,
+    '86f652f9c4196413edd7fbbed413bd030cf2c9ee2473b01d4540ae2f7b735d0c',
     '210f1a63c6d7913a8e9ee723480003a5a75111620f2bfe9944d9d0683268bb45',
     '5659258e9d8e7b11b1d0cba3f170dcd5e57d9ad96d2a706c4951e9a15706704a',
     'c06b448628013e48e1fff68fab34e486e95575eccce6fa9fec5c7f99d5132989',
@@ -94,7 +102,7 @@ versions = {
     'SheepMonitor': 5, 'SheepDisk': 5, 'SheepEdit': 3, 'SheepShell': 3,
     'SheepCommander': 4, 'SheepArchive': 5, 'SheepFetch': 7, 'Scout': 3,
     'ScriptDeck': 4, 'WaveDeck': 2, 'CueSheet': 4, 'PressCheck': 3,
-    'PressView': 2, 'TimeCapsule': 4,
+    'PressView': 2, 'TimeCapsule': 5,
 }
 assert set(versions) == (set(APPS) - {'SheepPkg'}) | {'PressView'}
 expected = {(n, v): 'MonitorLive' if n == 'SheepMonitor' else n for n, v in versions.items()}
@@ -122,6 +130,8 @@ for row in rows:
     assert data[96:-32] == binary[128:128+d] + binary[offset:offset+r]
     assert row['sha256'] == hashlib.sha256(data).hexdigest()
     pin = data[-32:].hex().encode()
+    if identity in (('SheepMonitor', 1), ('SheepMonitor', 2)):
+        assert pin in capsule
     assert pin == row['digest'].encode() and pin in manager.read_bytes()
     assert pin not in updater.read_bytes()
     for pos in (96,96+d):

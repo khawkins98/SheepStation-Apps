@@ -7,7 +7,7 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT/'apps/TimeCapsule'))
 sys.path.insert(0, str(ROOT/'tools'))
-from vault import archive
+from vault import archive, prior_vault
 from depot import parcel
 
 # All builds of SheepMonitor still request one sample per second.
@@ -42,7 +42,7 @@ releases = [
     ('CueSheet.shp', 'CueSheet', b'CuSh', 4, 'Reconnect missing WAV files.', 'Check links when opening a show. Choose a folder to reconnect missing clips by name and save a copy.'),
     ('PressCheck.shp', 'PressCheck', b'PrCk', 3, 'Check files before sending a job.', 'Compare both forks on a compact desktop. Command-J jumps to changes or risky aliases. Review the report before sharing a job.'),
     ('PressView.shp', 'PressView', b'PrVw', 2, 'Read a PressCheck report page by page.', 'Open a PressCheck report with Command-O. Inspect both forks and follow favorites across pages. This companion reader uses the Classic SDK. Its license is included.'),
-    ('TimeCapsule.shp', 'TimeCapsule', b'TmC1', 4, 'Rehearse a recoverable installation.', 'Browse the journal and use the supplied Vault to stage and restore practice releases of SheepMonitor. The exercise keeps its own history apart from your installed apps.')
+    ('TimeCapsule.shp', 'TimeCapsule', b'TmC1', 5, 'Rehearse a recoverable installation.', 'Browse the journal and use the supplied Vault to stage and restore practice releases of SheepMonitor. The exercise keeps its own history apart from your installed apps.')
 ]
 
 
@@ -72,8 +72,9 @@ previous = [
 # Installed receipts from the last family trial (8b1eebd).
 history = [(name, 1, size, digest) for name, size, digest in previous] + [
     # a21642a, verified disc d487473f. Includes both prior Vault builds.
-    ('SheepMonitor', 1, 79213, '6c85ec1f8682d152bc008a996deaf88f2b7839e2b48a13016bc985727e7a2b95'),
-    ('SheepMonitor', 2, 79213, '861eeb7b52611ee29a570ad22a5dbc831dff7a8ab428589eab436fffe09b9447'),
+    *prior_vault,
+    # Preserve the private upgrade trial before Vault compatibility.
+    ('TimeCapsule', 4, 100288, '86f652f9c4196413edd7fbbed413bd030cf2c9ee2473b01d4540ae2f7b735d0c'),
     ('SheepMonitor', 4, 83337, '210f1a63c6d7913a8e9ee723480003a5a75111620f2bfe9944d9d0683268bb45'),
     ('SheepDisk', 4, 130957, '5659258e9d8e7b11b1d0cba3f170dcd5e57d9ad96d2a706c4951e9a15706704a'),
     ('SheepEdit', 2, 87899, 'c06b448628013e48e1fff68fab34e486e95575eccce6fa9fec5c7f99d5132989'),
