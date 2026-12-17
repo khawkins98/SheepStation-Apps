@@ -37,7 +37,7 @@ Use the Assets checkout at `55a0175df40aaaedac48144a20374377062f75a6` with Git L
 1. Attach `build/update-trial/Sheep Updates.dsk` as read-only media. Copy the entire Sheep Updates folder to a writable test disk. Keep Packages beside Sheep Update.
 2. Open Sheep Update and click the sheep or Update Now. New apps start unchecked. A newer release of an installed app is checked. Select a row and click the sheep or Release Notes (Command-L). Arrows change rows and Space toggles a checkbox.
 3. Choose Install (Command-I). Open Installed (Command-U) to see active versions. In Finder each application and its SheepPkg Receipt live together under Installed in the copied folder. Close applications before replacing them.
-4. For an upgrade trial, use a separate guest with `Upgrade.dsk` instead. It starts with SheepMonitor 1. Install version 4, check again, then choose Installed, Roll Back and Confirm. Escape cancels the prompt. After restoring version 1, Updates offers version 4 again.
+4. For an upgrade trial, use a separate guest with `Upgrade.dsk` instead. It starts with SheepMonitor 1. Install version 5, check again, then choose Installed, Roll Back and Confirm. Escape cancels the prompt. After restoring version 1, Updates offers version 5 again.
 
 Command-R rechecks the local catalog. Escape during a transfer requests cancellation. Completed packages stay installed. Each package has its own staging folder. Final readback and rename are synchronous. If rename recovery fails, inspect the staging and retained folders before retrying. Backups and displaced releases consume space until manually removed.
 
@@ -59,7 +59,15 @@ Trust starts with the updater binary. SHA-256 pins detect substitutions but do n
 
 SheepShell, SheepDisk, WaveDeck, SheepCommander, SheepEdit, Scout, SheepArchive, SheepFetch, ScriptDeck, CueSheet, TimeCapsule, PressCheck and PressView have [second releases](family.md). The manager recognizes exactly the thirteen corresponding version 1 package digests from the earlier illustrated catalog after checking the receipt, Finder identity and both installed forks. These old digests never authorize downloads. The [recovery tools](family.md#phase-c-recovery-tools) update four applications. SheepMonitor 3, ScriptDeck 2, SheepFetch 2 and 3, SheepArchive 2, SheepCommander 2 and CueSheet 2 are also recognized by exact receipt digest for rollback. SheepMonitor versions 1 and 2 remain in the catalog for the Vault exercises and receipt checks. Discover skips both practice entries. Arbitrary earlier development builds remain outside this path.
 
-To repeat on a disposable clone of the prior illustrated installation, quit SheepPkg and the applications being updated and back up the entire Sheep Updates folder. In Finder copy SheepPkg, Sheep Update, Packages and Previews from the new disc over those four items together. Keep the existing Installed folder, its support files and any preferences. Launch the writable SheepPkg and choose Updates. Expect fourteen checked rows across four pages from the full illustrated release with SheepMonitor 2. From the complete catalog at `8b1eebd`, expect SheepMonitor 4, ScriptDeck 3 and all four recovery tools. From `6edb693` or `c921007`, expect just the four recovery tools. A new copy in a different folder has separate receipts.
+To repeat on a disposable clone of the prior illustrated installation, quit SheepPkg and the applications being updated and back up the entire Sheep Updates folder. In Finder copy SheepPkg, Sheep Update, Packages and Previews from the new disc over those four items together. Keep the existing Installed folder, its support files and any preferences. Launch the writable SheepPkg and choose Updates. Expect fourteen checked rows across four pages from the full illustrated release with SheepMonitor 2. A new copy in a different folder has separate receipts.
+
+From the fully installed `a21642a` disc (SHA-256 prefix `d487473f`), expect eleven checked upgrades. SheepShell, WaveDeck and PressView are unchanged. The two practice slots keep their numbers. Their earlier receipts and those of the eleven changed releases are pinned for local verification and rollback only.
+
+After guest shutdown, run the [offline checker](../tests/qemu_acceptance.py) with the emulator's SheepShaver tools on PYTHONPATH. Keep both catalogs beside their original packages. This checks every active install and verifies the previous forks and receipts for each changed title.
+
+```sh
+python3 tests/qemu_acceptance.py system.dsk new/updates/catalog.json --upgrade-from old/updates/catalog.json
+```
 
 On a disposable 640 by 480 Onyx guest with Mac OS 9.2.2, replacing SheepPkg and Packages (the launcher forks and previews were unchanged) offered precisely these two upgrades. Install both, roll ScriptDeck back to 2, check for one offer and reinstall 3. Command-N preserved an existing sample. Command-O reopened it from Documents:ScriptDeck with zero runs. Command-R returned 573 bytes. A stopped-disk comparison found all eight scripts unchanged and verified both forks and receipts for all fourteen active apps and both newly displaced versions. Each rollback can add another Retained folder.
 
@@ -107,7 +115,7 @@ Two isolated SheepStation guests ran Mac OS 9.2.2 with ROM v02.28. Platinum exer
 
 ### Single-update regression check
 
-In the Platinum upgrade fixture, select all offers, uncheck SheepMonitor and install the other applications. Choose Check Again. SheepMonitor 4 should be the only row, with its checkbox visible and checked. Clear it and click the row name. The highlight and description should remain, with zero selected and Install disabled. Command-I should do nothing. Open Release Notes and return with Escape. The box should still be clear. Press Space to select the upgrade, then install it.
+In the Platinum upgrade fixture, select all offers, uncheck SheepMonitor and install the other applications. Choose Check Again. SheepMonitor 5 should be the only row, with its checkbox visible and checked. Clear it and click the row name. The highlight and description should remain, with zero selected and Install disabled. Command-I should do nothing. Open Release Notes and return with Escape. The box should still be clear. Press Space to select the upgrade, then install it.
 
 Passed on 16 December 2026 in an isolated 9.2.2 guest. After Finder shutdown, independent reads matched both forks and the receipt of each installed app and the SheepMonitor 1 backup.
 

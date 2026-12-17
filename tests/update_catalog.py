@@ -31,6 +31,21 @@ assert struct.pack(f">{len(words)}H", *words) in binary[128:128+length]
 # The previous illustrated release may be recognized after a full local
 # readback, but none of those receipts can authorize a feed download.
 for old in (
+    # a21642a receipt digests must stay local to SheepPkg.
+    '6c85ec1f8682d152bc008a996deaf88f2b7839e2b48a13016bc985727e7a2b95',
+    '861eeb7b52611ee29a570ad22a5dbc831dff7a8ab428589eab436fffe09b9447',
+    '210f1a63c6d7913a8e9ee723480003a5a75111620f2bfe9944d9d0683268bb45',
+    '5659258e9d8e7b11b1d0cba3f170dcd5e57d9ad96d2a706c4951e9a15706704a',
+    'c06b448628013e48e1fff68fab34e486e95575eccce6fa9fec5c7f99d5132989',
+    'fb1ff54061cfc222adb7de225b5c82fa57e569800a054fd31f9143b9a1558c31',
+    '79eeea25ff8c87cdc78de5d5f8574d92c170a35fa231e699bd5ccdaeb0cd5d57',
+    '297e0d7e7c740304c277451e9a50bcb594d1ee2d400d4b7b208b6a157c3c8109',
+    '244b5779c8f658ae447612b4d1972c904e4b067124647b5a29d65f29d6fe0c4b',
+    'b3a815b0f702f357d55a9086bb7542930030b9f4970025d1a15f8f0bd8c12ee1',
+    '59cae8f04cefe39b6992a99c76549f734dbb828dc8d6d89259c8367c862d0158',
+    'c50ba2f51ba976a015f93f796d7dd70f57752f3c4cbe564879227c82279d889b',
+    '766a199066a6a7673ac1e5869e4f7b68981aedf01b07100ef315f07616959cd9',
+
     '210925c1ff4f39f1885e0b85992ec844dab786e33f5942dd97c23178b24ac838',
     '767784799ec03755b9cf84f50e12a6e69280019c4a027ef495078f574c82212a',
     '7adbb97f2e9cd096c8d19d06ee4f0569047e39b4ed7fdc04b5216c5424a7adaa',
@@ -74,21 +89,16 @@ for key, size in [(b'ICN#',256),(b'icl4',512),(b'icl8',1024),
     assert all(len(shared[key,i]) == size for i in range(130,144))
     assert len(icons[key,128]) == size and icons[key,128] == icons[key,-16455]
 
-expected = {('SheepMonitor',1): 'SheepMonitor', ('SheepMonitor',2): 'MonitorUpdate', ('SheepMonitor',4): 'MonitorLive'}
-expected.update({(n,2):n for n in APPS if n not in ('SheepPkg','SheepMonitor')})
-expected['ScriptDeck',3]=expected.pop(('ScriptDeck',2))
-expected['SheepFetch',3]=expected.pop(('SheepFetch',2))
-expected['PressView',2]='PressView'
-expected['SheepFetch',4]=expected.pop(('SheepFetch',3))
-expected['SheepArchive',3]=expected.pop(('SheepArchive',2))
-expected['SheepCommander',3]=expected.pop(('SheepCommander',2))
-expected['CueSheet',3]=expected.pop(('CueSheet',2))
-expected['SheepArchive',4]=expected.pop(('SheepArchive',3))
-expected['SheepFetch',5]=expected.pop(('SheepFetch',4))
-expected['TimeCapsule',3]=expected.pop(('TimeCapsule',2))
-expected['SheepDisk',4]=expected.pop(('SheepDisk',2))
-expected['SheepShell',3]=expected.pop(('SheepShell',2))
-expected['SheepFetch',6]=expected.pop(('SheepFetch',5))
+# Managed release versions are independent of the two practice slots.
+versions = {
+    'SheepMonitor': 5, 'SheepDisk': 5, 'SheepEdit': 3, 'SheepShell': 3,
+    'SheepCommander': 4, 'SheepArchive': 5, 'SheepFetch': 7, 'Scout': 3,
+    'ScriptDeck': 4, 'WaveDeck': 2, 'CueSheet': 4, 'PressCheck': 3,
+    'PressView': 2, 'TimeCapsule': 4,
+}
+assert set(versions) == (set(APPS) - {'SheepPkg'}) | {'PressView'}
+expected = {(n, v): 'MonitorLive' if n == 'SheepMonitor' else n for n, v in versions.items()}
+expected.update({('SheepMonitor', 1): 'SheepMonitor', ('SheepMonitor', 2): 'MonitorUpdate'})
 rows = json.loads((media/'catalog.json').read_text())
 # The first two entries support Vault. The remaining order drives the Discover
 # collection indices and the resource IDs assigned in family.cmake.
@@ -96,7 +106,7 @@ assert [r['name'] for r in rows] == [
     'SheepMonitor', 'SheepMonitor', 'SheepMonitor', 'SheepDisk', 'SheepEdit', 'SheepShell',
     'SheepCommander', 'SheepArchive', 'SheepFetch', 'Scout', 'ScriptDeck',
     'WaveDeck', 'CueSheet', 'PressCheck', 'PressView', 'TimeCapsule']
-assert [r["version"] for r in rows[:3]] == [1, 2, 4]
+assert [r["version"] for r in rows[:3]] == [1, 2, 5]
 for i, row in enumerate(rows[2:], 130):
     app_icons = resources(base/(expected[row['name'],row['version']]+'.bin'))
     for key in (b'ICN#', b'icl4', b'icl8', b'ics#', b'ics4', b'ics8'):
