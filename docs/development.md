@@ -1,10 +1,36 @@
 # Development conventions
 
+Start with the [first app](first-app.md) or [choose a build](start-here.md).
+Keep the [migration checklist](regression.md#application-migration) handy
+when taking a utility into the suite.
+
 ## Boundaries
 
-Keep an app's code, resource descriptions and file-format checks together. SheepKit currently retains the LabKit API so migration needs no wholesale rename. The library used by CueSheet enables document lifecycle callbacks. The small test helper uses the ordinary non-document event loop. Keep optional IDE tools out of user packages. A second application should demonstrate each new shared abstraction.
+Keep source, authored resources and format checks with each app under
+`apps/`. SheepKit retains the LabKit API. Both CMake libraries compile
+[the same event loop](../kit/SheepKit/LabKit.c). Choose one.
 
-The local PowerPC compatibility layer must precede every Multiversal include in a translation unit using TEGetPoint. It declares the structure return and checks selected Navigation Services layouts. It does not patch the installed SDK. Keep 68K and other compilers outside the override. Retest the original function declaration, line metrics and editor under both appearances when updating the compiler.
+- For a utility link [LabKit](../family.cmake). Use [SheepCount](../examples/SheepCount/SheepCount.c)
+  for menu dispatch, native controls and repainting.
+- For a document editor link [SheepKit](../CMakeLists.txt). This enables
+  `LAB_DOCUMENT`. Implement `LabMayClose`, `LabDocumentActivate` and
+  `LabDocumentDispose` as in [SheepEdit](../apps/SheepEdit/Editor.c).
+  Test cancellation through every quit path before disposing the document.
+
+Keep new abstractions local until a second caller demonstrates the need.
+For write operations, exercise [ownership and replacement checks](start-here.md#write-safety-regression-checks).
+
+For a conventional utility, `family_app(Name Source Code)` in
+[family.cmake](../family.cmake) uses `apps/Name/Source.c`,
+`apps/Name/Icons.r`, Standard.r and a four-byte creator. It selects the
+document library only for SheepEdit. Use `add_application` directly for
+a different resource layout, a new document app or an isolated experiment.
+Give each Rez input a unique basename. See SheepMonitor for tracking
+included resources on rebuild. Keep [generated artwork](artwork.md) in Apps
+so ordinary builds need no LFS download.
+
+For `TEGetPoint`, include [ToolboxPPC.h](../kit/SheepKit/ToolboxPPC.h)
+before any Multiversal header, including indirect imports through LabKit.h. It declares the structure return and checks selected Navigation Services layouts. It does not patch the installed SDK. Keep 68K and other compilers outside the override. Retest the original function declaration, line metrics and editor under both appearances when updating the compiler.
 
 ## UI baseline
 
@@ -13,13 +39,24 @@ The local PowerPC compatibility layer must precede every Multiversal include in 
 - In Platinum and Onyx, inspect both native surfaces and the fixed light custom content. Test long notes, keyboard-only operation and file cancellation.
 - Store small authored resources with the application. Introduce an optional pinned artwork checkout only when an illustrated target needs it. Require source, license and conversion provenance. Keep large captures, guest media, compiled output and proprietary development files outside Git.
 
-## Current decisions
+## Choose the tool for the task
 
-- Use the ordinary SheepKit event loop for utilities. CueSheet and SheepEdit also share document lifecycle support. Keep the compatibility overrides narrow. PressView remains an optional Classic SDK comparison because the native apps can build independently.
-- [Artwork](artwork.md) covers 15 applications and two document families. Keep reviewed generated Rez includes with the apps so a routine build needs no LFS download. Pin a remote checkout only once that revision is available to collaborators.
-- [Candidate 02](candidate-02.md) records current coverage. Prioritize audio continuity, real timing and failure testing over expanding the shared control library. Retain the isolated StudioLink prototype outside the product until paths, stationery and project assumptions are portable.
+| Status | Use |
+| --- | --- |
+| Default | Pinned Retro68 PowerPC build, host tests, verified optical media and Finder copy. [Local Apple Events](recordable-views.md) work in participating apps without a host bridge. |
+| Optional | [LaunchAPPL](#shortening-the-build-and-launch-cycle) shortens the edit cycle with a dedicated scratch share. [CodeWarrior](#phase-c-forkscope-comparison) is a private debugger or comparison build. PressView uses the pinned Classic SDK with Swift and Retro68. |
+| Experimental | [SheepOverview](sheep-overview.md) requires cooperating apps for document switching. Treat AppleBridge remote control and host window gestures as separate lab work. No server, host integration or gesture support is assumed here. REALbasic trials use expiring demo builds. |
+
+Keep IDE files and launch helpers off user media. Verify an edited build
+with a visible title change and a data fork digest. A failed compile can
+leave a previous executable intact. Keep the private StudioLink prototype
+isolated until paths, stationery and project assumptions are portable.
+[Candidate 02](candidate-02.md) records earlier coverage of audio, timing
+and failure handling.
 
 ## Build and launch a print trial
+
+**Maintainer lab only.** The following print wrapper and fixtures live outside Apps.
 
 [Cam Henlin’s Retro68 guide](https://henlin.net/2021/12/03/a-simplified-guide-to-development-using-retro68-and-pce-macplus/) combines a build and emulator launch, configures editor includes and sends diagnostics to a host log through an emulated serial port. The guide targets a 68K Mac Plus. Our local print trial adapts the launch pattern to the pinned PowerPC tools and an isolated SheepStation guest.
 

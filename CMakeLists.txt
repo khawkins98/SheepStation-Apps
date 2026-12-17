@@ -73,3 +73,11 @@ if(BUILD_OVERVIEW)
                     "${CMAKE_CURRENT_BINARY_DIR}/PaperDeskSize.r" TYPE APPL CREATOR Pd91)
     target_include_directories(PaperDesk PRIVATE kit/SheepKit)
 endif()
+
+option(BUILD_FIRST_APP "Build the standalone SheepKit tutorial" OFF)
+if(BUILD_FIRST_APP)
+    configure_file(kit/SheepKit/Standard.r SheepCountSize.r COPYONLY)
+    add_application(SheepCount examples/SheepCount/SheepCount.c
+                    "${CMAKE_CURRENT_BINARY_DIR}/SheepCountSize.r" TYPE APPL CREATOR Sct1)
+    target_link_libraries(SheepCount LabKit)
+endif()
