@@ -16,8 +16,7 @@ from verify import inspect_app, sha
 def check_setup(image, manifest):
     # Read the final optical image independently of the importer's hcopy round trip.
     files = verify_icon(image, 'apps')
-    if files.pop('Icon\r')[0][4:13] != b'iconMACS\x40':
-        raise ValueError('Missing hidden volume icon')
+    files.pop('Icon\r')
     if set(files) != disc_files(manifest['applications'], 'installer' in manifest):
         raise ValueError('Unexpected disc paths')
     applications = dict(manifest['applications'])

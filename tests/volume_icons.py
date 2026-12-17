@@ -12,17 +12,7 @@ from catalog import inventory
 from volume_icon import BADGES, binary
 
 
-def verify(image, kind):
-    volume = image[32768:]
-    files = inventory(volume)
-    meta, hashes = files["Icon\r"]
-    assert meta[4:13] == b"iconMACS\x40"
-    icon = binary(kind)
-    length = struct.unpack_from(">I", icon, 87)[0]
-    assert hashes == (
-        sha256(b"").hexdigest(),
-        sha256(icon[128 : 128 + length]).hexdigest(),
-    )
+def root_flags_offset(volume):
     # In fresh hformat volumes, the parent-1 root record sorts first.
     word = lambda i: struct.unpack_from(">H", volume, i)[0]
     long = lambda i: struct.unpack_from(">I", volume, i)[0]
@@ -30,13 +20,44 @@ def verify(image, kind):
     first = tree + 512 * long(tree + 24)
     key = first + word(first + 510)
     root = key + ((volume[key] + 2) & ~1)
-    assert long(key + 2) == 1 and long(root + 6) == 2 and word(root + 30) & 0x0400
+    if long(key + 2) != 1 or long(root + 6) != 2:
+        raise ValueError("Missing volume root record")
+    return root + 30
+
+
+def verify(image, kind):
+    volume = image[32768:]
+    files = inventory(volume)
+    if "Icon\r" not in files:
+        raise ValueError("Missing volume icon")
+    meta, hashes = files["Icon\r"]
+    if meta[4:13] != b"iconMACS\x40":
+        raise ValueError("Invalid volume icon metadata")
+    icon = binary(kind)
+    length = struct.unpack_from(">I", icon, 87)[0]
+    if hashes != (
+        sha256(b"").hexdigest(),
+        sha256(icon[128 : 128 + length]).hexdigest(),
+    ):
+        raise ValueError("Invalid volume icon forks")
+    if not volume[root_flags_offset(volume)] & 0x04:
+        raise ValueError("Missing root custom icon flag")
     return files
 
 
 if __name__ == "__main__":
     if len(sys.argv) > 1:
-        verify(Path(sys.argv[1]).read_bytes(), "music")
+        image = bytearray(Path(sys.argv[1]).read_bytes())
+        verify(image, "music")
+        # A valid icon file alone still leaves Finder showing a generic disc.
+        image[32768 + root_flags_offset(image[32768:])] &= ~0x04
+        try:
+            verify(image, "music")
+        except ValueError as exc:
+            if str(exc) != "Missing root custom icon flag":
+                raise
+        else:
+            raise RuntimeError("Accepted a disc without its custom icon flag")
     sizes = {
         b"ICN#": 256,
         b"icl4": 512,
@@ -51,10 +72,12 @@ if __name__ == "__main__":
         for kind in BADGES:
             path.write_bytes(binary(kind))
             icons = resources(path)
-            assert {k: len(v) for k, v in icons.items()} == {
+            if {k: len(v) for k, v in icons.items()} != {
                 (tag, -16455): n for tag, n in sizes.items()
-            }
+            }:
+                raise ValueError(f"Invalid volume icon resource family for {kind}")
             for (tag, _), pixels in icons.items():
-                assert pixels not in seen[tag], (kind, tag)
+                if pixels in seen[tag]:
+                    raise ValueError(f"Duplicate {tag} pixels for {kind}")
                 seen[tag].add(pixels)
     print("Distinct CD badges at 32 and 16 pixels in all three color depths")

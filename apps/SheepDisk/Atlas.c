@@ -292,15 +292,14 @@ static void findName(int c){
  LabRefresh();
 }
 static void key(int c){
- if(c==27&&!running&&prefix[0]){prefix[0]=notice[0]=0;LabRefresh();return;}
- if(c==27){command(Stop);return;}
- if(running)return;
+ if(running){if(c==27)command(Stop);return;}
  if(showing){
   if(c==13)locateChange();
   else if(c==27)command(Changes);
   else if(c>=28&&c<=31){showChange(changeRow+(c==28?-changePage.rows:c==29?changePage.rows:c==30?-1:1));LabRefresh();}
   return;
  }
+ if(c==27&&prefix[0]){prefix[0]=notice[0]=0;LabRefresh();return;}
  if(c>=32&&c<=255){findName(c);return;}
  if(c==9&&prefix[0]&&n){
   int at=0;

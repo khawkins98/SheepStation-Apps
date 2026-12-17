@@ -31,13 +31,11 @@ add_application(SheepDisk "${CMAKE_CURRENT_BINARY_DIR}/SheepDiskIcons.r" apps/Sh
     ${kit}/Reveal.c TYPE APPL CREATOR AtL1)
 target_link_libraries(SheepDisk LabKit ObjectSupportLib DragLib)
 # A cold themed Finder exceeded two seconds in the nested ScriptDeck request.
-# Bound each of the three calls, including both selection checks.
+# Bound the reveal and the single alias selection readback.
 target_compile_definitions(SheepDisk PRIVATE LAB_FINDER_WAIT=300 LAB_SELECTION_ALIAS=1)
 family_icons(Scout)
 add_application(Scout "${CMAKE_CURRENT_BINARY_DIR}/ScoutIcons.r" apps/Scout/Scout.c apps/Scout/Scout.r ${kit}/Reveal.c TYPE APPL CREATOR ScOt)
 target_link_libraries(Scout LabKit ObjectSupportLib)
-# Preserve the existing Shell and Disk builds until the optimized Finder
-# readback has been exercised through their own menu and event paths.
 target_compile_definitions(Scout PRIVATE LAB_SELECTION_ALIAS=1)
 family_app(SheepCommander Commander CmD1)
 family_app(SheepArchive Archive ShA1)

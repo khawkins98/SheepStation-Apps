@@ -18,7 +18,8 @@ base = Path(sys.argv[1])
 media = base/'updates'
 updater = base/'Sheep Update.bin'
 manager = base/'SheepPkg.bin'
-verify_icon((base/'Sheep Updates.dsk').read_bytes(), 'updates')
+for image in ('Sheep Updates.dsk', 'Upgrade.dsk'):
+    verify_icon((base/image).read_bytes(), 'updates')
 # The gallery must survive a missing Previews folder. Check the linked
 # PowerPC data fork for every scene in order, independently of the C source.
 header = (media/'Scenes.h').read_text()

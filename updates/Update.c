@@ -47,6 +47,9 @@ static const LabItem menu[]={
 };
 
 static int busy(void){return phase==Checking||phase==Installing;}
+/* Install consumes the checked set across every page. Rollback consumes
+   the focused row itself, so its confirmation must lock focus as well. */
+static int canBrowseRows(void){return phase==Ready&&!reading&&!(confirm&&history);}
 static const Release *shown(int i){return history?list[i]->current:list[i]->offer;}
 static int selected(void){
     int n=0;
@@ -78,9 +81,9 @@ static void refresh(void){
     LabTitle(Notes,reading?"Back to List":"Release Notes");
     for(int i=0;i<managedPage.rows;i++){
         int slot=firstRow()+i;
-        int show=edit&&!confirm&&!history&&slot<count;
+        int show=edit&&!history&&slot<count;
         LabVisible(Box+i,show);
-        LabEnable(Box+i,show);
+        LabEnable(Box+i,show&&!confirm);
         if(show)LabSet(Box+i,list[slot]->selected);
     }
     LabRefresh();
@@ -348,7 +351,12 @@ static void command(int id){
         if(history){
             if(count&&list[row]->previous)confirm=1;
         }else if(selected()){
-            if(prefs.ask)confirm=1;
+            if(prefs.ask){
+                confirm=1;
+                if(!list[row]->selected){
+                    for(int i=0;i<count;i++)if(list[i]->selected){row=i;break;}
+                }
+            }
             else{installSelected();return;}
         }
     }
@@ -371,8 +379,8 @@ static void key(int c){
         return;
     }
     if(c==27){if(reading)command(Notes);else if(confirm||busy())command(Switch);return;}
-    if(phase!=Ready||reading||confirm)return;
-    if(c==32&&count&&!history){command(Box+row%managedPage.rows);return;}
+    if(!canBrowseRows())return;
+    if(c==32&&count&&!history&&!confirm){command(Box+row%managedPage.rows);return;}
     if(c==30&&row)row--;
     if(c==31&&row+1<count)row++;
     refresh();
@@ -386,7 +394,7 @@ static void click(Point p){
         return;
     }
     if(p.h>=10&&p.h<54&&p.v>=8&&p.v<52){command(Notes);return;}
-    if(phase==Ready&&!reading&&!confirm){
+    if(canBrowseRows()){
         int i=pageHit(managedPage,p.h,p.v,firstRow(),count);
         if(i>=0){row=i;refresh();}
     }
@@ -409,7 +417,7 @@ static void paintPanel(void){
     if(busy()){
         bevel(62,34,288,13,0xeeeeee,1);
         boxFill(64,36,284*job.done/transfer->bytes,9,0x537892);
-    }else label(62,43,confirm?(history?"The current copy will be retained.":"Click Confirm to begin installation."):detail);
+    }else label(62,43,confirm?(history?"The current copy will be retained.":"Review checked items. Cancel to edit."):detail);
     if(reading){
         const Release *r=shown(row);
         sprintf(s,"%s %lu",r->name,r->version);
@@ -440,7 +448,7 @@ static void paintPanel(void){
     packageHeading(12,95,211,history?"Application":"Install");
     packageHeading(223,95,68,"Version");
     packageHeading(291,95,66,"Size");
-    if(phase==Ready&&count>managedPage.rows)pager(managedPage,firstRow(),count,ink);
+    if(canBrowseRows()&&count>managedPage.rows)pager(managedPage,firstRow(),count,ink);
     for(int i=firstRow();i<count&&i<firstRow()+managedPage.rows&&phase==Ready;i++){
         int y=pageRowY(managedPage,i);
         const Release *r=shown(i);
@@ -465,6 +473,7 @@ static void paintPanel(void){
         label(22,305,shown(row)->summary);
         if(history&&p->previous)sprintf(s,"Roll back to version %lu.",p->previous->version);
         else if(history)strcpy(s,"No previous release available.");
+        else if(confirm&&!p->selected)strcpy(s,"Unchecked. This item will stay as it is.");
         else if(p->current)sprintf(s,"Version %lu is installed. Keeps a backup.",p->current->version);
         else strcpy(s,"New install in the adjacent Installed folder.");
         label(22,326,s);
