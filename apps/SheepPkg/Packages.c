@@ -1,7 +1,8 @@
 #include "LabKit.h"
-#include "Platinum.h"
+#include "PackageList.h"
 #include "Install.h"
 #include "Verification.h"
+#include "PackageSelection.h"
 #include "Inbox.h"
 #include <stdlib.h>
 #ifdef SHEEP_CENTER
@@ -10,15 +11,16 @@
 #else
 #define FIRST_COMMAND 1
 #endif
-enum { Catalog=FIRST_COMMAND,Target,Install,Rollback,Verify,Stop,Refresh,Depot,Limit=128,Page=11 };
+enum { Catalog=FIRST_COMMAND,Target,Install,Rollback,Verify,Stop,Refresh,Depot,Limit=128 };
 static short W=714,H=440;
 typedef struct {FSSpec file;char name[32],leaf[32];unsigned char head[96];uint32_t version;Verification verified;} Package;
 static Package items[Limit];
-static int count,sel,top,partial,staged,extracted,written;
+static PackageSelection choice;
+static int count,partial,staged,extracted,written;
 static Folder library,destination,stage;
 static FSSpec pending;
 static Parcel job;
-static char message[180],libraryName[256],targetName[256],digest[65];
+static char message[180],libraryName[256],targetName[256];
 static uint32_t version,backup;
 static Folder sibling(Folder base,const char *name){
  FSSpec f=childSpec(base,name);Folder dir;
@@ -35,7 +37,8 @@ static int byTitle(const void *p,const void *q){
  return a->version==b->version?strcmp(a->leaf,b->leaf):a->version<b->version?-1:1;
 }
 static void discover(void){
- count=sel=top=partial=0;
+ count=partial=0;
+ selectPackage(&choice,0);
  if(!library.id||!destination.id){
   if(library.id)dirName(library,libraryName);else strcpy(libraryName,"Choose a catalog");
   if(destination.id)dirName(destination,targetName);else strcpy(targetName,"Choose a target");
@@ -63,8 +66,8 @@ static void update(void){
  version=backup=0;
  if(count){
   RecordV1 r;
-  if(!installed(destination,items[sel].name,0,&r,0))version=read32(r.head+68);
-  if(!installed(destination,items[sel].name,1,&r,0))backup=read32(r.head+68);
+  if(!installed(destination,items[choice.row].name,0,&r,0))version=read32(r.head+68);
+  if(!installed(destination,items[choice.row].name,1,&r,0))backup=read32(r.head+68);
  }
  LabEnable(Catalog,!job.active);LabEnable(Target,!job.active);
  LabEnable(Install,count&&!job.active);LabEnable(Verify,count&&!job.active);
@@ -76,30 +79,39 @@ static void display(void){
  boxFill(0,0,W,H,LabSurface());familyHeading("SheepPkg",137,fg);
  font(10,bold,fg);label(16,61,"Catalog");clipped(74,61,227,libraryName);
  label(326,61,"Install into");clipped(403,61,W-440,targetName);
- boxFill(15,76,293,245,paper);boxFill(15,76,293,25,0x243b59);
- font(10,bold,paper);sprintf(b,"%d releases%s",count,partial?"  (partial)":"");label(26,93,b);label(229,93,"Version");
- for(int i=top;i<count&&i<top+Page;i++){
-  int y=101+(i-top)*20;Package *p=items+i;
-  boxFill(15,y,293,20,i==sel?sea:i%2?0xeef3f7:paper);
-  font(10,bold,i==sel?paper:ink);clipped(26,y+14,189,p->name);
-  number(291,y+14,p->version);
+ packageList(15,76,W-30,PagerY+22-76);
+ sprintf(b,"%d releases%s",count,partial?" (partial)":"");
+ packageHeading(15,76,254,b);
+ packageHeading(269,76,92,"Version");
+ packageHeading(361,76,W-376,"Package file");
+ for(int i=choice.top;i<count&&i<choice.top+Page;i++){
+  int y=RowsY+(i-choice.top)*RowHeight;Package *p=items+i;
+  /* A manual package can claim any name. Keep the local package icon
+     rather than giving it the identity of a managed release. */
+  packageIcon(23,y+2,128);
+  font(11,bold,ink);clipped(46,y+14,214,p->name);
+  font(10,0,ink);number(351,y+14,p->version);
+  clipped(368,y+14,W-395,p->leaf);
+  if(i==choice.row)packageFocus(15,y,W-30,RowHeight);
  }
- boxFill(318,76,W-333,245,0xe9eff5);
+ if(count>Page)pager(16,PagerY,W-32,choice.top,Page,count);
+ bevel(15,226,W-30,96,paper,1);
  if(count){
-  Package *p=items+sel;
-  font(16,bold,ink);clipped(334,104,W-366,p->name);
-  font(10,0,muted);clipped(334,124,W-366,p->leaf);
+  Package *p=items+choice.row;
+  font(12,bold,ink);clipped(26,245,236,p->name);
+  font(10,0,ink);
+  label(270,245,"Installed");if(version)number(402,245,version);else label(361,245,"None");
+  label(421,245,"Rollback");if(backup)number(W-28,245,backup);else label(W-67,245,"None");
   unsigned long d=read32(p->head+60),r=read32(p->head+64);
-  meter(334,139,W-367,14,d,r);
-  sprintf(b,"%lu data + %lu resource bytes",d,r);label(334,172,b);
-  font(12,bold,sea);label(334,202,"Selected");number(W-41,202,p->version);
-  font(12,bold,grape);label(334,227,"Installed receipt");
-  if(version)number(W-41,227,version);else label(W-72,227,"None");
-  font(12,0,muted);label(334,252,"Rollback version");
-  if(backup)number(W-41,252,backup);else label(W-72,252,"None");
-  font(10,0,ink);if(digest[0]){TextFont(4);MoveTo(334,282);DrawText(digest,0,32);label(334,299,digest+32);}
-  else label(334,294,"Verify to see the SHA-256 digest.");
- }else{font(12,bold,ink);label(334,107,"Choose a folder of .shp applications.");}
+  sprintf(b,"%lu data + %lu resource bytes",d,r);label(26,267,b);
+  meter(W-267,257,238,12,d,r);
+  font(10,0,ink);
+  if(choice.digest[0]){label(26,299,"SHA-256");TextFont(4);label(95,299,choice.digest);}
+  else label(26,299,"Verify to see the SHA-256 digest.");
+ }else{
+  font(12,bold,ink);label(26,252,destination.id?"No readable packages here.":"Choose a target folder to list releases.");
+  font(11,0,ink);label(26,278,"Choose Catalog to browse a folder of .shp applications.");
+ }
  font(12,bold,fg);clipped(15,343,W-34,message);
  if(job.active)meter(16,351,W-34,12,job.done,job.size[0]+job.size[1]-job.done);
  else{font(10,0,fg);label(16,361,"Advanced package tools. Use Software Update for recommended releases.");}
@@ -111,7 +123,7 @@ static void cleanup(void){
  if(checkStage(stage,destination,&pending)){job.cleanup=1;staged=written=extracted=0;return;}
  FSSpec file=childSpec(stage,"SheepPkg Receipt");
  if(written&&FSpDelete(&file))job.cleanup=1;
- file=childSpec(stage,items[sel].name);
+ file=childSpec(stage,items[choice.row].name);
  if(extracted&&deleteOwned(&job.owner,&file))job.cleanup=1;
  if(FSpDelete(&pending))job.cleanup=1;
  staged=written=extracted=0;
@@ -134,23 +146,23 @@ static unsigned idle(void){
  OSErr e=parcelStep(&job);
  if(job.active){LabInvalidate(14,348,W-28,20);return 1;}
  if(e){result(e,"");return 30;}
- digestHex(digest,job.hash);
+ digestHex(choice.digest,job.hash);
  if(job.mode==CheckOne){
-  rememberPackage(&items[sel].verified,job.hash);
+  rememberPackage(&items[choice.row].verified,job.hash);
   result(0,"Verified package contents. Compare this digest with a trusted source.");return 30;
  }
  extracted=1;
- if(!matchesPackage(&items[sel].verified,job.hash)){
+ if(!matchesPackage(&items[choice.row].verified,job.hash)){
   result(BadDigest,"");return 30;
  }
- e=commitStaged(&job,stage,destination,items[sel].name,&pending,&written);
+ e=commitStaged(&job,stage,destination,items[choice.row].name,&pending,&written);
  if(!e)staged=written=extracted=0;
  result(e,"Installed. Verified both forks and saved the receipt.");return 30;
 }
 static void action(int id){
  if(job.active){if(id==Stop)result(parcelEnd(&job,userCanceledErr),"");return;}
  if(id==Stop)return;
- digest[0]=0;job.cleanup=0;
+ choice.digest[0]=0;job.cleanup=0;
  if(id==Depot){
   Folder found,target;
   /* A manual package must never default to the managed Installed tree.
@@ -170,7 +182,7 @@ static void action(int id){
   discover();strcpy(message,destination.id?"Catalog refreshed.":"Choose Target before installing from this catalog.");update();return;
  }
  if(!count)return;
- Package *p=items+sel;OSErr e;
+ Package *p=items+choice.row;OSErr e;
  if(id==Rollback){
   RecordV1 rec;
   e=installed(destination,p->name,1,&rec,1);
@@ -198,15 +210,14 @@ static void action(int id){
 static void key(int c){
  if(c==27){action(Stop);return;}
  if(job.active)return;
- if(c==30&&sel)sel--;else if(c==31&&sel+1<count)sel++;else return;
- if(sel<top)top=sel;
- if(sel>=top+Page)top=sel-Page+1;
- digest[0]=message[0]=0;update();
+ int i=choice.row;
+ if(c==30&&i)i--;else if(c==31&&i+1<count)i++;else return;
+ selectPackage(&choice,i);message[0]=0;update();
 }
 static void click(Point pt){
- if(job.active||pt.h<15||pt.h>=308||pt.v<101||pt.v>=321)return;
- int i=top+(pt.v-101)/20;
- if(i<count){sel=i;digest[0]=message[0]=0;update();}
+ if(job.active)return;
+ int i=packageHit(pt.h,pt.v,W,choice.top,count);
+ if(i>=0){selectPackage(&choice,i);message[0]=0;update();}
 }
 #ifdef SHEEP_CENTER
 int manualSetup(void){
@@ -230,7 +241,7 @@ int main(void){
  discover();update();
  strcpy(message,count?"Select a local package to verify or install manually.":"Choose a catalog or press Command-H for SheepFetch downloads.");
 #ifdef SHEEP_CENTER
- return 1;
+ return 0;
 }
 void manualEnter(void){
  discover();update();
