@@ -31,7 +31,7 @@ end tell
 return {scanText, changeText, bigName}
 ```
 
-The existing SheepShell folder report and tree report remain separate operations. Interactive scans yield after up to 32 catalog calls. AppleScript requests are synchronous and can take longer on a slow volume.
+The existing SheepShell folder report and tree report remain separate operations. Interactive scans yield after up to 32 catalog calls. The original scan tree command is synchronous and can take longer on a slow volume. For cancellable scans and Script Editor recording, see [recordable SheepDisk](recordable-disk.md).
 
 ## What changes mean
 
@@ -49,7 +49,7 @@ The scan budget is 32,767 entries plus the root and 64 directory frames. Signed 
 4. In Finder duplicate only the disposable Swatches file in Survey. Rescan. Require one addition, six extra data bytes and 131,072 extra resource bytes. Export changes and locate the new item. Run the ScriptDeck investigation against Survey and the same snapshot. Require a matching summary and Finder selection.
 5. Attempt to open Tools:Invalid. Keep the prior tree intact on failure. Choose the guest startup disk and try comparing it with the Survey snapshot. Reject the mismatched root. Scan the volume with SheepShell and transfer it with `map`. Compare the received tree to its originating scan, since normal activity between separate scans can change system files.
 
-The [host tests](../tests/snapshot.c) exercise corruption, every truncation of a small snapshot, invalid parent references, duplicate identifiers, different roots, incomplete inputs, renames, additions, removals, resource-only growth and the full node budget. Keep the [SheepDisk dictionary generator](../apps/SheepDisk/dictionary.py) synchronized with the public Apple Event handlers.
+The [host tests](../tests/snapshot.c) exercise corruption, every truncation of a small snapshot, invalid parent references, duplicate identifiers, different roots, incomplete inputs, renames, additions, removals, resource-only growth and the full node budget. Keep the [SheepDisk dictionary generator](../tools/record_dictionary.py) synchronized with the public Apple Event handlers.
 
 ## Phase B2 results
 

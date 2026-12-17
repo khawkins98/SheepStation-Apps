@@ -52,3 +52,32 @@ if(BUILD_SUITE_SETUP)
     target_include_directories(SheepSetup PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
     target_link_libraries(SheepSetup LabKit ObjectSupportLib)
 endif()
+
+option(BUILD_OVERVIEW "Build the private cooperative switcher and provider" OFF)
+if(BUILD_OVERVIEW)
+    foreach(target IN ITEMS PaperDesk SheepOverview SheepEditLab)
+        configure_file(kit/SheepKit/Standard.r "${target}Size.r" COPYONLY)
+    endforeach()
+    # CMake caches options. A reused lab build tree must still produce a
+    # standard SheepEdit.bin for the suite and the managed catalog.
+    configure_file(apps/SheepEdit/Icons.r SheepEditLabIcons.r COPYONLY)
+    add_application(SheepEditLab apps/SheepEdit/Editor.c
+                    "${CMAKE_CURRENT_BINARY_DIR}/SheepEditLabSize.r"
+                    "${CMAKE_CURRENT_BINARY_DIR}/SheepEditLabIcons.r" TYPE APPL CREATOR ShE1)
+    target_link_libraries(SheepEditLab SheepKit)
+    target_compile_definitions(SheepEditLab PRIVATE SHEEP_OVERVIEW=1)
+    add_application(SheepOverview apps/SheepOverview/Overview.c
+                    "${CMAKE_CURRENT_BINARY_DIR}/SheepOverviewSize.r" TYPE APPL CREATOR Ov91)
+    target_link_libraries(SheepOverview LabKit IconServicesLib)
+    add_application(PaperDesk tests/Overview/PaperDesk.c
+                    "${CMAKE_CURRENT_BINARY_DIR}/PaperDeskSize.r" TYPE APPL CREATOR Pd91)
+    target_include_directories(PaperDesk PRIVATE kit/SheepKit)
+endif()
+
+option(BUILD_FIRST_APP "Build the standalone SheepKit tutorial" OFF)
+if(BUILD_FIRST_APP)
+    configure_file(kit/SheepKit/Standard.r SheepCountSize.r COPYONLY)
+    add_application(SheepCount examples/SheepCount/SheepCount.c
+                    "${CMAKE_CURRENT_BINARY_DIR}/SheepCountSize.r" TYPE APPL CREATOR Sct1)
+    target_link_libraries(SheepCount LabKit)
+endif()

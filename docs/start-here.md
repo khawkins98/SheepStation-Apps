@@ -1,5 +1,6 @@
 # Start here for classic application development
 
+New to the Toolbox? [Build a first SheepKit application](first-app.md).
 Use this page to pick a build, check a change and leave a reproducible handoff.
 The [original consolidation](consolidation.md) and [family review](family-review.md)
 are snapshots. Their earlier version numbers and open experiments describe
@@ -7,17 +8,25 @@ those builds.
 
 ## 1. Identify the source
 
-During private development, use the maintainer's reviewed feature checkout.
+Start new work on a branch from freshly fetched `origin/main` in the
+private [Apps repository](https://github.com/khawkins98/SheepStation-Apps).
 For a release, start from the approved revision in a fresh clone. Check
 `git worktree list`, `git status -sb` and `git rev-parse HEAD`. A checkout
 named Apps may be on a different branch. Never switch somebody else's worktree.
 Use a fresh branch or detached checkout at the reviewed commit for verification.
 
-Keep the emulator, Apps and Assets as siblings. Build PowerPC code with the
-[locked Retro68 image](../tools/retro68.lock). [SheepKit](../kit/SheepKit)
-provides the shared Toolbox code, including headers with the earlier LabKit
-name. CodeWarrior is optional for comparison or debugging. PressView uses
-the Classic SDK with Retro68. REALbasic was an experiment only.
+Identify a checkout with `git remote get-url origin` and
+`git rev-parse --show-toplevel`. Run these in each candidate directory
+before building. A sibling layout is optional.
+
+| Repository | What belongs there |
+| --- | --- |
+| SheepStation-Apps (here) | PowerPC sources, [SheepKit](../kit/SheepKit), generated Rez resources, host tests, packaging and guest procedures |
+| [SheepStation-Assets](https://github.com/khawkins98/SheepStation-Assets) | Editable artwork and LFS previews. Follow the [pin and materialization steps](artwork.md#reproduce-the-local-lfs-trial) for art or managed builds |
+| [SheepStation](https://github.com/khawkins98/SheepStation) | Emulator, host integration and guest launch tools. Consult its own onboarding before changing it |
+
+Ordinary Apps builds need only this checkout. See [development conventions](development.md)
+for library choices and optional tools.
 
 ## 2. Choose one delivery path
 
@@ -26,7 +35,8 @@ output tree before making release claims. Preserve earlier candidates separately
 
 | Need | From the Apps root | What it exercises |
 | --- | --- | --- |
-| First local build | `make doctor`, `make test package verify`, then `python3 tests/corruption.py` | Host checks, CueSheet, generated clips and negative packaging tests |
+| First utility | [`make first-app`](first-app.md) | SheepKit, one MacBinary and one verified optical image |
+| CueSheet | `make doctor`, `make test`, `make package`, `make verify`, then `python3 tests/corruption.py` | Host checks, CueSheet, generated clips and negative packaging tests |
 | Standalone tools | `make suite` or `make setup` | 14 applications including the manual SheepPkg, with or without a whole-suite installer |
 | Standalone with PressView | `make extended` or `make setup-extended` | 15 applications. Supply Swift and CLASSIC_SDK |
 | Managed updates | Follow the commands below | 14 managed titles, 16 packages including two practice versions, SheepPkg and its Sheep Update launcher |

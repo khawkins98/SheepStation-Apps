@@ -1,14 +1,18 @@
 # SheepStation Apps
 
-[Contribution guidelines and local Git hooks](CONTRIBUTING.md)
+A private workspace for PowerPC applications targeting classic Mac OS 9.2.
 
-[Start here for contributors](docs/start-here.md) to choose between standalone, installer and managed builds and record a reproducible test.
+- **Build your first app** using the [SheepKit tutorial](docs/first-app.md). Make a working counter and a verified disc without building the suite.
+- **Change an existing app** using the [developer guide](docs/start-here.md), [conventions](docs/development.md) and [contribution workflow](CONTRIBUTING.md).
+- **Try the apps** using the [family guide](docs/family.md) and [installer](docs/setup.md).
 
-A private development branch for PowerPC applications targeting classic Mac OS 9.2. The [family](docs/family.md) includes a rehearsal desk, local shell, file tools, automation, print preflight and package management. See the [managed family review](docs/family-review.md) for priorities and the [second candidate results](docs/candidate-02.md) for measured coverage.
+The [family](docs/family.md) includes a rehearsal desk, local shell, file tools, automation, print preflight and package management. See the [managed family review](docs/family-review.md) for priorities and the [second candidate results](docs/candidate-02.md) for measured coverage.
 
 Use [Install Sheep Apps](docs/setup.md) to install and verify the whole suite in a new folder. Try [SheepPkg and its Software Update shortcut](docs/updates.md) for discovery, local checks, installation and rollback. Use [Sheep Depot](docs/depot.md) for controlled offline software delivery and rollback.
 
 Try the [disk investigation workflow](docs/investigations.md) across SheepShell, SheepDisk and ScriptDeck. See the [consolidation review](docs/consolidation.md) for tracker status, toolchain decisions and remaining work. Run `make regression` on a clean commit for the [two-build regression pass](docs/regression.md).
+
+[Record view changes](docs/recordable-views.md) in Script Editor, replay a [SheepDisk investigation](docs/recordable-disk.md) or read Monitor and Commander state from ScriptDeck. These commands work locally without a host bridge. The optional [SheepOverview experiment](docs/sheep-overview.md) uses Apple Events to switch documents with participating applications.
 
 ## Build and test
 
@@ -17,7 +21,9 @@ On macOS use Git, Make, host C and C++ compilers, Python 3.10 or later, Docker w
 ```sh
 docker pull --platform linux/amd64 "$(cat tools/retro68.lock)"
 make doctor
-make test package verify
+make test
+make package
+make verify
 python3 tests/corruption.py
 ```
 

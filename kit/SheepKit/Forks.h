@@ -68,13 +68,17 @@ static OSErr appFolder(Folder *dir){
  if(!e)*dir=(Folder){file.vRefNum,file.parID};
  return e;
 }
-static OSErr chooseFolder(Folder *dir,const char *label){
- LabOptions options={0};LabReply reply={0};FSSpec file;GrafPtr port;
+static OSErr chooseFolderSpec(FSSpec *file,const char *label){
+ LabOptions options={0};LabReply reply={0};GrafPtr port;
  OSErr e=NavGetDefaultDialogOptions(&options.api);if(e)return e;
  options.api.dialogOptionFlags&=~(1UL<<7);LabPString(options.api.windowTitle,label);
  GetPort(&port);e=NavChooseFolder(NULL,&reply.api,&options.api,NULL,NULL,NULL);SetPort(port);
  if(e)return e;
- e=reply.api.validRecord?LabSelection(&reply,&file):userCanceledErr;NavDisposeReply(&reply.api);
+ e=reply.api.validRecord?LabSelection(&reply,file):userCanceledErr;NavDisposeReply(&reply.api);
+ return e;
+}
+static inline OSErr chooseFolder(Folder *dir,const char *label){
+ FSSpec file;OSErr e=chooseFolderSpec(&file,label);
  if(!e){
   CInfoPBRec pb;e=fileInfo(&file,&pb);if(e)return e;
   if(!(pb.hFileInfo.ioFlAttrib&16))return dirNFErr;

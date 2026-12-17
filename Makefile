@@ -17,6 +17,9 @@ test:
 	cc -std=c11 -Wall -Wextra -Werror -Ikit/SheepKit tests/manual_verify.c -o build/manual_verify
 	build/manual_verify
 	python3 tests/setup_plan.py
+	python3 tests/record_dictionary.py
+	cc -std=c11 -Wall -Wextra -Werror -Wno-unused-variable -Wno-unused-parameter -Wno-multichar -Itests/record -Ikit/SheepKit tests/record.c -o build/record
+	build/record
 	python3 tests/warm.py
 	cc -std=c11 -Wall -Wextra -Werror tests/archive_destination.c -o build/archive_destination
 	build/archive_destination
@@ -26,6 +29,10 @@ test:
 	build/cue_links
 	cc -std=c11 -Wall -Wextra -Werror tests/monitor_changes.c -o build/monitor_changes
 	build/monitor_changes
+	cc -std=c11 -Wall -Wextra -Werror -Ikit/SheepKit tests/Overview/codec.c -o build/overview_codec
+	build/overview_codec
+	cc -std=c11 -Wall -Wextra -Werror -Wno-multichar -Ikit/SheepKit tests/Overview/request.c -o build/overview_request
+	build/overview_request
 	$(CXX) -std=c++11 -Wall -Wextra -Werror tests/press_manifest.cpp -o build/press_manifest
 	build/press_manifest
 	cc -std=c11 -Wall -Wextra -Werror tests/carbon_plan.c -o build/carbon_plan
@@ -100,3 +107,13 @@ update-disc:
 	docker run --rm --pull=never --platform linux/amd64 --network=none -v "$(CURDIR):/src:ro" -v "$(CURDIR)/build/update-trial:/src/build" -w /src "$(IMAGE)" sh -ec 'cmake -S . -B build -DBUILD_SHEEP_UPDATE=ON -DCMAKE_TOOLCHAIN_FILE=/Retro68-build/toolchain/powerpc-apple-macos/cmake/retroppc.toolchain.cmake -DCMAKE_BUILD_TYPE=Release && cmake --build build --parallel 2 --target SheepUpdate_APPL SheepPkg_APPL'
 	python3 -B updates/media.py build/update-trial
 	python3 -B tests/update_catalog.py build/update-trial
+
+.PHONY: first-app
+first-app: doctor
+	@mkdir -p build/first-app
+	docker run --rm --pull=never --platform linux/amd64 --network=none \
+		-v "$(CURDIR):/src:ro" -v "$(CURDIR)/build/first-app:/src/build" \
+		-w /src "$(IMAGE)" sh -ec 'cmake -S . -B build -DBUILD_FIRST_APP=ON \
+		-DCMAKE_TOOLCHAIN_FILE=/Retro68-build/toolchain/powerpc-apple-macos/cmake/retroppc.toolchain.cmake \
+		-DCMAKE_BUILD_TYPE=Release && cmake --build build --parallel 2 --target SheepCount_APPL'
+	python3 -B tools/first_app.py

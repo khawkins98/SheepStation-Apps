@@ -129,10 +129,11 @@ static void export(void){
  else snprintf(notice,sizeof notice,"Save failed: File Manager error %d.",e);
  LabRefresh();
 }
+#include "Events.h"
 static void command(int id){
- if(id==Refresh)sample();
- if(id==Pause){paused=!paused;strcpy(notice,paused?"Paused. Refresh reads one new snapshot.":"Live refresh resumed.");LabRefresh();}
- if(id==Order){bySize=!bySize;arrange();}
+ if(id==Refresh)monitorCommand('samp');
+ if(id==Pause)monitorCommand(paused?'live':'paus');
+ if(id==Order)monitorCommand(bySize?'name':'part');
  if(id==Scroll){top=LabValue(Scroll);LabRefresh();}
  if(id==Export)export();
 }
@@ -142,7 +143,7 @@ static void command(int id){
 #else
 #define INTERVAL 10
 #endif
-static unsigned idle(void){if(!paused&&(long)(TickCount()-next)>=0)sample();return INTERVAL;}
+static unsigned idle(void){recordIdle();if(!paused&&(long)(TickCount()-next)>=0)sample();return INTERVAL;}
 static void key(int c){if(c==' ')command(Pause);if(c==30&&top){top--;arrange();}if(c==31&&top+Page<count){top++;arrange();}}
 int main(void){
  const LabItem items[]={{"Refresh",'R',Refresh},{"Pause or resume",'P',Pause},{"Sort",'T',Order},{"Export snapshot",'S',Export},{"Quit",'Q',LabQuit},{NULL,0,0}};
@@ -158,5 +159,7 @@ int main(void){
  LabButton(Order,"Sort",W-220,12,84);LabButton(Export,"Export...",W-128,12,110);
  LabScroll(Scroll,W-32,96,Page*23,Page);
  strcpy(notice,"Command-P pauses. Command-R refreshes. Command-S exports all rows.");sample();
- LabRun((LabActions){draw,command,NULL,key,idle});return 0;
+ if(recordBegin('MnL1',verbs,sizeof verbs/sizeof verbs[0],monitorEvent))
+  strcpy(notice,"Apple Events unavailable. Recording disabled.");
+ LabRun((LabActions){draw,command,NULL,key,idle});recordEnd();return 0;
 }
