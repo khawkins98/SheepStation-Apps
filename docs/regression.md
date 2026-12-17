@@ -102,3 +102,45 @@ missing volume after Finder ejected it and verified a local file after
 reselection. Ejection happened between transfers. Neither mid-transfer
 removal nor physical Macs were measured. Both guests ran Mac OS 9.2.2
 with v02.28, guest-controlled memory, networking and host sharing off.
+
+## Portable suite CI
+
+The Portable suite workflow runs on clean Ubuntu runners for pull requests and
+pushes to main. It checks the Retro68 digest format, pulls that image, then
+runs the compiler without networking. Docker writes as the runner so the
+temporary checkouts can be removed. To reproduce the ownership check on Linux
+with the image cached, run `make regression DOCKER_USER="--user $(id -u):$(id -g) -e HOME=/tmp"`.
+The workflow uploads no images. It covers the portable suite and installer.
+Extended builds, private previews and guest tests remain separate.
+
+## Release rehearsal
+
+1. Use a fresh clone of the reviewed revision. Run `make doctor`, `make regression`
+   and `make suite setup` without Assets. Check the two `SHA256SUMS` files in
+   their own directories. Each contains a file named `Suite.dsk`. Keep the
+   suite and installer in separate directories throughout delivery.
+2. Record the full source revision, compiler digest and manifest digest for
+   each image. Require a clean build. Keep each manifest with its matching
+   image and checksums. Compare both forks, file types, creators, Finder flags
+   and generated WAV hashes across builds. HFS dates can change the image
+   digest even when installed payloads match. Pin the exact image tested.
+3. Use the complete CueSheet image for the sample show. A lone MacBinary
+   application omits its companion audio. For managed delivery follow the
+   [separate build](start-here.md#2-choose-one-delivery-path) and record the
+   SDK and Assets revisions. Verify the [catalog](update-feed.md) independently
+   of the wrapper's whole-disc checksum. Keep previews, licensed installers
+   and guest evidence private pending rights review.
+4. On a disposable writable copy, check four offers and temporarily rename
+   the second package in Finder after checking. Require a missing-file error
+   and one completed install. Shut down, reboot, restore the name and check
+   again. Verify the first application and receipt survived. Start the rest,
+   press Escape during transfer, then choose Check Again. Completed items
+   should stay installed. If cleanup failed, inspect the staging and retained
+   folders before retrying. Never replace the whole Installed folder.
+5. Finish the batch. Verify no remaining offers, exact receipts and both forks
+   against the catalog and packages. Record the guest version, appearance,
+   disc digest and results. Cooperative cancellation does not test a power cut
+   during replacement. Keep those claims separate in the release notes.
+6. Require owner approval of the release revision, contents, checksums and
+   distribution rights before tagging or uploading. Retain the prior trusted
+   image and pin together for recovery.

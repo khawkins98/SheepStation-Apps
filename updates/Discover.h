@@ -1,6 +1,6 @@
 #pragma once
 /* Indices follow the approved offers, skipping the historical Monitor 1 and 2. */
-enum { PageSize=5, Groups=5 };
+enum { Groups=5 };
 #include "Scenes.h"
 _Static_assert(sizeof scenes/sizeof scenes[0]==Groups*82*37,"Check the collection strip");
 static const struct {const char *name,*line;} groups[]={
@@ -122,15 +122,12 @@ static void searchKey(int c){
     else if(c>=32&&c<127&&n<15){query[n]=c;query[n+1]=0;browse(category,-1);}
 }
 static void discoverClick(Point p){
-    int x=p.h,y=p.v,start=cursor/PageSize*PageSize;
+    int x=p.h,y=p.v,start=pageStart(discoverPage,cursor);
     if(zoom){enlarge();return;}
     if(x>=12&&x<472&&y>=9&&y<75)browse((x-12)/92,-1);
-    if(x>=12&&x<209){
-        if(y>=89&&y<115&&x>=182)searchKey(27);
-        if(y>=118&&y<308)moveCursor(start+(y-118)/38);
-        if(y>=318&&y<340&&x<88)moveCursor(start-PageSize);
-        if(y>=318&&y<340&&x>=133)moveCursor(start+PageSize);
-    }
+    if(y>=89&&y<115&&x>=182&&x<209)searchKey(27);
+    int hit=pageHit(discoverPage,x,y,start,found);
+    if(hit>=0)moveCursor(hit);
     if(!found)return;
     if(preview&&x>=232&&x<412&&y>=157&&y<287)enlarge();
     if(x>=234&&x<414&&y>=308&&y<333){
@@ -154,18 +151,18 @@ static void categories(void){
 }
 static void paintFeature(void){
     char s[80];
-    int start=cursor/PageSize*PageSize;
+    int start=pageStart(discoverPage,cursor);
     bevel(11,89,198,258,paper,1);
     bevel(12,90,196,25,0xf0f4f6,1);
     font(11,0,query[0]?ink:muted);label(21,107,query[0]?query:"Type to search...");
     if(query[0])label(189,107,"x");
-    for(int j=start;j<found&&j<start+PageSize;j++){
-        int i=hits[j],y=118+(j-start)*38;
-        boxFill(13,y,194,37,j==cursor?0x476780:paper);
+    for(int j=start;j<found&&j<start+discoverPage.rows;j++){
+        int i=hits[j],y=pageRowY(discoverPage,j);
+        boxFill(discoverPage.x,y,discoverPage.width,discoverPage.height-1,j==cursor?0x476780:paper);
         emblem(17,y+2,130+i);
         font(11,bold,j==cursor?paper:ink);label(56,y+22,releases[FirstOffer+i].name);
     }
-    if(found>PageSize)pager(13,318,194,start,PageSize,found);
+    if(found>discoverPage.rows)pager(discoverPage,start,found,ink);
     else{
         sprintf(s,"%d application%s",found,found==1?"":"s");
         font(11,0,muted);label(24,333,s);

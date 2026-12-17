@@ -31,13 +31,11 @@ add_application(SheepDisk "${CMAKE_CURRENT_BINARY_DIR}/SheepDiskIcons.r" apps/Sh
     ${kit}/Reveal.c TYPE APPL CREATOR AtL1)
 target_link_libraries(SheepDisk LabKit ObjectSupportLib DragLib)
 # A cold themed Finder exceeded two seconds in the nested ScriptDeck request.
-# Bound each of the three calls, including both selection checks.
-target_compile_definitions(SheepDisk PRIVATE LAB_FINDER_WAIT=300)
+# Bound the reveal and the single alias selection readback.
+target_compile_definitions(SheepDisk PRIVATE LAB_FINDER_WAIT=300 LAB_SELECTION_ALIAS=1)
 family_icons(Scout)
 add_application(Scout "${CMAKE_CURRENT_BINARY_DIR}/ScoutIcons.r" apps/Scout/Scout.c apps/Scout/Scout.r ${kit}/Reveal.c TYPE APPL CREATOR ScOt)
 target_link_libraries(Scout LabKit ObjectSupportLib)
-# Preserve the existing Shell and Disk builds until the optimized Finder
-# readback has been exercised through their own menu and event paths.
 target_compile_definitions(Scout PRIVATE LAB_SELECTION_ALIAS=1)
 family_app(SheepCommander Commander CmD1 apps/SheepCommander/Commander.r)
 family_app(SheepArchive Archive ShA1)
@@ -113,7 +111,7 @@ if(BUILD_SHEEP_UPDATE)
     target_compile_definitions(TimeCapsule PRIVATE SHEEP_MANAGED=1)
     target_compile_definitions(SheepShell PRIVATE SHEEP_MANAGED=1)
     set(catalog_deps PressView.bin MonitorLive_APPL MonitorLive.bin)
-    set(catalog_files updates/PressView.shp "updates/Monitor 4.shp")
+    set(catalog_files updates/PressView.shp "updates/Monitor 5.shp")
     foreach(app SheepDisk SheepEdit SheepShell SheepCommander SheepArchive SheepFetch Scout ScriptDeck WaveDeck CueSheet PressCheck TimeCapsule)
         list(APPEND catalog_deps ${app}_APPL ${app}.bin)
         list(APPEND catalog_files updates/${app}.shp)

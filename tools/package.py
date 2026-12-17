@@ -3,6 +3,7 @@ from pathlib import Path
 import tempfile, os, sys, json, shutil, subprocess
 from verify import CLIPS, FILES, inspect_app, sha, verify
 from disc import wrap
+from volume_icon import install as install_icon
 from macbinary import prepare
 
 root=Path(__file__).resolve().parents[1]
@@ -17,6 +18,7 @@ def image(stage):
             subprocess.run(cmd,check=True,env=dict(os.environ, HOME=work))
         h('hformat','-l','CueSheet Media',str(disk))
         try:
+            install_icon(h, Path(work), 'music')
             h('hmkdir',':Rehearsal')
             h('hmkdir',':Rehearsal:Player')
             h('hmkdir',':Rehearsal:Cues')

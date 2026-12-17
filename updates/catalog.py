@@ -7,7 +7,7 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT/'apps/TimeCapsule'))
 sys.path.insert(0, str(ROOT/'tools'))
-from vault import archive
+from vault import archive, prior_vault
 from depot import parcel
 
 # All builds of SheepMonitor still request one sample per second.
@@ -21,28 +21,28 @@ releases = [
      'This second practice release waits up to 30 ticks instead of 10 between idle checks. '
      'It still requests one live sample per second. It also identifies itself as SheepMonitor 2 in the window title. '
      'Sorting, pausing and exporting snapshots remain available.'),
-    ('Monitor 4.shp', 'SheepMonitor', b'MnL1', 4,
+    ('Monitor 5.shp', 'SheepMonitor', b'MnL1', 5,
      'Compare process partitions at a glance.',
      'Only changed rows need repainting between samples when the chart scale stays fixed. Pause to compare, sort by size or export the raw snapshot.'),
-    ('SheepDisk.shp', 'SheepDisk', b'AtL1', 3,
+    ('SheepDisk.shp', 'SheepDisk', b'AtL1', 5,
      'Inspect disk usage, including both forks.',
-     'The new map shows each large tile\'s share of the folder and keys the meter to both fork sizes. '
+     'Use Previous and Next to browse snapshot changes. Return locates the selected item. '
      'Save a snapshot to compare usage later. Host actions explain local alternatives on other Macs.'),
-    ('SheepEdit.shp', 'SheepEdit', b'ShE1', 2,
+    ('SheepEdit.shp', 'SheepEdit', b'ShE1', 3,
      'Edit text and navigate scripts by line.',
      'Follow numbered source lines, find a word or jump to a line. Save changes from the File menu. '
      'Installing this editor leaves your text documents alone.'),
     ('SheepShell.shp', 'SheepShell', b'ShL1', 3, 'Run locally with optional host services.', 'The opening console now shows commands to try and marks command rows in the transcript. Run a saved script, record a transcript or send a finished scan to SheepDisk.'),
-    ('SheepCommander.shp', 'SheepCommander', b'CmD1', 3, 'Distinguish matching sizes from verified files.', 'Compare both forks. Keep verification results in the panes until the next scan.'),
-    ('SheepArchive.shp', 'SheepArchive', b'ShA1', 4, 'Choose a safe restore folder.', 'Choose the destination before restoring. Recheck it before reuse and preserve existing files.'),
-    ('SheepFetch.shp', 'SheepFetch', b'ShF1', 6, 'Verify downloads and quit safely.', 'Fix an exit error after opening a Fetch List and transferring a file. Verify downloads before saving.'),
-    ('Scout.shp', 'Scout', b'ScOt', 2, 'Find files and reveal them in Finder.', 'Filter a folder by channel and name in the new compact layout. Export the results. Reveal a match in Finder to see it in context.'),
-    ('ScriptDeck.shp', 'ScriptDeck', b'ScD1', 3, 'Save samples in Documents:ScriptDeck.', "New scripts stay in Documents:ScriptDeck across updates. Older scripts stay in their original folders. Review scripts before running them."),
+    ('SheepCommander.shp', 'SheepCommander', b'CmD1', 4, 'Distinguish matching sizes from verified files.', 'Compare both forks. Keep verification results in the panes until the next scan.'),
+    ('SheepArchive.shp', 'SheepArchive', b'ShA1', 5, 'Choose a safe restore folder.', 'Choose the destination before restoring. Recheck it before reuse and preserve existing files.'),
+    ('SheepFetch.shp', 'SheepFetch', b'ShF1', 7, 'Verify downloads and quit safely.', 'Fix an exit error after opening a Fetch List and transferring a file. Verify downloads before saving.'),
+    ('Scout.shp', 'Scout', b'ScOt', 3, 'Find files and reveal them in Finder.', 'Filter a folder by channel and name in the new compact layout. Export the results. Reveal a match in Finder to see it in context.'),
+    ('ScriptDeck.shp', 'ScriptDeck', b'ScD1', 4, 'Save samples in Documents:ScriptDeck.', "New scripts stay in Documents:ScriptDeck across updates. Older scripts stay in their original folders. Review scripts before running them."),
     ('WaveDeck.shp', 'WaveDeck', b'WvDk', 2, 'Play uncompressed PCM wave files.', 'Follow playback on the new time ruler. Space starts or stops a short PCM file. Try a rehearsal clip from the Cues folder.'),
-    ('CueSheet.shp', 'CueSheet', b'CuSh', 3, 'Reconnect missing WAV files.', 'Check links when opening a show. Choose a folder to reconnect missing clips by name and save a copy.'),
-    ('PressCheck.shp', 'PressCheck', b'PrCk', 2, 'Check files before sending a job.', 'Compare both forks on a compact desktop. Command-J jumps to changes or risky aliases. Review the report before sharing a job.'),
+    ('CueSheet.shp', 'CueSheet', b'CuSh', 4, 'Reconnect missing WAV files.', 'Check links when opening a show. Choose a folder to reconnect missing clips by name and save a copy.'),
+    ('PressCheck.shp', 'PressCheck', b'PrCk', 3, 'Check files before sending a job.', 'Compare both forks on a compact desktop. Command-J jumps to changes or risky aliases. Review the report before sharing a job.'),
     ('PressView.shp', 'PressView', b'PrVw', 2, 'Read a PressCheck report page by page.', 'Open a PressCheck report with Command-O. Inspect both forks and follow favorites across pages. This companion reader uses the Classic SDK. Its license is included.'),
-    ('TimeCapsule.shp', 'TimeCapsule', b'TmC1', 3, 'Rehearse a recoverable installation.', 'Browse the journal and use the supplied Vault to stage and restore practice releases of SheepMonitor. The exercise keeps its own history apart from your installed apps.')
+    ('TimeCapsule.shp', 'TimeCapsule', b'TmC1', 5, 'Rehearse a recoverable installation.', 'Browse the journal and use the supplied Vault to stage and restore practice releases of SheepMonitor. The exercise keeps its own history apart from your installed apps.')
 ]
 
 
@@ -71,6 +71,22 @@ previous = [
 
 # Installed receipts from the last family trial (8b1eebd).
 history = [(name, 1, size, digest) for name, size, digest in previous] + [
+    # a21642a, verified disc d487473f. Includes both prior Vault builds.
+    *prior_vault,
+    # Preserve the private upgrade trial before Vault compatibility.
+    ('TimeCapsule', 4, 100288, '86f652f9c4196413edd7fbbed413bd030cf2c9ee2473b01d4540ae2f7b735d0c'),
+    ('SheepMonitor', 4, 83337, '210f1a63c6d7913a8e9ee723480003a5a75111620f2bfe9944d9d0683268bb45'),
+    ('SheepDisk', 4, 130957, '5659258e9d8e7b11b1d0cba3f170dcd5e57d9ad96d2a706c4951e9a15706704a'),
+    ('SheepEdit', 2, 87899, 'c06b448628013e48e1fff68fab34e486e95575eccce6fa9fec5c7f99d5132989'),
+    ('SheepCommander', 3, 91889, 'fb1ff54061cfc222adb7de225b5c82fa57e569800a054fd31f9143b9a1558c31'),
+    ('SheepArchive', 4, 99977, '79eeea25ff8c87cdc78de5d5f8574d92c170a35fa231e699bd5ccdaeb0cd5d57'),
+    ('SheepFetch', 6, 92032, '297e0d7e7c740304c277451e9a50bcb594d1ee2d400d4b7b208b6a157c3c8109'),
+    ('Scout', 2, 92133, '244b5779c8f658ae447612b4d1972c904e4b067124647b5a29d65f29d6fe0c4b'),
+    ('ScriptDeck', 3, 91114, 'b3a815b0f702f357d55a9086bb7542930030b9f4970025d1a15f8f0bd8c12ee1'),
+    ('CueSheet', 3, 105076, '59cae8f04cefe39b6992a99c76549f734dbb828dc8d6d89259c8367c862d0158'),
+    ('PressCheck', 2, 92079, 'c50ba2f51ba976a015f93f796d7dd70f57752f3c4cbe564879227c82279d889b'),
+    ('TimeCapsule', 3, 100288, '766a199066a6a7673ac1e5869e4f7b68981aedf01b07100ef315f07616959cd9'),
+    ('SheepDisk', 3, 130982, 'd40a11a4a382a3a51429d73fc67033dd3a1f18db06f553bf7d4699a849877fff'),
     ('SheepDisk', 2, 130982, '210925c1ff4f39f1885e0b85992ec844dab786e33f5942dd97c23178b24ac838'),
     ('SheepShell', 2, 145982, '767784799ec03755b9cf84f50e12a6e69280019c4a027ef495078f574c82212a'),
     ('SheepFetch', 5, 92032, '7adbb97f2e9cd096c8d19d06ee4f0569047e39b4ed7fdc04b5216c5424a7adaa'),

@@ -26,6 +26,7 @@ with tempfile.TemporaryDirectory(dir=root/'build') as temp:
         run(work, 'git', 'checkout', '--quiet', '--detach', revision)
         run(work, 'make', 'test', 'suite', 'setup')
         run(work, 'make', 'verify')
+        run(work, 'python3', 'tests/volume_icons.py', 'out/CueSheet.dsk')
         run(work, 'python3', 'tests/depot.py')
         run(work, 'python3', 'tests/corruption.py')
         run(work, 'python3', 'tests/suite.py', 'out/suite', '--negative')

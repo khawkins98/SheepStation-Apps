@@ -9,6 +9,12 @@ enum { Publish=1,Stage,Recover,Inspect,ShowFile,Reload,DraftOnly,Older,Newer,Lim
 static short W=700,H=430;
 static const char *name="SheepMonitor";
 #include "MonitorPins.h"
+/* A saved entry and its source archive must pass the same version-specific
+   allowlist. Neither the saved receipt nor the filename can add a pin. */
+static int trustedPractice(uint32_t version,const char *hex){
+ if(version<1||version>2)return 0;
+ return !strcmp(hex,pins[version-1])||!strcmp(hex,priorPins[version-1]);
+}
 static Folder vault;
 static int offset,selected=1,entries,pending,versions[Limit+1],state,readyVersion;
 static char statusLine[180];
@@ -47,7 +53,7 @@ static OSErr checkedRecord(FSSpec file,RecordV1 *r,int *version,int verify,Folde
  if(e)return e;
  uint32_t v=read32(r->head+68);
  char hex[65];digestHex(hex,r->hash);
- if(!v||v>2||strcmp(pins[v-1],hex))return Unmanaged;
+ if(!trustedPractice(v,hex))return Unmanaged;
  if(verify&&(e=validateApp(dir,name,r)))return e;
  *version=(int)v;
  if(folder)*folder=dir;
@@ -108,7 +114,7 @@ static OSErr stream(int mode,Folder dest,RecordV1 *rec){
  while(work.active&&!e)e=parcelStep(&work);
  if(e)return e;
  char hex[65];digestHex(hex,work.hash);
- if(selected>2||strcmp(hex,pins[selected-1]))return BadDigest;
+ if(!trustedPractice(selected,hex))return BadDigest;
  memcpy(rec->head,work.head,96);memcpy(rec->hash,work.hash,32);
  return 0;
 }
@@ -190,8 +196,8 @@ static void vaultPaint(void){
   if(!fileInfo(&file,&info)){
    sprintf(b,"Monitor %d.shp",selected);font(12,bold,ink);label(29,269,b);
    number(261,269,(uint32_t)info.hFileInfo.ioFlLgLen);
-   font(10,0,muted);label(29,292,"Expected SHA-256 prefix");
-   font(10,0,ink);TextFont(4);memcpy(b,pins[selected-1],24);b[24]=0;label(29,313,b);
+   font(10,0,muted);label(29,292,"Accepted SHA-256 prefixes");
+   font(10,0,ink);TextFont(4);sprintf(b,"%.14s / %.14s",pins[selected-1],priorPins[selected-1]);label(29,313,b);
   }
  }
  if(entries&&!state){
