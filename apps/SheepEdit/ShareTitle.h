@@ -5,7 +5,6 @@
 static OverviewGrant grant;
 static int inDialog;
 
-
 static void stopSharing(void){
  if(grant.active){
   overviewRevoke(&grant);
@@ -35,9 +34,10 @@ static pascal OSErr shareEvent(const AppleEvent *event,AppleEvent *reply,long ve
   return overviewOffer(reply,&item,1);
  }
  if(id!=grant.active)return -1728;
- /* The sole document is already the front window in SheepEdit's layer.
-    Never dismiss a dialog, change the text selection or open a file here. */
- if(inDialog||FrontWindow()!=LabWindow())return errAEEventNotHandled;
+ /* SheepEdit owns exactly one document. A background FrontWindow check
+    can reject it. Confirm the live model and let SetFrontProcess activate
+    it without selecting a window over Navigation Services or moving focus. */
+ if(inDialog||!doc||!LabWindow())return errAEEventNotHandled;
  return AEPutParamPtr(reply,keyDirectObject,typeSInt32,&id,sizeof id);
 }
 static void startProvider(void){

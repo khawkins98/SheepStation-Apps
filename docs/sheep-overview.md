@@ -42,12 +42,12 @@ or move the previous disc aside once detached. Attach
 
 ### SheepEdit
 
-1. Launch SheepEdit from Overview Lab and type a few letters. Open
+1. Launch SheepEdit from Overview Lab and type one letter and select it. Open
    SheepOverview from the same disc. Check that the editor has an
    application card only. Select the card and press Return.
 2. In SheepEdit press Command-K. Return to SheepOverview, press
    Command-R, then select the editor's Untitled document card. Press
-   Return and verify the letters, caret and Modified state in SheepEdit.
+   Return and verify the letter, selection and Modified state in SheepEdit.
 3. Stop sharing and share again. Return to the old card without refreshing.
    Return should refuse the stale identifier. Refresh twice. The new
    Untitled card should remain unselected and Return should do nothing.
@@ -92,7 +92,7 @@ or move the previous disc aside once detached. Attach
 - Verb `pick` takes a direct `long` descriptor containing an ID.
   PaperDesk checks that the ID still exists, selects that window and
   verifies FrontWindow before echoing the ID. SheepEdit requires the
-  current grant and an unobstructed document window. A closed document
+  current grant, a live document and no navigation dialog. A closed document
   or revoked grant returns -1728. IDs must never be reused within one
   process lifetime. Exhaustion stops new SheepEdit grants until relaunch.
   The client checks the stored process serial number and creator again
@@ -137,3 +137,25 @@ so use Command-Tab, Q or the close box. Finder uses generic application
 icons on this private disc. More than six cards, pointer double-click,
 network-event refusal, timeout, SheepStation and physical hardware
 remain unmeasured.
+
+## SheepEdit trial on 17 December 2026
+
+A separate offline QEMU 11.0.2 mac99 G4 clone ran Mac OS 9.2.2
+Platinum at 640 by 480. Initial discovery showed only SheepEdit's app
+card until Command-K. The File menu changed from Share Title Locally to
+Stop Sharing Title. In this build, a background FrontWindow check
+rejected a valid document switch with -1708. SheepEdit owns exactly one
+document, so the corrected provider confirms its live editor model,
+current grant, window and dialog state without selecting a window.
+
+On the corrected disc, Finder, PaperDesk and SheepEdit supplied three
+application cards and three document cards together. The Untitled card
+brought SheepEdit forward with its modified character still selected.
+Stopping and restarting sharing invalidated the old card despite the
+identical title. It refused activation. Two consecutive refreshes left
+Switch disabled and Return kept SheepOverview in front. One rapid key
+sequence reached Finder before document selection was confirmed.
+Check the highlighted card before sending Return.
+
+The SheepEdit trial did not cover Onyx, SheepStation, hardware, a modal
+dialog during a request or a remote sender in a guest.
