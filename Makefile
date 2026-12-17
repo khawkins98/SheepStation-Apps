@@ -2,7 +2,7 @@ IMAGE := $(shell cat tools/retro68.lock)
 .PHONY: build doctor package verify test
 build:
 	@mkdir -p build
-	docker run --rm --platform linux/amd64 --network=none -v "$(CURDIR):/src:ro" -v "$(CURDIR)/build:/src/build" -w /src "$(IMAGE)" sh -ec 'cmake -S . -B build -DCMAKE_TOOLCHAIN_FILE=/Retro68-build/toolchain/powerpc-apple-macos/cmake/retroppc.toolchain.cmake -DCMAKE_BUILD_TYPE=Release && cmake --build build --parallel 2'
+	docker run --rm $(DOCKER_USER) --platform linux/amd64 --network=none -v "$(CURDIR):/src:ro" -v "$(CURDIR)/build:/src/build" -w /src "$(IMAGE)" sh -ec 'cmake -S . -B build -DCMAKE_TOOLCHAIN_FILE=/Retro68-build/toolchain/powerpc-apple-macos/cmake/retroppc.toolchain.cmake -DCMAKE_BUILD_TYPE=Release && cmake --build build --parallel 2'
 doctor:
 	@for t in git docker python3 cc shasum hformat hmkdir hcopy hattrib humount; do command -v $$t || { echo "Missing command $$t"; exit 1; }; done
 	@python3 -c 'import sys; sys.exit(0 if sys.version_info >= (3,10) else "Python 3.10 or later is required")'
@@ -71,7 +71,7 @@ doctor-extended: doctor
 	@command -v swift || { echo "Install Swift for PressView"; exit 1; }
 	@test -n "$(CLASSIC_SDK)" && git -C "$(CLASSIC_SDK)" cat-file -e "$$(cat tools/classic-sdk.lock)^{commit}" || { echo 'Set CLASSIC_SDK to a checkout containing the pinned revision in tools/classic-sdk.lock'; exit 1; }
 setup-binary:
-	docker run --rm --platform linux/amd64 --network=none -v "$(CURDIR):/src:ro" -v "$(CURDIR)/build:/src/build" -w /src "$(IMAGE)" sh -ec 'cmake -S . -B build/setup -DBUILD_SUITE_SETUP=ON -DCMAKE_TOOLCHAIN_FILE=/Retro68-build/toolchain/powerpc-apple-macos/cmake/retroppc.toolchain.cmake -DCMAKE_BUILD_TYPE=Release && cmake --build build/setup --parallel 2 --target SheepSetup_APPL'
+	docker run --rm $(DOCKER_USER) --platform linux/amd64 --network=none -v "$(CURDIR):/src:ro" -v "$(CURDIR)/build:/src/build" -w /src "$(IMAGE)" sh -ec 'cmake -S . -B build/setup -DBUILD_SUITE_SETUP=ON -DCMAKE_TOOLCHAIN_FILE=/Retro68-build/toolchain/powerpc-apple-macos/cmake/retroppc.toolchain.cmake -DCMAKE_BUILD_TYPE=Release && cmake --build build/setup --parallel 2 --target SheepSetup_APPL'
 
 .PHONY: profile-tools
 profile-tools: doctor

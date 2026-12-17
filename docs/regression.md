@@ -102,3 +102,13 @@ missing volume after Finder ejected it and verified a local file after
 reselection. Ejection happened between transfers. Neither mid-transfer
 removal nor physical Macs were measured. Both guests ran Mac OS 9.2.2
 with v02.28, guest-controlled memory, networking and host sharing off.
+
+## Portable suite CI
+
+The Portable suite workflow runs on clean Ubuntu runners for pull requests and
+pushes to main. It checks the Retro68 digest format, pulls that image, then
+runs the compiler without networking. Docker writes as the runner so the
+temporary checkouts can be removed. To reproduce the ownership check on Linux
+with the image cached, run `make regression DOCKER_USER="--user $(id -u):$(id -g) -e HOME=/tmp"`.
+The workflow uploads no images. It covers the portable suite and installer.
+Extended builds, private previews and guest tests remain separate.
