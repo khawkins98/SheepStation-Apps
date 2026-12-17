@@ -1,5 +1,7 @@
 # SheepStation Apps
 
+[Contribution guidelines and local Git hooks](CONTRIBUTING.md)
+
 [Start here for contributors](docs/start-here.md) to choose between standalone, installer and managed builds and record a reproducible test.
 
 A private development branch for PowerPC applications targeting classic Mac OS 9.2. The [family](docs/family.md) includes a rehearsal desk, local shell, file tools, automation, print preflight and package management. See the [managed family review](docs/family-review.md) for priorities and the [second candidate results](docs/candidate-02.md) for measured coverage.

@@ -1,0 +1,21 @@
+name: PR title lint
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize, ready_for_review]
+
+permissions:
+  contents: read
+
+jobs:
+  title-lint:
+    if: github.event.action != 'edited' || github.event.changes.title != null
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          lfs: false
+      - name: Check squash subject
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+        run: python3 .githooks/commit-msg --title "$TITLE"
