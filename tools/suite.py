@@ -6,7 +6,8 @@ from pathlib import Path
 import subprocess
 import tempfile
 
-from artwork_check import check as verify_art
+from artwork_check import check as verify_art, resources
+from record_dictionary import SUITES, dictionary
 from artwork import CATALOG
 from disc import wrap
 from macbinary import prepare
@@ -64,6 +65,15 @@ def assemble(stage, apps, setup=None):
     return forks
 
 
+def verify_dictionary(name, path):
+    # Comparing forks alone cannot catch a Rez input accidentally omitted
+    # from both the original build and its HFS readback.
+    for source, *terms in SUITES:
+        if Path(source).parent.name == name:
+            if resources(path).get((b'aete', 0)) != dictionary(*terms):
+                raise ValueError(f'Missing or outdated Apple Event dictionary for {name}')
+
+
 def populate(stage, home, h, apps, setup):
     """Write only the application tree to a fresh volume, then seal its install list."""
     forks = {}
@@ -88,6 +98,7 @@ def populate(stage, home, h, apps, setup):
         h('hcopy', '-m', dest, check)
         if inspect_app(check.read_bytes(), name, creator.encode()) != flags:
             raise ValueError('HFS fork or metadata mismatch for '+name)
+        verify_dictionary(name, check)
         forks[name] = flags
     if 'PressView' in apps:
         license_file = ROOT/'apps/PressView/SDK-LICENSE'

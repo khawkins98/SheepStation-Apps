@@ -52,3 +52,17 @@ if(BUILD_SUITE_SETUP)
     target_include_directories(SheepSetup PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
     target_link_libraries(SheepSetup LabKit ObjectSupportLib)
 endif()
+
+option(BUILD_OVERVIEW "Build the private cooperative switcher and provider" OFF)
+if(BUILD_OVERVIEW)
+    target_compile_definitions(SheepEdit PRIVATE SHEEP_OVERVIEW=1)
+    foreach(target IN ITEMS PaperDesk SheepOverview)
+        configure_file(kit/SheepKit/Standard.r "${target}Size.r" COPYONLY)
+    endforeach()
+    add_application(SheepOverview apps/SheepOverview/Overview.c
+                    "${CMAKE_CURRENT_BINARY_DIR}/SheepOverviewSize.r" TYPE APPL CREATOR Ov91)
+    target_link_libraries(SheepOverview LabKit IconServicesLib)
+    add_application(PaperDesk tests/Overview/PaperDesk.c
+                    "${CMAKE_CURRENT_BINARY_DIR}/PaperDeskSize.r" TYPE APPL CREATOR Pd91)
+    target_include_directories(PaperDesk PRIVATE kit/SheepKit)
+endif()
