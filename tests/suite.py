@@ -6,8 +6,8 @@ import sys
 import shutil
 import tempfile
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]/'tools'))
+from volume_icons import verify as verify_icon
 from suite import APPS, check_inventory, disc_files
-from catalog import inventory
 from setup_disc import TITLE
 from artwork_check import check as verify_art
 from verify import inspect_app, sha
@@ -15,7 +15,9 @@ from verify import inspect_app, sha
 
 def check_setup(image, manifest):
     # Read the final optical image independently of the importer's hcopy round trip.
-    files = inventory(image[64*512:])
+    files = verify_icon(image, 'apps')
+    if files.pop('Icon\r')[0][4:13] != b'iconMACS\x40':
+        raise ValueError('Missing hidden volume icon')
     if set(files) != disc_files(manifest['applications'], 'installer' in manifest):
         raise ValueError('Unexpected disc paths')
     applications = dict(manifest['applications'])

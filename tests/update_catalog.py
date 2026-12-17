@@ -7,6 +7,7 @@ import struct
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]/'tools'))
+from volume_icons import verify as verify_icon
 from artwork_check import resources
 from depot import parcel
 from suite import APPS
@@ -17,6 +18,7 @@ base = Path(sys.argv[1])
 media = base/'updates'
 updater = base/'Sheep Update.bin'
 manager = base/'SheepPkg.bin'
+verify_icon((base/'Sheep Updates.dsk').read_bytes(), 'updates')
 # The gallery must survive a missing Previews folder. Check the linked
 # PowerPC data fork for every scene in order, independently of the C source.
 header = (media/'Scenes.h').read_text()

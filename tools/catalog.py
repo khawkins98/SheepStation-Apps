@@ -33,7 +33,7 @@ def inventory(volume):
     return result
 
 
-def _scan(b, clean):
+def _scan(b, clean, root_flags=None):
     folders = {}
 
     def short(p):
@@ -92,6 +92,10 @@ def _scan(b, clean):
                 folder = long(rec+6)
                 require(folder not in folders, 'duplicate folder ID')
                 folders[folder] = path
+                if folder == 2 and root_flags is not None:
+                    # dirUsrInfo starts with an eight-byte window rectangle.
+                    require(rec+32 <= s+end, 'root Finder flags')
+                    root_flags.append(rec+30)
             if kind != 512:
                 continue
             require(rec+102 == s+end, 'file record size')
@@ -115,11 +119,18 @@ def _scan(b, clean):
 
 
 def normalize(volume):
-    files, words = scan(volume)
+    flags = []
+    files, words, _ = _scan(volume, False, flags)
     result = bytearray(volume)
     # hfsutils repeats the first extent start in two reserved words. Disk First Aid
     # requires zero. Never edit fork extents, source files or a user-supplied image.
     for p in words:
         result[p:p+2] = bytes(2)
+    # Finder ignores the invisible Icon file until the volume's root
+    # directory advertises kHasCustomIcon. Other media remain untouched.
+    icon = files.get((2, b'Icon\r'))
+    if icon:
+        require(len(flags) == 1 and icon[0][4:13] == b'iconMACS\x40', 'custom icon metadata')
+        result[flags[0]] |= 0x04
     require(scan(result, clean=True)[0] == files, 'fork or metadata change')
     return bytes(result)

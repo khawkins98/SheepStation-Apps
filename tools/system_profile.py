@@ -11,6 +11,7 @@ import tempfile
 
 from depot import download, require
 from disc import wrap
+from volume_icon import install as install_icon
 from catalog import inventory
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -129,6 +130,7 @@ def build(source, target, online=False, *, edition=None):
 
         h('hformat', '-l', label, disk)
         try:
+            install_icon(h, home, 'tools')
             prefix = ':'
             if edition:
                 # The Apps builder never accepts a runtime payload. Finish its
@@ -159,6 +161,7 @@ def build(source, target, online=False, *, edition=None):
         # must remain outside the application tree the guest installer copies.
         catalog = inventory(image[32768:])
         expected = {prefix[1:]+name for name in files}
+        expected.add('Icon\r')
         if edition:
             expected.update(disc_files(apps, True))
             expected.add('Read Me')

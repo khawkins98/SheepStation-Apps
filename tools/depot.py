@@ -12,6 +12,7 @@ import tempfile
 from urllib.parse import urlsplit
 
 from disc import wrap
+from volume_icon import install as install_icon
 
 LIMIT = 4*1024*1024 + 128
 
@@ -104,6 +105,7 @@ def publish(files, destination):
 
         h('hformat', '-l', 'Sheep Depot', disk)
         try:
+            install_icon(h, home, 'depot')
             for name, data in files.items():
                 source = home/'input'
                 source.write_bytes(data)

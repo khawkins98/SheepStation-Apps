@@ -12,6 +12,7 @@ package: build
 verify:
 	python3 tools/verify.py out
 test:
+	python3 tests/volume_icons.py
 	@mkdir -p build
 	cc -std=c11 -Wall -Wextra -Werror -Ikit/SheepKit tests/manual_verify.c -o build/manual_verify
 	build/manual_verify

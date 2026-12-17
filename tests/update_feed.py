@@ -15,6 +15,7 @@ from urllib.parse import quote
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT/'tools'))
+from volume_icons import verify as verify_icon
 from catalog import inventory
 from update_feed import endpoint, refresh
 
@@ -90,7 +91,8 @@ class Feed(unittest.TestCase):
         self.assertEqual(server.requests, [catalog]+['/trial/'+quote(r['file']) for r in rows])
         image = target.read_bytes()
         self.assertEqual(image[:2], b'ER')
-        files = inventory(image[32768:])
+        files = verify_icon(image, 'updates')
+        self.assertEqual(files.pop('Icon\r')[0][4:13], b'iconMACS\x40')
         meta, hashes = files.pop('Sheep Updates:Sheep Update')
         self.assertEqual(meta[4:12], b'APPLSUd1')
         binary = updater.read_bytes()
@@ -117,13 +119,14 @@ class Feed(unittest.TestCase):
         extra = refresh(url, pin, updater, home/'advanced', cert, advanced=utility)
         self.assertEqual(server.requests, [catalog]+['/trial/'+quote(r['file']) for r in rows])
         bundled = inventory(extra.read_bytes()[32768:])
+        bundled.pop('Icon\r')
         meta, hashes = bundled.pop('Sheep Updates:SheepPkg')
         self.assertEqual(meta[4:12], b'APPLShP1')
         pkg = utility.read_bytes()
         d, r = struct.unpack_from('>II', pkg, 83)
         offset = 128 + (d+127)//128*128
         self.assertEqual(hashes, (digest(pkg[128:128+d]), digest(pkg[offset:offset+r])))
-        self.assertEqual(set(bundled), set(inventory(image[32768:]))-set(files))
+        self.assertEqual(set(bundled), set(inventory(image[32768:]))-set(files)-{'Icon\r'})
         with self.assertRaises(FileExistsError):
             refresh(url, pin, updater, output, cert)
 

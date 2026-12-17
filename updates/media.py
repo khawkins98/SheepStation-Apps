@@ -9,6 +9,7 @@ import tempfile
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]/'tools'))
 from macbinary import prepare
 from disc import wrap
+from volume_icon import install as install_icon
 from depot import parcel
 from hashlib import sha256
 
@@ -41,6 +42,7 @@ def build(base, seed):
 
         h('hformat', '-l', title, disk)
         try:
+            install_icon(h, home, 'updates')
             h('hmkdir', ':'+title)
             h('hmkdir', ':'+title+':Packages')
             # SheepPkg falls back to its own directory if Installed is missing.

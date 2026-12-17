@@ -75,3 +75,23 @@ Use separate disposable clones of Night Lab and Onyx, 256 MiB, Mac OS 9.2.2, ROM
 4. Launch SheepShell, type `du` without a mouse click and press Return. Command-I opened SheepDisk with the measured 31-entry tree including those seven scripts and 6,326,243 bytes.
 
 Both runs ended in authenticated guest powerdown without a timeout. These tests cover four running applications and Finder registration on the two guest volumes. They leave the other windows, physical PowerPC Macs, lower color depths, alternative fonts and further themes unmeasured. Keep existing application-specific regression checks in place.
+
+## Finder CD icons
+
+[Volume artwork](../tools/volume_icon.py) is drawn directly on the 32 and
+16 pixel Finder grids at build time. The silver surface is shared. Sheep
+Apps carries the sheep, Sheep Updates has a sage arrow, Sheep Depot a
+parcel, CueSheet Media a note, and System Profile and Sheep Workshop a
+wrench. These volume labels do not change the applications' own icons.
+
+Each fresh volume gets one invisible file named `Icon` followed by a
+carriage return. Its resource fork holds the six classic color and mask
+resources at ID -16455. The volume root needs kHasCustomIcon in its folder
+Finder flags. Without that flag Finder showed a generic CD in the Platinum
+trial. The invisible file stays outside the installer payload.
+
+Run `python3 tests/volume_icons.py` for the six resource types and both
+sizes. The media tests also check the root flag, file identity, invisibility
+and exact resource fork in each final disc. When artwork changes, refresh
+the private whole-disc pin from the completed image. Application package
+hashes and the feed catalog checksum do not cover the volume icon.
