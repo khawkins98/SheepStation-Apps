@@ -15,6 +15,11 @@ typedef struct {
  int sending;
 } LabRecording;
 static LabRecording recording;
+/* A startup scan can clear transient feedback before the first paint.
+   Show setup failure whenever the app has no more specific message. */
+static inline char *recordNotice(char *message){
+ return recording.handler||*message?message:"Apple Events unavailable. Recording disabled.";
+}
 static void recordEnd(void){
  int retained=0;
  while(recording.installed){

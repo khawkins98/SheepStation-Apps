@@ -14,9 +14,7 @@ typedef struct {
  char name[256];
  void *icon;
 } App;
-typedef struct {App *app;OverviewDoc doc;} Tile;
 static App apps[MaxApps];
-static Tile tiles[MaxApps+Providers*OverviewMax];
 static int count,appCount,selected,clicked=-1;
 static unsigned long clickTick;
 static char status[160];
@@ -57,11 +55,16 @@ static OSErr ask(App *app,uint32_t id,OverviewDoc *docs,int *total){
  AEDisposeDesc(&reply);AEDisposeDesc(&request);AEDisposeDesc(&address);
  return e;
 }
+#include "Switch.h"
+static Tile tiles[MaxApps+Providers*OverviewMax];
+static int canSwitch(void){
+ return selected>=0&&selected<count&&!tiles[selected].blocked;
+}
 static void releaseIcons(void){
  for(int i=0;i<appCount;i++)if(apps[i].icon)ReleaseIconRef(apps[i].icon);
 }
 static void controls(void){
- LabEnable(Switch,selected>=0&&selected<count);LabEnable(Previous,selected>=Page);
+ LabEnable(Switch,canSwitch());LabEnable(Previous,selected>=Page);
  LabEnable(Next,(selected/Page+1)*Page<count);LabRefresh();
 }
 static void refresh(int initial){
@@ -86,7 +89,7 @@ static void refresh(int initial){
   memcpy(app->name,name+1,name[0]);app->name[name[0]]=0;
   short labelIndex=0;
   if(GetIconRefFromFile(&file,&app->icon,&labelIndex))app->icon=NULL;
-  tiles[count++]=(Tile){app,{0,""}};
+  tiles[count++]=(Tile){app,{0,""},0};
   for(int j=0;j<Providers;j++)
    if(app->signature==signatures[j]&&!providers[j])providers[j]=app;
  }
@@ -101,7 +104,7 @@ static void refresh(int initial){
    if(e!=errAEEventNotHandled){
     warning=1;snprintf(status,sizeof status,"%.31s documents unavailable (%d). You can switch to the app.",provider->name,e);
    }
-  }else for(int i=0;i<total;i++)tiles[count++]=(Tile){provider,docs[i]};
+  }else for(int i=0;i<total;i++)tiles[count++]=(Tile){provider,docs[i],0};
  }
  if(hadSelection){
   for(int i=0;i<count;i++){
@@ -114,17 +117,14 @@ static void refresh(int initial){
  controls();
 }
 static void activate(void){
- if(selected<0||selected>=count)return;
- Tile *t=&tiles[selected];App *a=t->app;
+ if(!canSwitch())return;
  clicked=-1;warning=1;
- OSErr e=valid(a)?noErr:procNotFound;
- if(!e&&t->doc.id)e=ask(a,t->doc.id,NULL,NULL);
- if(!e)e=valid(a)?SetFrontProcess(&a->psn):procNotFound;
+ OSErr e=switchCard(&tiles[selected]);
  if(e==-1728)strcpy(status,"That document is no longer available. Refresh to update the list.");
  else if(e==procNotFound)strcpy(status,"That application has quit. Refresh to update the list.");
  else if(e)snprintf(status,sizeof status,"Switch unconfirmed (%d). Refresh before trying again.",e);
  else{warning=0;strcpy(status,"Switch requested. Refresh to check for changes.");}
- LabRefresh();
+ controls();
 }
 static void card(int slot,int x,int y){
  Tile *t=&tiles[slot];int active=slot==selected;

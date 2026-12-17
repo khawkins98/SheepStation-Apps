@@ -28,7 +28,8 @@ with tempfile.TemporaryDirectory() as work:
     try:
         for app in apps:
             source = Path(work) / (app + ".bin")
-            source.write_bytes(prepare((folder / source.name).read_bytes(), app))
+            binary = folder / ("SheepEditLab.bin" if app == "SheepEdit" else source.name)
+            source.write_bytes(prepare(binary.read_bytes(), app))
             h("hcopy", "-m", source, ":" + app)
     finally:
         h("humount")

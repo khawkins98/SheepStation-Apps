@@ -13,7 +13,9 @@ a temporary identifier. No contents, path or selection are sent.
 revoke the identifier on success. A stale card cannot reactivate it,
 even after sharing another document with the same title. Revocation
 cannot retract titles already received. Refresh to remove cached cards.
-The ordinary build omits this feature.
+Only the separate SheepEditLab target includes sharing. The test disc names
+it SheepEdit. The ordinary SheepEdit target omits this feature even when
+the lab targets are enabled.
 
 PaperDesk is a second, test-only provider with two fictional titles.
 It deliberately omits editing, file I/O and menus. The experiment
@@ -31,7 +33,7 @@ docker run --rm --platform linux/amd64 --network=none \
     cmake -S . -B build/overview -DBUILD_OVERVIEW=ON \
       -DCMAKE_TOOLCHAIN_FILE=/Retro68-build/toolchain/powerpc-apple-macos/cmake/retroppc.toolchain.cmake \
       -DCMAKE_BUILD_TYPE=Release
-    cmake --build build/overview --target SheepEdit_APPL PaperDesk_APPL SheepOverview_APPL --parallel 2'
+    cmake --build build/overview --target SheepEditLab_APPL PaperDesk_APPL SheepOverview_APPL --parallel 2'
 python3 -B tests/window_media.py overview
 ```
 
@@ -97,7 +99,9 @@ or move the previous disc aside once detached. Attach
   process lifetime. Exhaustion stops new SheepEdit grants until relaunch.
   The client checks the stored process serial number and creator again
   before SetFrontProcess. It never substitutes another window and
-  never retries on a missing or unexpected acknowledgement.
+  never retries on a missing or unexpected acknowledgement. A failed
+  card stays disabled until Refresh so holding Return cannot repeat an
+  unconfirmed switch. Other cards remain available.
 - Both sends request a reply with a 120-tick timeout and prohibit
   interaction. A delayed or failed reply cannot prove whether the
   provider changed selection. The acknowledgement and foreground

@@ -26,8 +26,13 @@ int main(void){
  failAt=2;
  assert(recordBegin(4,ids,3,receive)==memFullErr);
  assert(installed==0&&disposed==1);
+ char notice[]="Drop a readable folder.";
+ assert(recordNotice(notice)==notice);
+ notice[0]=0; /* SheepDisk clears transient notices on scan completion. */
+ assert(strstr(recordNotice(notice),"Recording disabled"));
  assert(!recordCommand(1,NULL,fallback)&&direct==1&&!sends);
  assert(!recordBegin(4,ids,3,receive)&&installed==3);
+ assert(!*recordNotice(notice));
  assert(recordBegin(4,ids,3,receive)==paramErr);
  FSSpec folder={0};
  folder.name[0]=64;

@@ -42,7 +42,41 @@ static void receive(void){}
 #define OVERVIEW_PROVIDER
 #include "Overview.h"
 
+/* Send a second Return after each failed pick. No new request or fallback
+   is safe until explicit rediscovery, even if the first failure timed out. */
+enum {procNotFound=-600};
+typedef struct {int psn;} App;
+static int picks,fronts,pickError,alive=1,exitDuringPick;
+static int valid(App *app){return app->psn==5&&alive;}
+static OSErr ask(App *app,uint32_t id,OverviewDoc *docs,int *total){
+    assert(valid(app)&&id==42&&!docs&&!total);
+    picks++;
+    if(exitDuringPick)alive=0;
+    return pickError;
+}
+static OSErr SetFrontProcess(int *psn){
+    assert(*psn==5&&alive);fronts++;return noErr;
+}
+#include "../../apps/SheepOverview/Switch.h"
+
+static void checkSwitch(void){
+    App app={5};
+    Tile fresh={&app,{42,"Shared"},0};
+    const int errors[]={-1712,-1728,errAEEventNotHandled,errAEWrongDataType};
+    for(int i=0;i<4;i++){
+        Tile tile=fresh;
+        pickError=errors[i];
+        assert(switchCard(&tile)==pickError&&tile.blocked);
+        assert(switchCard(&tile)!=noErr&&picks==i+1&&!fronts);
+    }
+    pickError=0;
+    assert(!switchCard(&fresh)&&!fresh.blocked&&fronts==1&&picks==5);
+    exitDuringPick=1;
+    assert(switchCard(&fresh)==procNotFound&&fresh.blocked&&fronts==1&&picks==6);
+}
+
 int main(void){
+    checkSwitch();
     static const OverviewEvent verbs[]={{'Ov91','list'},{'Ov91','pick'}};
     assert(overviewBegin(verbs,2,receive));
     assert(!overviewBegin(verbs,2,receive));

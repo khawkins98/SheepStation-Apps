@@ -55,10 +55,17 @@ endif()
 
 option(BUILD_OVERVIEW "Build the private cooperative switcher and provider" OFF)
 if(BUILD_OVERVIEW)
-    target_compile_definitions(SheepEdit PRIVATE SHEEP_OVERVIEW=1)
-    foreach(target IN ITEMS PaperDesk SheepOverview)
+    foreach(target IN ITEMS PaperDesk SheepOverview SheepEditLab)
         configure_file(kit/SheepKit/Standard.r "${target}Size.r" COPYONLY)
     endforeach()
+    # CMake caches options. A reused lab build tree must still produce a
+    # standard SheepEdit.bin for the suite and the managed catalog.
+    configure_file(apps/SheepEdit/Icons.r SheepEditLabIcons.r COPYONLY)
+    add_application(SheepEditLab apps/SheepEdit/Editor.c
+                    "${CMAKE_CURRENT_BINARY_DIR}/SheepEditLabSize.r"
+                    "${CMAKE_CURRENT_BINARY_DIR}/SheepEditLabIcons.r" TYPE APPL CREATOR ShE1)
+    target_link_libraries(SheepEditLab SheepKit)
+    target_compile_definitions(SheepEditLab PRIVATE SHEEP_OVERVIEW=1)
     add_application(SheepOverview apps/SheepOverview/Overview.c
                     "${CMAKE_CURRENT_BINARY_DIR}/SheepOverviewSize.r" TYPE APPL CREATOR Ov91)
     target_link_libraries(SheepOverview LabKit IconServicesLib)
