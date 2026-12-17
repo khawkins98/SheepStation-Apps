@@ -110,3 +110,17 @@ Two isolated SheepStation guests ran Mac OS 9.2.2 with ROM v02.28. Platinum exer
 In the Platinum upgrade fixture, select all offers, uncheck SheepMonitor and install the other applications. Choose Check Again. SheepMonitor 4 should be the only row, with its checkbox visible and checked. Clear it and click the row name. The highlight and description should remain, with zero selected and Install disabled. Command-I should do nothing. Open Release Notes and return with Escape. The box should still be clear. Press Space to select the upgrade, then install it.
 
 Passed on 16 December 2026 in an isolated 9.2.2 guest. After Finder shutdown, independent reads matched both forks and the receipt of each installed app and the SheepMonitor 1 backup.
+
+## Checking list navigation
+
+In Software Update, check SheepMonitor with Space and move down through the
+14 offers. The last page should show PressView and TimeCapsule with Next
+disabled. The count should still read “1 selected”. Click Previous and Next,
+then return to the first page and confirm only SheepMonitor is checked.
+Run this at 640 by 480 in Platinum and Onyx. No installation is needed.
+
+[SheepKit list geometry](../kit/SheepKit/ListPage.h) supplies the row and
+button bounds for drawing and hit testing. [Catalog layouts](../kit/SheepKit/PackagePages.h)
+keep four rows in Software Update and five in Discover and Advanced.
+A click in an unused row on a partial page must leave focus unchanged.
+The manual package tests exercise the boundaries without a running guest.

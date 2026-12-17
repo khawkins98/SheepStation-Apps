@@ -10,9 +10,9 @@ typedef struct {
 } Release;
 #include "Releases.h"
 
-enum { Again=1, Switch, Run, Notes, Box=10, W=369, H=404, ListY=115, RowH=25,
+enum { Again=1, Switch, Run, Notes, Box=10, W=369, H=404,
        Count=sizeof releases/sizeof releases[0], Ready, Checking, Installing, Failed };
-enum { Slots=4, FirstOffer=2, Apps=Count-FirstOffer };
+enum { FirstOffer=2, Apps=Count-FirstOffer };
 _Static_assert(Apps==14,"Review collection indices and the three Monitor releases");
 
 typedef struct {const Release *offer,*current,*previous; int selected;} Row;
@@ -28,7 +28,7 @@ static char status[96],detail[96];
 #include "Shortcut.h"
 enum { Discover=61, Updates, Library, Sources, Advanced, Local, Managed, Setup, SetupButton=77, ReviewButton, AllOffers };
 static int page=Discover, openHistory, category, selection;
-static int firstRow(void){return row/Slots*Slots;}
+static int firstRow(void){return pageStart(managedPage,row);}
 static void searchKey(int c);
 static void discoverClick(Point p);
 static int chooseFeature;
@@ -62,7 +62,7 @@ static void refresh(void){
         LabRenameCommand(Again,"Update Now");
         for(int id=Switch;id<=Notes;id++)LabEnable(id,0);
         LabVisible(Notes,0);
-        for(int i=0;i<Slots;i++)LabVisible(Box+i,0);
+        for(int i=0;i<managedPage.rows;i++)LabVisible(Box+i,0);
         LabRefresh();
         return;
     }
@@ -76,7 +76,7 @@ static void refresh(void){
     LabVisible(Notes,count&&phase==Ready&&!confirm);
     LabEnable(Notes,count&&phase==Ready&&!confirm);
     LabTitle(Notes,reading?"Back to List":"Release Notes");
-    for(int i=0;i<Slots;i++){
+    for(int i=0;i<managedPage.rows;i++){
         int slot=firstRow()+i;
         int show=edit&&!confirm&&!history&&slot<count;
         LabVisible(Box+i,show);
@@ -341,7 +341,7 @@ static void command(int id){
     if(id==AllOffers&&!history){
         for(int i=0;i<count;i++)list[i]->selected=1;
     }else if(id==Notes&&count)reading=1;
-    else if(id>=Box&&id<Box+Slots&&firstRow()+id-Box<count&&!history){
+    else if(id>=Box&&id<Box+managedPage.rows&&firstRow()+id-Box<count&&!history){
         row=firstRow()+id-Box;list[row]->selected^=1;
     }else if(id==Run){
         completed=0;
@@ -372,7 +372,7 @@ static void key(int c){
     }
     if(c==27){if(reading)command(Notes);else if(confirm||busy())command(Switch);return;}
     if(phase!=Ready||reading||confirm)return;
-    if(c==32&&count&&!history){command(Box+row%Slots);return;}
+    if(c==32&&count&&!history){command(Box+row%managedPage.rows);return;}
     if(c==30&&row)row--;
     if(c==31&&row+1<count)row++;
     refresh();
@@ -386,14 +386,9 @@ static void click(Point p){
         return;
     }
     if(p.h>=10&&p.h<54&&p.v>=8&&p.v<52){command(Notes);return;}
-    if(phase==Ready&&!reading&&!confirm&&p.h>=16&&p.h<W-16&&
-       p.v>=ListY&&p.v<ListY+RowH*Slots){
-        int i=firstRow()+(p.v-ListY)/RowH;
-        if(i<count){row=i;refresh();}
-    }else if(phase==Ready&&!reading&&!confirm&&p.v>=216&&p.v<239){
-        if(p.h>=40&&p.h<116&&firstRow())row=firstRow()-Slots;
-        if(p.h>=281&&p.h<357&&firstRow()+Slots<count)row=firstRow()+Slots;
-        refresh();
+    if(phase==Ready&&!reading&&!confirm){
+        int i=pageHit(managedPage,p.h,p.v,firstRow(),count);
+        if(i>=0){row=i;refresh();}
     }
 }
 #include "Center.h"
@@ -445,9 +440,9 @@ static void paintPanel(void){
     packageHeading(12,95,211,history?"Application":"Install");
     packageHeading(223,95,68,"Version");
     packageHeading(291,95,66,"Size");
-    if(phase==Ready&&count>Slots)pager(40,216,317,firstRow(),Slots,count);
-    for(int i=firstRow();i<count&&i<firstRow()+Slots&&phase==Ready;i++){
-        int y=ListY+(i-firstRow())*RowH;
+    if(phase==Ready&&count>managedPage.rows)pager(managedPage,firstRow(),count);
+    for(int i=firstRow();i<count&&i<firstRow()+managedPage.rows&&phase==Ready;i++){
+        int y=pageRowY(managedPage,i);
         const Release *r=shown(i);
         /* Historical receipts need not belong to the releases array. Only
            managed identities get an application icon, never a package file. */
@@ -459,7 +454,7 @@ static void paintPanel(void){
         clipped(68,y+17,150,(char *)r->name);
         sprintf(s,"%lu",r->version);label(230,y+17,s);
         sprintf(s,"%lu K",(r->bytes+1023)/1024);label(299,y+17,s);
-        if(i==row)packageFocus(39,y,318,RowH);
+        if(i==row)packageFocus(39,y,318,managedPage.height);
     }
     bevel(12,258,345,98,paper,1);
     font(12,bold,ink);
@@ -483,7 +478,7 @@ static void paintPanel(void){
 }
 int main(void){
     if(!LabBegin("SheepPkg",624,414,menu))return 1;
-    for(int i=0;i<Slots;i++)if(!LabCheck(Box+i,"",16,ListY+i*RowH+2,21))return 1;
+    for(int i=0;i<managedPage.rows;i++)if(!LabCheck(Box+i,"",16,pageRowY(managedPage,i)+2,21))return 1;
     if(!LabButton(Again,"Check Again",12,371,106)||
        !LabButton(Switch,"Installed",132,371,102)||
        !LabButton(Run,"Install",248,371,109)||
