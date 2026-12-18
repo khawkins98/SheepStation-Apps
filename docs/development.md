@@ -1,5 +1,8 @@
 # Development conventions
 
+Read the [Mac OS 9 design principles](mac-os-9-design.md) for the behaviors
+people expect from a classic Macintosh application.
+
 Start with the [first app](first-app.md) or [choose a build](start-here.md).
 Keep the [migration checklist](regression.md#application-migration) handy
 when taking a utility into the suite.
