@@ -211,6 +211,21 @@ explains what happened. Retry, compare the saved bytes with the source
 and look for leftover temporary files. A matching digest alone cannot
 tell you whether the final rename succeeded.
 
+### Separate the archive from its contents
+
+An archive has its own size and Finder type. Show those until you
+have checked what is inside. In the SheepArchive trial, the 100,570-byte
+archive contained a 97,508-byte data fork and a 2,934-byte resource
+fork. The remaining 128 bytes belonged to the header and checksum.
+Label the numbers so a user can tell which file they describe.
+
+After Verify, show the stored name and proposed destination. A preview
+cannot promise that a name is free. Check again on Restore and show
+where the file went only after the final rename succeeds. Change the
+target and make sure the new folder never inherits the old confirmation.
+Test with a single damaged resource byte, then a good copy and a duplicate.
+Compare both restored forks, type, creator, stable flags and dates.
+
 ### Check the feel of a document app
 
 - Group Open, Save and Close in File. Put Undo first in Edit, followed by
@@ -269,6 +284,12 @@ on mouse-down. See the [1997 Mac OS 8 Human Interface Guidelines, p. 22](https:/
 and the [TrackControl reference](https://dev.os9.ca/techpubs/mac/Toolbox/Toolbox-332.html).
 
 ### Draw from state and leave time for other work
+
+QuickDraw keeps the last foreground color in the port. In SheepArchive,
+a recessed color swatch finished by drawing a white edge. The next fork
+label and byte count vanished against white paper. Set the text color
+after drawing the swatch, even when the font has not changed. Inspect
+the labels beside the artwork at actual size in both appearances.
 
 Cover part of the window, change the data and uncover it. Pause live updates
 before comparing a crop with a clean repaint. Scroll and reverse the sort.
