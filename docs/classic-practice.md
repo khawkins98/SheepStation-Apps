@@ -105,6 +105,26 @@ same result to update the row, the guidance, the button and the command.
 Switch rows and back, then change the destination. A warning belongs to
 a file and a destination, never just a row number.
 
+### Let people inspect a result without losing their place
+
+At 640 × 480 a permanent inspector in a Scout prototype cut off the same
+filename in both the list and the detail pane. Keep the name column wide.
+When someone chooses Show Preview, trade secondary columns for the pane.
+Keep the query, filters, selected file and first visible row. Changing
+the view should never run the search again.
+
+Read a bounded sample when the selection changes with the pane open.
+A window exposure should draw the cached sample without opening a file.
+Discard it when the folder is rescanned, even if the same row number is
+still selected. In Scout we sampled up to 512 bytes from the data fork
+of a non-alias `TEXT` file. A type code alone cannot guarantee readable
+text. Distinguish an empty file from an unreadable one and clear the
+previous excerpt when there is no match.
+
+Try a query with one more result than fits. Select the last row, toggle
+the pane by mouse and keyboard, then reveal the file in Finder. Check the
+name and scroll position as well as which file Finder selected.
+
 ### Check the feel of a document app
 
 - Group Open, Save and Close in File. Put Undo first in Edit, followed by
