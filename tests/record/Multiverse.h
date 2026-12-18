@@ -1,6 +1,8 @@
 /* Host doubles cover routing and ownership, not Toolbox wire compatibility. */
 #pragma once
 #include <stdbool.h>
+#include <stdlib.h>
+#include <string.h>
 #include <stdint.h>
 #include <stddef.h>
 #define pascal
@@ -37,7 +39,30 @@ static OSErr AEGetParamPtr(AppleEvent *event,OSType key,DescType wanted,DescType
  *(int32_t *)data=replyCode;
  return replyError;
 }
-#define AEPutParamPtr(...) noErr
+/* Copy before the handler's stack frame goes away. Preserve the byte
+   count so a missing byte or extra C terminator cannot compare equal. */
+static struct {
+ AppleEvent *event;
+ OSType key;
+ DescType type;
+ Size length;
+ char data[256];
+ unsigned writes;
+} captured;
+static OSErr AEPutParamPtr(AppleEvent *event,OSType key,DescType type,const void *data,Size length){
+ captured.writes++;
+ if(!event||!data||length<0||(size_t)length>sizeof captured.data){captured.event=NULL;return paramErr;}
+ captured.event=event;captured.key=key;captured.type=type;captured.length=length;
+ memcpy(captured.data,data,(size_t)length);
+ return noErr;
+}
+static inline int repliedOnce(AppleEvent *reply,const char *expected){
+ return captured.writes==1&&captured.event==reply&&captured.key==keyDirectObject&&
+        captured.type==typeChar&&(size_t)captured.length==strlen(expected)&&
+        !memcmp(captured.data,expected,strlen(expected));
+}
+/* NewAlias below always fails. A successful alias path needs a real handle double. */
+static Size GetHandleSize(Handle handle){(void)handle;abort();}
 #define AEDisposeDesc(...) ((void)0)
 #define NewAlias(...) memFullErr
 #define HLock(...) ((void)0)

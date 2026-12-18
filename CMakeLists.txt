@@ -81,3 +81,12 @@ if(BUILD_FIRST_APP)
                     "${CMAKE_CURRENT_BINARY_DIR}/SheepCountSize.r" TYPE APPL CREATOR Sct1)
     target_link_libraries(SheepCount LabKit)
 endif()
+
+# A fresh token ties the guest result to this invocation of tools/ppc_probe.py.
+if(DEFINED PPC_PROBE_ID)
+    if(NOT PPC_PROBE_ID MATCHES "^[0-9a-f]+$")
+        message(FATAL_ERROR "PPC_PROBE_ID must be lowercase hex")
+    endif()
+    add_application(Probe tests/Probe.c TYPE APPL CREATOR SkP1)
+    target_compile_definitions(Probe PRIVATE RUN_ID="${PPC_PROBE_ID}")
+endif()

@@ -40,7 +40,7 @@ On 16 December 2026 the second group ran in isolated Mac OS 9.2.2 guests with RO
 | SheepFetch | Open a trusted list, choose Save in, press Command-R to download and Command-V to verify. | Web transfers require networking and URL Access. Local verification and Depot imports work offline. |
 | CueSheet | Command-G plays and arms the next cue. Command-E edits its note. | Keep linked WAV files in place. |
 | PressView | Command-O opens a PressCheck report. Compare favorites in Details. | 4,096 rows and 1,000,000 bytes. |
-| SheepPkg (manual mode) | Choose a package Catalog and a new empty Target. Select a row, Verify and Install. Command-B rolls back an upgrade. | Unsigned local packages. Use a separate target away from installed apps and their sources. |
+| SheepPkg (manual mode) | Choose a package Catalog and a new empty Target. Select a row, Verify and Install. Click Roll Back to undo an upgrade. Command-B is available only in standalone SheepPkg. | Unsigned local packages. Use a separate target away from installed apps and their sources. |
 | TimeCapsule | Keep Vault next to TimeCapsule. Press 1 then I to install, 2 then S to stage, relaunch and press R to finish. Press 1 then I to restore the earlier version. | Only the two accompanying SheepMonitor packages. Each commit creates a new entry. |
 
 ## Companion files
