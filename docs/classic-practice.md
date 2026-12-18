@@ -83,6 +83,28 @@ For a native checkbox, LabKit already flips its value before dispatch.
 Flipping it a second time in the callback would undo the user's click.
 Try the checkbox and its menu equivalent. Each should change the view once.
 
+### Keep the selection separate from playback
+
+A WaveDeck prototype let people drag across a waveform and play just
+that passage. Keep three positions distinct. In and Out describe the
+selection. The playhead shows where the listener is. Resume starts at
+the playhead and ends at Out. Stop returns to In. Changing the selection
+discards the old resume point. Show the bounds even while the clock moves.
+
+Drag the same passage in both directions. Check the displayed bounds
+and listen to the result. Use a clip whose beginning, middle and end
+sound different. Matching recordings of a repeating tone alone can hide
+a wrong start. Pause partway through, cancel Open, then resume. A clock
+based on `TickCount` estimates the position. It cannot establish which
+sample reached the speaker. If you capture audio, compare the same clip
+in the old and new builds on the same guest. Trim silence at the edges
+only. A gap in the middle is part of the result.
+
+Check a quiet passage as well as a loud one. QuickDraw keeps the last
+foreground color you set. In the prototype, painting an unlit meter
+segment also dimmed the percentage drawn next to it. Set the text color
+explicitly after the bar loop. Keep labels readable at zero and full scale.
+
 ### Keep the decision beside the files
 
 In a two-pane utility, give the active pane a visible outline and label
