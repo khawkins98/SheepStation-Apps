@@ -32,9 +32,16 @@ void LabSet(int id,int value);
 WindowPtr LabWindow(void);
 void LabRenameCommand(int id,const char *label);
 void LabRefresh(void);
+/* Paint before TextEdit. The content rectangle excludes the frame. */
+void LabFieldFrame(int x,int y,int width,int height,int focused);
+enum { LabKeepEditing, LabSaveFirst, LabDontSave };
+int LabAskSave(const char *title);
 int LabScroll(int id,int x,int y,int h,int page);
 void LabRange(int id,int top,int max);
 void LabEditMenu(void);
+/* Optional Edit menu using application command IDs, like the File menu.
+   Keep the table alive for LabRun. A dash reserves a separator. */
+int LabEditCommands(const LabItem *items,int (*available)(int id));
 /* Return nonzero to consume an Edit menu item before the input field. */
 void LabEditHandler(int (*handler)(int item));
 unsigned LabModifiers(void);

@@ -2,9 +2,10 @@
 #include "FileDrop.h"
 static OSErr acceptFile(FSSpec *f){
  FInfo info;
+ if(inDialog)return errAEEventNotHandled;
  if(channel){msg("Stop playback before opening files.");return userCanceledErr;}
  if(FSpGetFInfo(f,&info))return fnfErr;
- if(info.fdType=='CuLs')return openScore(f);
+ if(info.fdType=='CuLs')return openScore(f,0);
  return appendClip(f,0);
 }
 static pascal OSErr openFromFinder(const AppleEvent *event,AppleEvent *reply,long id){
@@ -18,7 +19,7 @@ static pascal OSErr openFromFinder(const AppleEvent *event,AppleEvent *reply,lon
  if(files.dataHandle)AEDisposeDesc(&files);
  return e?e:acceptFile(&f);
 }
-static int playingCue(void){return channel!=NULL;}
+static int playingCue(void){return inDialog||channel!=NULL;}
 static void enableCueDrops(void){
  dropBlocked=playingCue;
  enableDrops(acceptFile,msg);

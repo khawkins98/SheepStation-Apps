@@ -13,13 +13,30 @@ The [family targets](../family.cmake) share a single copy of SheepKit. Most use 
 
 The 16 December 2026 trial used disposable Mac OS 9.2.2 guests with ROM v02.28. Platinum at 1024 by 768 and Onyx at 640 by 480 exercised the console, the measured-tree handoff and playback display. The Onyx reminder obscured some lower controls. The final narrow-tile adjustment ran on Platinum. Audio used the dummy driver. Audibility and real PowerPC timing remain unmeasured.
 
+SheepShell lets you copy selected output rows. Cut and Clear apply only to
+selected input. Paste returns to the prompt. Press Return to run a command.
+
 ## Working with files
 
-SheepCommander has a separate scroll bar for each folder. Click the pane heading or press Tab to change the source side. The subtitle shows the direction of a copy. Sizes match only when the exact name and the lengths of both forks match. Use Verify for a byte comparison. A partial opposite listing shows a question mark for unobserved names.
+SheepCommander has a separate scroll bar for each folder. Click a heading, press Tab or use the left and right arrows to change the source side. The footer names the destination. Copy requires a file, different folders, a complete destination listing and no visible exact match. The subtitle shows the direction of a copy. Sizes match only when the exact name and the lengths of both forks match. Use Verify for a byte comparison. A partial opposite listing shows a question mark for unobserved names.
 
-SheepEdit highlights the current source line. A wrapped continuation has no number. Command-L follows the same carriage-return boundaries as the gutter. Command-F searches for an exact match and Command-G advances. Save a Copy creates a new file without replacing an existing one.
+In SheepEdit use Edit for Undo, clipboard commands, Clear and search. Clear removes the selection without copying it. Undo applies to the document and is disabled while typing in Find or Line. Press Escape to return to the document.
 
-Scout uses native LabKit controls and the system selection colors. Choose a channel, type a filename fragment, then use Command-S to export the matches or Command-E to show the selected file. The inspector reports both fork sizes. Finder selection verification requests the alias with the selection, checks a single returned file and compares its volume, parent and name. The older two-event lookup failed for a folder copied to the desktop on the Platinum guest.
+The SheepEdit window title names the open document. New, Open, Close and
+Quit ask about unsaved edits. Save opens Save a Copy. Choose a new name.
+Cancel returns to the editor. If you choose Don't Save and then cancel
+Open, the edits are still there. Closing the only window exits SheepEdit.
+Both editors refuse a Quit Apple event while edits are unsaved. In
+CueSheet stop playback with Escape before closing a modified list. Save
+writes a new copy. Cancel keeps the current list and its edits.
+
+In SheepEdit, drag one Finder file of type `TEXT` onto the white source pane. Look for an outline before releasing. This opens the file in place of the current document. The Find and Line field, gutter and controls are outside the target. Save a Copy first if the document is modified. File > Discard Changes restores the last saved text after confirmation. Close any Open or Save dialog before dragging.
+
+The outline checks file information. On release, SheepEdit checks the contents for plain MacRoman text within 24 KiB and 900 lines. A failed read leaves the current document intact. Folders, aliases and groups of files are unsupported. Use Command-O for untyped text or when window drops are unavailable.
+
+SheepEdit highlights the current source line. A wrapped continuation has no number. Command-L follows the same carriage-return boundaries as the gutter. Command-F searches for an exact, case-sensitive match. Command-G finds the next match and Command-B finds the previous one. The status bar shows the direction and tells you when the search wraps. Save a Copy creates a new file without replacing an existing one.
+
+Scout uses TextEdit for the name and system selection colors. Command-1 through Command-4 choose All Files, Documents, Applications and Resources. Command-F selects the query. Escape clears it. Choose a channel, type a filename fragment, then use Command-S to export the matches or Command-E to show the selected file. The inspector reports both fork sizes. Finder selection verification requests the alias with the selection, checks a single returned file and compares its volume, parent and name. The older two-event lookup failed for a folder copied to the desktop on the Platinum guest.
 
 On 16 December 2026 the second group ran in isolated Mac OS 9.2.2 guests with ROM v02.28. A compact Onyx trial exercised a same-size mismatch, verified copying, duplicate refusal, independent scrolling, search, a line jump and saving three lines. Platinum exercised an application-channel export. Independent disk reads checked the copy and saved content. The final Platinum build also showed a wrapped comment followed by the correct third line and verified Finder selection from the desktop. Onyx repeated Finder selection from the managed Scout installation. The registration reminder still overlaps lower controls. Physical Macs remain unmeasured.
 
@@ -68,7 +85,7 @@ Build results and packaging checks alone do not demonstrate guest usability. For
 
 ## Managed utilities
 
-The update disc offers SheepMonitor 5, SheepArchive 5 and SheepFetch 7. All three support 640 by 480. The Kaleidoscope registration reminder can obscure lower status lines. Use a larger desktop for more room.
+The update disc offers SheepMonitor 6, SheepArchive 6 and SheepFetch 8. All three support 640 by 480. The Kaleidoscope registration reminder can obscure lower status lines. Use a larger desktop for more room.
 
 * **SheepMonitor** scales partition bars against the largest sampled process. Press Command-T to sort, Space to pause, Command-R to take a single step and Command-S to save a text report. Reported free memory can exceed the partition value. Active ticks accumulate over time. The ordinary suite still includes the practice build of SheepMonitor. Use MonitorLive.bin for the dashboard. Vault uses practice versions 1 and 2. TimeCapsule 5 accepts the current practice packages and the verified pair from `a21642a`. Preserve Installed:Vault during an upgrade, including its journal and any pending recovery.
 * **SheepArchive** initially measures the selected file on disk. After Pack, Verify or Restore succeeds, the meter shows the two logical fork sizes inside the archive. Selecting another item clears that result. Try packing a test application in Inbox and restoring to an empty Restored folder. A duplicate restore leaves the existing copy intact.

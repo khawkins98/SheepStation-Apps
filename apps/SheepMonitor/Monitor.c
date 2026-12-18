@@ -148,7 +148,7 @@ static void key(int c){if(c==' ')command(Pause);if(c==30&&top){top--;arrange();}
 int main(void){
  const LabItem items[]={{"Refresh",'R',Refresh},{"Pause or resume",'P',Pause},{"Sort",'T',Order},{"Export snapshot",'S',Export},{"Quit",'Q',LabQuit},{NULL,0,0}};
  #ifdef LIVE_MONITOR
- if(!LabBeginSized("SheepMonitor 5",&W,&H,624,407,items))return 1;
+ if(!LabBeginSized("SheepMonitor 6",&W,&H,624,407,items))return 1;
  #elif defined(PKG_UPDATE)
  if(!LabBeginSized("SheepMonitor 2",&W,&H,624,407,items))return 1;
  #else
