@@ -39,6 +39,8 @@ before any Multiversal header, including indirect imports through LabKit.h. It d
 - In Platinum and Onyx, inspect both native surfaces and the fixed light custom content. Test long notes, keyboard-only operation and file cancellation.
 - Store small authored resources with the application. Introduce an optional pinned artwork checkout only when an illustrated target needs it. Require source, license and conversion provenance. Keep large captures, guest media, compiled output and proprietary development files outside Git.
 
+For a first scriptable utility, follow [the recording exercise](recordable-first.md).
+
 ## Choose the tool for the task
 
 | Status | Use |
@@ -68,6 +70,24 @@ Prefer the pinned toolchain headers for editor navigation. Keep serial tracing o
 
 Use [LaunchAPPL shared mode](https://github.com/autc04/Retro68#launchappl-and-the-test-suite) with a disposable development guest. Use a private, empty scratch folder for this guest alone. Quit the previous app and run LaunchAPPLServer from a writable folder with no valuable files named Retro68App or out. Choose Connection > Shared Files and select the scratch share. The pinned Docker image contains the host client. Our PPC server was built separately from [Retro68 source](https://github.com/autc04/Retro68/tree/195f854709fe44307f64953c79a9d30bebcdc0ac/LaunchAPPL). Keep this arrangement out of ordinary installations.
 
+For a terminating test, run `python3 tools/ppc_probe.py` from the Apps
+root to build and inspect a PowerPC MacBinary with the pinned compiler.
+To also execute it with the waiting server, run
+`python3 tools/ppc_probe.py --share /path/to/scratch`. Each invocation
+builds a new random identifier into the [probe](../tests/Probe.c).
+It decodes three mono samples with WaveDeck's decoder, appends the six
+stereo values and identifier to the server's `out` file, then quits.
+This adapts [Retro68's 68K test recipe](https://github.com/autc04/Retro68/blob/195f854709fe44307f64953c79a9d30bebcdc0ac/.agents/skills/retro68-launchapp-test-apps/SKILL.md)
+to PowerPC.
+
+The [runner](../tools/ppc_probe.py) prints the MacBinary path and fork
+hashes. After a successful client exit, it saves stdout in `result.log`
+beside `Probe.bin` under `build/probe-*`. Expect one matching result.
+Check for stale, duplicate or incomplete output if verification fails.
+This checks decoder execution only. Sound, UI and installed fork identity
+need separate tests. The identifier detects stale results in a trusted
+lab and provides no authentication.
+
 After building with `make update-disc`, inspect a file or send it to the waiting guest.
 
 ```sh
@@ -88,6 +108,15 @@ This comparison checks identity against local output. Use trusted inputs. Keep t
 [SheepMonitor](../apps/SheepMonitor/Changes.h) compares visible slots after sorting. Narrow invalidation lets QuickDraw clip drawing during BeginUpdate. Updating the sample and footer still matters when no process changes. The largest partition sets every bar's scale, so even an offscreen process can force a full redraw. Keep ordinary exposure, sort and scrolling paths intact.
 
 To compare pixels, pause, refresh once, capture the window, sort twice without resampling and capture it again. Keep the pointer outside. The client areas matched on Platinum and Onyx at 640 by 480. This checks rendering on those samples. It does not measure live CPU time.
+
+Also open File during live sampling, hold for three seconds and release
+outside the menu. Record sample numbers during the hold and after release.
+Check for catch-up bursts, stray commands and lost input. Pause, sort twice,
+and compare a stable crop before and after a menu covers it. Capture the
+actual menu as evidence. A keyboard command alone bypasses tracking.
+[AppleBridge's G4 notes](https://github.com/LoetLuemmel/AppleBridge/blob/9fbca540518ecb40ce79e927b3aff5af5ec9d22c/docs/OPERATING_NOTES.md#L2905-L2919)
+describe Finder tracking delaying replies. When automating, schedule
+release independently of a response from the guest.
 
 ## REALbasic as a second implementation
 
