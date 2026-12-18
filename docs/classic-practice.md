@@ -31,6 +31,26 @@ visible. Compare the same task in both.
 | Window and events | Use [LabKit](../kit/SheepKit/LabKit.c) for activation, event dispatch, native controls and invalidation. Use [document hooks](development.md#boundaries) for close decisions and cleanup. | Disposing a window while callbacks can still draw into it, or handling Quit differently from the close box. |
 | Drawing | Paint from current state. Use [Appearance colors and standard controls](../kit/SheepKit/LabKit.h) for the interface. Use custom drawing for content such as the [Monitor chart](../apps/SheepMonitor/Monitor.c). | Drawing a fake system button, or pairing a fixed foreground with an unpredictable themed background. |
 
+### Decide which tools stay visible
+
+For a professional Mac OS 9 application, sketch the fully equipped window first.
+Give frequent actions a stable location and keep the state they act on
+nearby. Put occasional commands in menus. Use standard controls for the
+actions and reserve custom drawing for information specific to the task.
+
+In a private SheepEdit trial at 640 × 480, a document-first layout showed
+21 full rows and brought up Find in the footer. The preferred source editor
+showed 17 rows with the query, Previous and Next always visible. Marks
+beside the line numbers showed where else the term occurred. Clicking a
+line number selected the whole source line, even when it wrapped. Those
+four rows bought a way to navigate the document while reading it.
+
+Try the tradeoff with a real task. Find a repeated word, step forward and
+back, then jump past a wrapped line. Check that the query and selection
+stay understandable. If Find and Go to Line share a field, make it clear
+whether Previous means the previous match or the previous line. At the
+smallest window size, check that the Control Strip leaves feedback visible.
+
 ### Make the next action obvious
 
 Consider a player that can be stopped, playing or paused. Keep the current

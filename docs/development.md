@@ -40,6 +40,7 @@ before any Multiversal header, including indirect imports through LabKit.h. It d
 
 ## UI baseline
 
+- [Choose which tools stay visible](classic-practice.md#decide-which-tools-stay-visible) for the work people repeat. Include a fully equipped late Mac OS 9 layout in design reviews of professional tools.
 - Use standard controls, menus, keyboard equivalents and Navigation Services. Check focus, activation, modified state and quit behavior.
 - In CueSheet, keep both cue names and numbers visible. Distinguish armed from playing with labels as well as color. Ignore a second Go during playback. Stop must remain available while editing.
 - In Platinum and Onyx, inspect both native surfaces and the fixed light custom content. Test long notes, keyboard-only operation and file cancellation.
