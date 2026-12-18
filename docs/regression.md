@@ -214,3 +214,39 @@ Find. Paste should be dimmed until the Clipboard fits. Switch to Finder
 and back. The focus ring must follow activation. In Commander choose
 the same folder on both sides. Check that the hint agrees with the
 disabled Verify command, including while a transfer is busy.
+
+## QuickDraw edges
+
+Run this after changing offscreen drawing or clipping. [EdgeTest](../tests/EdgeTest.c)
+is a private PowerPC probe outside the shipping suite. From the Apps root
+with the [build prerequisites](../README.md#build-and-test), use a fresh output directory.
+
+```sh
+mkdir -p build/edges
+docker run --rm --pull=never --platform linux/amd64 --network=none \
+  -v "$PWD:/src:ro" -v "$PWD/build/edges:/src/build" -w /src \
+  "$(cat tools/retro68.lock)" sh -ec '
+    cmake -S . -B build -DRUNTIME_PROBES=ON -DCMAKE_BUILD_TYPE=Release \
+      -DCMAKE_TOOLCHAIN_FILE=/Retro68-build/toolchain/powerpc-apple-macos/cmake/retroppc.toolchain.cmake
+    cmake --build build --target EdgeTest_APPL'
+python3 -B tools/warm.py build/edges/EdgeTest.bin
+```
+
+Check for creator `EdT1` and both fork digests. Transfer the intact MacBinary
+to an owned disposable Mac OS 9.2.2 guest and decode it there, or use a
+fork-preserving read-only test disc. Keep captures local.
+
+1. Open at 640 × 480. Confirm **Buffered**. **Direct (fallback)** means the
+   buffer was unavailable and the buffered check remains unmeasured.
+2. Start at the upper left. Press **Command-N** three times to visit the
+   other corners clockwise. At each stop wait for the white square to arrive.
+   Check that all 16 × 16 pixels are visible, the previous mark has cleared
+   and the four coloured strips reach the field edges. Save each state.
+3. Choose **Draw Directly** (Command-D). Confirm **Direct** and repeat all
+   four corners. Compare matching 320 × 176 field crops at content offset
+   (24, 48) within the same theme and depth. Expect identical pixels with
+   the pointer outside. This exercises the fallback renderer without forcing
+   allocation failure.
+4. Cover and expose the field. Check the same corner again, switch back to
+   buffered drawing and quit. Record the OS, theme, depth and any differences.
+   See the [coordinate example](classic-practice.md#check-all-four-edges-of-an-inset-drawing).
