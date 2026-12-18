@@ -1,6 +1,7 @@
 # Start here for classic application development
 
 New to the Toolbox? [Build a first SheepKit application](first-app.md).
+For hands-on checks and original Apple manuals, see [Building for the classic Mac](classic-practice.md).
 Use this page to pick a build, check a change and leave a reproducible handoff.
 The [original consolidation](consolidation.md) and [family review](family-review.md)
 are snapshots. Their earlier version numbers and open experiments describe

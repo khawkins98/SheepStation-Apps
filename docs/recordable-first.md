@@ -2,9 +2,10 @@
 
 Start with [SheepCount](first-app.md) in a private example target. Keep Count
 and Reset, and add two step choices, one and five, as buttons and menu items.
-Keep the current step beside the count. Test the Control Strip moved above
-the bottom edge, including after a resolution change. A footer alone can
-disappear behind it.
+Add a status query returning both the count and step. Keep the step beside
+the count. Move the Control Strip above the bottom edge and change the
+resolution. Check that the setting remains visible. A footer alone can
+disappear behind the strip.
 
 1. Follow [Monitor's handler](../apps/SheepMonitor/Events.h) and
    [Record.h](../kit/SheepKit/Record.h). Pick a unique four-byte creator

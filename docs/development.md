@@ -35,7 +35,7 @@ before any Multiversal header, including indirect imports through LabKit.h. It d
 ## UI baseline
 
 - Use standard controls, menus, keyboard equivalents and Navigation Services. Check focus, activation, modified state and quit behavior.
-- Keep both cue names and numbers visible. Distinguish armed from playing with labels as well as color. Ignore a second Go during playback. Stop must remain available while editing.
+- In CueSheet, keep both cue names and numbers visible. Distinguish armed from playing with labels as well as color. Ignore a second Go during playback. Stop must remain available while editing.
 - In Platinum and Onyx, inspect both native surfaces and the fixed light custom content. Test long notes, keyboard-only operation and file cancellation.
 - Store small authored resources with the application. Introduce an optional pinned artwork checkout only when an illustrated target needs it. Require source, license and conversion provenance. Keep large captures, guest media, compiled output and proprietary development files outside Git.
 
@@ -62,7 +62,7 @@ and failure handling.
 
 [Cam Henlin’s Retro68 guide](https://henlin.net/2021/12/03/a-simplified-guide-to-development-using-retro68-and-pce-macplus/) combines a build and emulator launch, configures editor includes and sends diagnostics to a host log through an emulated serial port. The guide targets a 68K Mac Plus. Our local print trial adapts the launch pattern to the pinned PowerPC tools and an isolated SheepStation guest.
 
-The maintainer-only UpdateLab wrapper lives outside Git alongside its fixtures. From UpdateLab, run `bash Press/run.sh dayProof01` with a fresh name beginning with day or dark. It rebuilds the extended catalog including PressView, makes a new print disc, rebuilds the emulator and boots the named disposable clone using slot 11. It leaves Finder interaction and app launch to the tester. The script depends on the local boot template, SDK checkout, owned base disks and configured Engine. The portable build remains `CLASSIC_SDK=/path/to/classic-sdk make update-disc`.
+The maintainer-only UpdateLab wrapper lives outside Git alongside its fixtures. From UpdateLab, run `bash Press/run.sh dayProof01` with a fresh name beginning with day or dark. It rebuilds the extended catalog including PressView, makes a new print disc, rebuilds the emulator and boots the named disposable clone using slot 11. It leaves Finder interaction and app launch to the tester. The script depends on the local boot template, SDK checkout, owned base disks and configured Engine. For a portable build, follow the [managed build instructions](start-here.md#2-choose-one-delivery-path). Supply both the pinned Classic SDK and materialized Assets previews.
 
 Prefer the pinned toolchain headers for editor navigation. Keep serial tracing out of shipping apps since a real Macintosh may have a printer attached. The trial uses a host build log, guest screenshots and offline inspection after shutdown. It adds no guest serial output or debugger.
 

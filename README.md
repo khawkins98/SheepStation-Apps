@@ -4,6 +4,7 @@ A private workspace for PowerPC applications targeting classic Mac OS 9.2.
 
 - **Build your first app** using the [SheepKit tutorial](docs/first-app.md). Make a working counter and a verified disc without building the suite.
 - **Change an existing app** using the [developer guide](docs/start-here.md), [conventions](docs/development.md) and [contribution workflow](CONTRIBUTING.md).
+- **Review a feature** with [classic Mac checks and references](docs/classic-practice.md) for controls, drawing, scripting and file integrity.
 - **Try the apps** using the [family guide](docs/family.md) and [installer](docs/setup.md).
 
 The [family](docs/family.md) includes a rehearsal desk, local shell, file tools, automation, print preflight and package management. See the [managed family review](docs/family-review.md) for priorities and the [second candidate results](docs/candidate-02.md) for measured coverage.
