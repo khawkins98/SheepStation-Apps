@@ -108,6 +108,20 @@ foreground color you set. In the prototype, painting an unlit meter
 segment also dimmed the percentage drawn next to it. Set the text color
 explicitly after the bar loop. Keep labels readable at zero and full scale.
 
+### Show what is live and what is armed
+
+In a CueSheet trial the operator could edit cue 2 while cue 1 played.
+Put Live and Armed side by side above the running order. Label the note
+with its cue number. Derive the preview and the effect of Go from one
+rule, including Hold and the last row. Try playing cue 1, editing cue 2
+and coming back to it. Then turn on Hold and check that cue 2 can be
+both live and armed.
+
+Try a rehearsal with cue 3 missing. An automatic check that selects
+the first broken link silently changes what Go will do. Mark the missing
+row and leave cue 1 armed at launch. An explicit Check WAV Links command
+can take the operator straight to the row that needs attention.
+
 ### Keep the decision beside the files
 
 In a two-pane utility, give the active pane a visible outline and label
