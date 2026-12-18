@@ -59,12 +59,22 @@ static const char *explanation(Comparison c){
   case LengthMismatch:return "The data or resource fork lengths differ.";
   case KindMismatch:return "A folder and a file share this name.";
   case BothFolders:return "Return opens this folder. Contents have not been compared.";
-  case OnlyHere:return "No exact name on the other side. Copy never replaces an existing file.";
+  case OnlyHere:return "No exact match. Copy never replaces an existing file.";
   case OffList:return "The other list is partial. No match visible.";
   default:return "Fork lengths match. Press Command-V to compare the bytes and Finder details.";
  }
 }
+static int sameFolder(void){
+ return panes[0].dir.vol==panes[1].dir.vol&&panes[0].dir.id==panes[1].dir.id;
+}
 static void syncPanes(void){
+ Pane *p=panes+side,*other=panes+1-side;
+ Entry *a=p->count?p->rows+p->sel:NULL;
+ Entry *b=a?otherEntry(side,a->name):NULL;
+ int file=!task.active&&!sameFolder()&&a&&!a->dir;
+ LabEnable(Parent,!task.active&&p->parent>1);
+ LabEnable(CopyOne,file&&!b&&!other->err);
+ LabEnable(CompareOne,file&&b&&!b->dir&&a->d==b->d&&a->r==b->r);
  for(int i=0;i<2;i++){
   Pane *p=panes+i;
   LabRange(ScrollLeft+i,p->top,p->count>Page?p->count-Page:0);
@@ -104,11 +114,22 @@ static void drawCmd(void){
  Pane *p=panes+side;
  font(11,bold,fg);clipped(14,H-63,W-28,*message?message:p->count?p->rows[p->sel].name:"Select a file.");
  font(10,0,fg);
- label(14,H-41,p->count?explanation(resultFor(side,p->rows+p->sel)):"Choose Left or Right to open a folder.");
- familyFooter(W,H,"Tab switches sides. Sizes means unchecked. Refresh clears checks.",FamilySky);
+ const char *hint=p->count?explanation(resultFor(side,p->rows+p->sel)):"Choose Left or Right to open a folder.";
+ if(task.active)hint="Stop cancels the current transfer.";
+ else if(sameFolder())hint="Copy and Verify need two different folders.";
+ else if(p->count&&p->rows[p->sel].dir)hint="Return opens the selected folder.";
+ label(14,H-41,hint);
+ Pane *dest=panes+1-side;
+ if(sameFolder())
+  strcpy(buf,"Same folder. Choose a different destination.");
+ else snprintf(buf,sizeof buf,"Destination    %.63s",dest->title);
+ familyRule(0,H-31,W);
+ font(10,bold,fg);clipped(14,H-11,W-164,buf);
+ font(10,0,fg);label(W-136,H-11,"Tab switches panes");
 }
 static void buttons(void){
- for(int i=1;i<=ScrollRight;i++)LabEnable(i,i==CancelCopy?task.active:!task.active);
+ for(int i=1;i<=ScrollRight;i++)
+  if(i!=Parent&&i!=CopyOne&&i!=CompareOne)LabEnable(i,i==CancelCopy?task.active:!task.active);
  syncPanes();
 }
 static int unchanged(Entry *v,FSSpec file){
@@ -147,6 +168,8 @@ static void done(OSErr e){
  }else if(task.cleanup){
   refresh();snprintf(message,sizeof message,"Cleanup error %d. Check the destination for a partial copy.",task.cleanup);
  }else if(e==userCanceledErr)strcpy(message,copying?"Copy canceled. No file published.":"Verification canceled.");
+ else if(copying&&(e==wPrErr||e==vLckdErr))
+  strcpy(message,"Destination disk is locked. Choose a writable folder.");
  else if(e==dupFNErr)strcpy(message,"Name already in use. Existing file preserved.");
  else{
   refresh();
@@ -172,7 +195,7 @@ static void command(int id){
   p->top=LabValue(id);
   if(p->sel<p->top)p->sel=p->top;
   if(p->sel>=p->top+Page)p->sel=p->top+Page-1;
-  message[0]=0;LabRefresh();return;
+  message[0]=0;syncPanes();return;
  }
  if(id==LeftPane||id==RightPane){
   int s=id-1;FSSpec file;OSErr e=chooseFolderSpec(&file,s?"Choose right folder":"Choose left folder");
@@ -186,9 +209,10 @@ static void command(int id){
    Entry *v=&p->rows[p->sel];
    if(v->dir){strcpy(message,"Select one file to copy or verify. Return opens this folder.");LabRefresh();return;}
    Pane *other=panes+1-side;
-   if(p->dir.vol==other->dir.vol&&p->dir.id==other->dir.id){
+   if(sameFolder()){
     strcpy(message,"Both panes show the same folder. Choose a different folder first.");LabRefresh();return;
    }
+   if(id==CopyOne&&(other->err||otherEntry(side,v->name)))return;
    if(id==CompareOne){
     Entry *b=otherEntry(side,v->name);
     if(!b||b->dir||resultFor(side,v)==LengthMismatch){
@@ -206,7 +230,11 @@ static void command(int id){
 }
 static void key(int c){
  if(c==27){command(CancelCopy);return;}if(task.active)return;
- if(c==9){paneCommand(side?'left':'rght',NULL);return;}
+ if(c==9||c==28||c==29){
+  int next=c==9?!side:c==29;
+  if(next!=side)paneCommand(next?'rght':'left',NULL);
+  return;
+ }
  if(c==8){command(Parent);return;}
  Pane *p=panes+side;if(!p->count)return;
  if(c==30&&p->sel)p->sel--;
@@ -227,7 +255,7 @@ static void click(Point pt){
   if(i>=p->count)return;
   p->sel=i;
  }
- side=s;message[0]=0;LabRefresh();
+ side=s;message[0]=0;syncPanes();
 }
 int main(void){
  static const LabItem menu[]={{"Left Folder...",'L',LeftPane},{"Right Folder...",'R',RightPane},{"Copy File",'K',CopyOne},{"Verify File",'V',CompareOne},{"Refresh",'U',Refresh},{"Stop",'.',CancelCopy},{"Quit",'Q',LabQuit},{NULL,0,0}};

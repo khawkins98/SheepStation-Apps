@@ -1,4 +1,5 @@
 #include "Edit.h"
+#include "LabKit.h"
 #include <string.h>
 static TEHandle field;
 static Rect view;
@@ -49,9 +50,18 @@ static int room(void){
  return limit-(**field).teLength+(**field).selEnd-(**field).selStart;
 }
 void EditType(int c){
+ if(c==127){
+  int a=(**field).selStart;
+  if(!EditSelection()&&a<(**field).teLength)TESetSelect(a,a+1,field);
+  EditClear();return;
+ }
  if(c==8||c==28||c==29||(c>=32&&c!=127&&room()>0)){
   setup();TEKey(c,field);
  }
+}
+int EditSelection(void){return field&&(**field).selStart<(**field).selEnd;}
+void EditClear(void){
+ if(EditSelection()){setup();TEDelete(field);}
 }
 void EditMenu(int item){
  if(!field)return;
@@ -76,4 +86,23 @@ void EditMenu(int item){
   }
   DisposeHandle(h);
  }else if(item==4)TESetSelect(0,(**field).teLength,field);
+}
+
+int EditCommands(int (*available)(int)){
+ static const LabItem items[]={
+  {"Cut",'X',FieldCut},{"Copy",'C',FieldCopy},{"Paste",'V',FieldPaste},
+  {"Clear",0,FieldClear},{"Select All",'A',FieldSelect},{NULL,0,0}};
+ return LabEditCommands(items,available);
+}
+int EditAvailable(int command){
+ if(command==FieldSelect)return (**field).teLength>0;
+ if(command==FieldPaste){
+  LONGINT off=0,n=GetScrap(NULL,'TEXT',&off);
+  return n>0&&n<=room();
+ }
+ return EditSelection();
+}
+void EditCommand(int command){
+ if(command==FieldClear)EditClear();
+ else EditMenu(command-FieldCut+1);
 }

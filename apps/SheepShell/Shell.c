@@ -18,7 +18,6 @@ typedef struct { char text[94]; int prompt; } LogLine;
 static LogLine lines[Capacity];
 static int startLine,used,top,hcount,hpos;
 static int anchor=-1,extent=-1,outputFocus;
-static void inputFocus(void){outputFocus=0;anchor=extent=-1;EditFocus(1);}
 static int selected(int i){
  return anchor>=0&&i>=(anchor<extent?anchor:extent)&&i<=(anchor>extent?anchor:extent);
 }
@@ -26,12 +25,16 @@ static char history[History][MaxInput+1],draft[MaxInput+1],status[100];
 static const char *names[]={"pwd","cd","ls","df","du","find","file","cat","grep","volumes","station","reveal","map","help","clear","history",NULL};
 static char search[MaxInput+1];
 static int lastTop(void){return used>Page?used-Page:0;}
+static void inputFocus(void){
+ if(outputFocus)strcpy(status,"Command input");
+ outputFocus=0;anchor=extent=-1;EditFocus(1);
+}
 static LogLine *at(int i){return &lines[(startLine+i)%Capacity];}
 static const char *searchRow(int i){return at(i)->text;}
 static void append(const char *s,int prompt){
  /* Indices refer to the current ring. New output invalidates the selection
     before rollover can make it refer to unrelated retained lines. */
- anchor=extent=-1;outputFocus=0;
+ if(outputFocus)inputFocus();
  if(used==Capacity){startLine=(startLine+1)%Capacity;used--;}
  LogLine *l=at(used++);
  snprintf(l->text,sizeof(l->text),"%.93s",s);
@@ -85,7 +88,16 @@ static void execute(const char *input){
  sprintf(status,"%lu ticks",TickCount()-t);
  bottom();
 }
+static int editCommand(int item);
+static int available(int id){
+ if(!outputFocus||id==FieldPaste)return EditAvailable(id);
+ return (id==FieldCopy&&anchor>=0)||(id==FieldSelect&&used);
+}
 static void action(int id){
+ if(id>=FieldCut&&id<=FieldClear){
+  if(available(id)&&!editCommand(id-FieldCut+1))EditCommand(id);
+  return;
+ }
  if(id==StopScan){
   if(ShellScanning()){ShellPollUsage(1);strcpy(status,"Cancelled");bottom();}
   return;
@@ -153,7 +165,6 @@ static int editCommand(int item){
  if(!outputFocus)return 0;
  if(item==3){inputFocus();LabRefresh();return 0;}
  if(item==4){if(used){anchor=0;extent=used-1;}strcpy(status,"All retained rows selected");}
- if(item==1)strcpy(status,"Output is read-only; use Copy");
  if(item==2){
   static char copy[Capacity*98+1];char *dst=copy;int n=0;
   for(int j=0;j<used;j++)if(selected(j)){
@@ -198,7 +209,7 @@ static void key(int c){
  EditType(c);
 }
 static void click(Point p){
- if(p.v>=H-72){inputFocus();EditClick(p);LabRefresh();return;}
+ if(p.v>=H-67&&p.v<H-39&&p.h>=12&&p.h<W-108){inputFocus();EditClick(p);LabRefresh();return;}
  if(p.h<20||p.h>W-39||p.v<60||p.v>=60+Page*16)return;
  int i=top+(p.v-60)/16;
  if(i<used){
@@ -225,7 +236,7 @@ static void drawPage(void){
   }
   clipped(l->prompt==1?41:24,y,W-82,l->text);
  }
- bevel(12,H-67,W-120,28,0xffffff,1);font(12,bold,0x265876);label(21,H-48,">");
+ LabFieldFrame(14,H-65,W-124,24,!outputFocus);font(12,bold,0x265876);label(21,H-48,">");
  familyRule(0,H-31,W);
  familyKey(14,H-11,FamilySky,"Path");
  font(10,0,fg);clipped(67,H-11,W-342,(char*)ShellPath());
@@ -290,7 +301,7 @@ int main(void){
   {"Quit",'Q',LabQuit},{NULL,0,0}};
  if(!LabBeginSized("SheepShell",&W,&H,624,406,menu))return 1;
  Page=(H-150)/16;
- LabEditMenu();LabEditHandler(editCommand);
+ if(!EditCommands(available))return 1;
  if(!EditBegin(42,H-61,W-158,MaxInput)||!LabScroll(Scroll,W-30,50,H-128,Page)||
     !LabButton(RunLine,"Run",W-98,H-65,85))return 1;
  if(W==624){
