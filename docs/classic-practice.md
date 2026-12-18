@@ -191,6 +191,30 @@ static const Rect field = {48, 24, 224, 344};
 A simulation test can verify the object's position while the pixels are
 still wrong.
 
+### Keep the detail that helps someone read the chart
+
+Check the smallest nonzero value and the largest value at actual size.
+In a SheepMonitor prototype, a recessed track showed the available range.
+Short quarter marks remained visible over both the fill and the empty
+track. A two-pixel bar was still distinguishable from an empty row. Keep
+the exact byte count beside the bar so rounding never becomes the reading.
+
+Then read across the headings. At 640 × 480, “Max” and “Partition bytes”
+looked like one label. Shortening the column to “Partition” and stating
+the units once below the table kept the full scale and the application names.
+Check a long name too. A wider chart takes space from somewhere.
+
+Choose the drawing buffer separately from the design. In that prototype
+the whole table took 570 × 253 pixels. Buffering just the bars took
+126 × 230, roughly 113 KiB versus 563 KiB at four bytes per pixel before
+padding and overhead. Paint the surrounding rows right up to the chart
+and clear unused slots inside it when the list shrinks.
+
+Pause, sort twice, then open and cancel Export. Compare the restored table
+with the paused one. Repeat with direct drawing. Match row order and stripe
+parity when comparing captures. Identical settled pixels tell you nothing
+about flicker during refresh. Check that separately while the values change.
+
 ### Make replay independent of the starting view
 
 In [SheepMonitor](recordable-views.md), start in partition order. Record
