@@ -26,6 +26,8 @@ jobs:
           make doctor
       - name: Exercise commit checks
         run: python3 tools/test-hooks.py
+      - name: Build and inspect the private QuickDraw probe
+        run: make edge-test DOCKER_USER="--user $(id -u):$(id -g) -e HOME=/tmp"
       - name: Build twice and compare application forks and Finder metadata
         # A root-owned build tree cannot be removed by the runner's regression harness.
         run: make regression DOCKER_USER="--user $(id -u):$(id -g) -e HOME=/tmp"

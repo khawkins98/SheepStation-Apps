@@ -222,15 +222,11 @@ is a private PowerPC probe outside the shipping suite. From the Apps root
 with the [build prerequisites](../README.md#build-and-test), use a fresh output directory.
 
 ```sh
-mkdir -p build/edges
-docker run --rm --pull=never --platform linux/amd64 --network=none \
-  -v "$PWD:/src:ro" -v "$PWD/build/edges:/src/build" -w /src \
-  "$(cat tools/retro68.lock)" sh -ec '
-    cmake -S . -B build -DRUNTIME_PROBES=ON -DCMAKE_BUILD_TYPE=Release \
-      -DCMAKE_TOOLCHAIN_FILE=/Retro68-build/toolchain/powerpc-apple-macos/cmake/retroppc.toolchain.cmake
-    cmake --build build --target EdgeTest_APPL'
-python3 -B tools/warm.py build/edges/EdgeTest.bin
+make edge-test
 ```
+
+Portable suite CI runs this build and MacBinary inspection. The following
+visual checks require a guest and remain manual.
 
 Check for creator `EdT1` and both fork digests. Transfer the intact MacBinary
 to an owned disposable Mac OS 9.2.2 guest and decode it there, or use a
