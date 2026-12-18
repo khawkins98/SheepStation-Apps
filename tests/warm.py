@@ -8,6 +8,7 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]/'tools'))
 from warm import compare, describe, exchange
+from ppc_probe import verify_result
 
 
 def build(name='A', data=b'a', resource=b'b'):
@@ -22,6 +23,16 @@ def build(name='A', data=b'a', resource=b'b'):
 
 
 class Warm(unittest.TestCase):
+    def test_probe(self):
+        token = 'ab'*16
+        row = f'PPC {token} -32768 -32768 0 0 32512 32512'.encode()
+        verify_result(token, b'client log\n'+row+b'\r')
+        stale = row.replace(token.encode(), b'cd'*16)
+        for bad in (b'', row, stale+b'\r', row+b'\r'+row+b'\r',
+                    stale+b'\n'+row+b'\n', row.replace(b'32512', b'32511')+b'\r'):
+            with self.subTest(output=bad), self.assertRaises(ValueError):
+                verify_result(token, bad)
+
     def test_compare(self):
         expected = describe(build())
         self.assertEqual(compare(expected, describe(build('Retro68App'))), [])

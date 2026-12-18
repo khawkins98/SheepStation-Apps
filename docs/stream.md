@@ -6,6 +6,10 @@ Two 32,768-frame slots hold decoded stereo PCM. A third, separate 128 KiB scratc
 
 An event loop blocked by another application, slow disk or lengthy interaction can miss a refill. The application treats this as a playback error. Test the intended configuration before live use.
 
+For a comparison, see [MP68K’s Sound Manager notes in Spanish](https://github.com/vgonzalezesca/MP68K/blob/4f74b3e64332953e917af5416e6fb6f39c44bd9a/.claude/skills/mac-sound-playback/SKILL.md).
+Review when a buffer becomes ready and how long callback data must live.
+Verify those assumptions on the target PowerPC guest.
+
 ## Host contract test
 
 From the repository root, use a temporary working directory for the executable and generated audio.

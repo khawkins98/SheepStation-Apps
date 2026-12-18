@@ -8,6 +8,8 @@
   app, read [development conventions](docs/development.md) and its entry
   in [the family guide](docs/family.md). Keep changes local until two
   callers need a shared API.
+- For recordable commands, Apple Event replies or host doubles, start
+  with [the recording exercise](docs/recordable-first.md).
 - Run `make test`, the affected build and its [verification and guest
   checks](docs/regression.md). Report exact revisions, commands, digests,
   observations and unmeasured steps. Without guest media, finish host checks
