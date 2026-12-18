@@ -170,6 +170,26 @@ Try a black system highlight on a dark page. Even when the selected text
 is legible, the edges of a multi-row selection can be hard to see.
 Keep the system highlight and mark the selected row numbers in the margin.
 
+### Say which item each command uses
+
+In the ScriptDeck trial, a person could select Answer in the library,
+then look back at a Rehearsal result. Run should still run Answer.
+Copy and Save should use the Rehearsal result on screen. Keep both
+selections visible. Show the script name by Run and the run number
+with the result. A changing status line alone is easy to miss.
+
+Keep the result text, file identity, diagnostics and truncation flag
+together when a run finishes. Page through that text without adding
+display line breaks to the clipboard. If only a prefix was retained,
+say so before someone copies it. Checking a file's catalog ID, date
+and fork sizes again before Run catches some replacements. Matching
+metadata cannot establish that a script is safe.
+
+Save a result, select another script, browse back and save again.
+Compare the two files byte for byte, including the original run number.
+Cancel a Save dialog, then run the selected script. Check that browsing
+history neither executed the previous script nor changed the next one.
+
 ### Check the feel of a document app
 
 - Group Open, Save and Close in File. Put Undo first in Edit, followed by
