@@ -1,5 +1,8 @@
 # Building for the classic Mac
 
+Read the [Mac OS 9 design principles](mac-os-9-design.md) for the behaviors
+people expect from a classic Macintosh application.
+
 Use this page when a feature works once and you want to know what might break.
 Start a new utility with [SheepCount](first-app.md). For build selection and
 release evidence, use [Start here](start-here.md).
