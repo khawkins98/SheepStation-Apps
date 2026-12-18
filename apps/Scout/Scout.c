@@ -1,14 +1,15 @@
 #include "Selection.h"
+#include "Edit.h"
 #include "Family.h"
 #include <stdio.h>
 #include "Forks.h"
 #include "Reveal.h"
 static Folder directory;
-enum {limit=256,pitch=24,topRow=152,Rescan=1,ExportResults,Location,ShowFile,SelectQuery,FindQuery,ScrollResults};
+enum {limit=256,pitch=24,topRow=152,Rescan=1,ExportResults,Location,ShowFile,FindQuery,ScrollResults,AllFiles,Documents,Applications,Resources};
 static short width=710,height=440;
 static int page,step,shift;
 static char folder[256], query[32], statusLine[128];
-static int channel, matches, order[limit], selected, cursorPos, selectAll;
+static int channel, matches, order[limit], selected;
 static const char *names[]={"All Files","Documents","Applications","Resources"};
 typedef struct { char name[256], type[5], creator[5]; unsigned long data, resource; } Entry;
 static Entry rows[limit];
@@ -165,36 +166,22 @@ static void saveResults(void)
     repaint(first);
 }
 
+static void changed(void)
+{
+    const char *s=EditRead();
+    if (strcmp(s,query)) {
+        strcpy(query,s);
+        filterRows();
+    }
+}
+
 static void edit(int c)
 {
-    int n=strlen(query);
     if (c==30 || c==31) { reveal(selected+(c==30?-1:1)); return; }
     if (c==13 || c==3) { refresh(); return; }
-    if (c==28 || c==29) {
-        if (selectAll) cursorPos=c==28?0:n;
-        else if (c==28 && cursorPos) --cursorPos;
-        else if (c==29 && cursorPos<n) ++cursorPos;
-        selectAll=0;
-        repaint(first);
-        return;
-    }
-    if (c!=27 && c!=8 && c<32) return;
-    if (selectAll || c==27) {
-        selectAll=cursorPos=n=0;
-        query[0]=0;
-    }
-    if (c==8) {
-        if (cursorPos) {
-            memmove(query+cursorPos-1,query+cursorPos,n-cursorPos+1);
-            --cursorPos;
-        }
-    } else if (c==127) {
-        if (cursorPos<n) memmove(query+cursorPos,query+cursorPos+1,n-cursorPos);
-    } else if (c>=32 && n<31) {
-        memmove(query+cursorPos+1,query+cursorPos,n-cursorPos+1);
-        query[cursorPos++]=c;
-    }
-    filterRows();
+    if (c==27) EditSet("");
+    else EditType(c);
+    changed();
 }
 
 static void circle(int x,int y,int radius,unsigned long rgb)
@@ -265,15 +252,7 @@ static void draw(void)
     }
     familyRule(0,66,width);
     font(12,bold,fg);label(15,98,"Name");
-    bevel(68,79,398-shift,27,paper,1);
-    font(12,0,ink);
-    TextFont(4); /* Fit all 31 bytes even on the compact desktop. */
-    if (selectAll) boxFill(75,84,TextWidth(query,0,strlen(query)),17,labSelection(0));
-    if(selectAll)color(labSelection(1));
-    if (!*query) {
-        font(12,0,0x858585); label(80,97,"Type to search this folder");
-    } else label(75,97,query);
-    if (!selectAll) boxFill(75+TextWidth(query,0,cursorPos),84,1,17,ink);
+    LabFieldFrame(70,81,394-shift,23,1);
     if (*query) {
         circle(451-shift,92,8,0x78838e);
         for (i=-3;i<=3;i++) {
@@ -343,21 +322,17 @@ static void action(int id){
     if(id==Rescan)refresh();
     if(id==ExportResults)saveResults();
     if(id==ShowFile)showFile();
-    if(id==SelectQuery||id==FindQuery){selectAll=1;repaint(first);}
+    if(id==FindQuery)EditCommand(FieldSelect);
+    if(id>=FieldCut&&id<=FieldClear){EditCommand(id);changed();}
+    if(id>=AllFiles&&id<=Resources){channel=id-AllFiles;filterRows();}
     if(id==ScrollResults)repaint(LabValue(id));
 }
 static void click(Point p){
-    if(p.v>=5&&p.v<62&&p.h>=136&&p.h<136+4*step){
-        channel=(p.h-136)/step;filterRows();
+    if(p.v>=5&&p.v<61&&p.h>=136&&p.h<136+4*step&&(p.h-136)%step<step-3){
+        action(AllFiles+(p.h-136)/step);
     }else if(p.v>=79&&p.v<106&&p.h>=68&&p.h<466-shift){
-        if(p.h>=441-shift)edit(27);
-        else{
-            int n=strlen(query);
-            selectAll=cursorPos=0;
-            font(12,0,ink);TextFont(4);
-            while(cursorPos<n&&75+TextWidth(query,0,cursorPos+1)<=p.h+3)++cursorPos;
-            repaint(first);
-        }
+        if(*query&&p.h>=441-shift&&p.h<=461-shift&&p.v>=82&&p.v<=102)edit(27);
+        else EditClick(p);
     }else if(p.v>=topRow&&p.v<topRow+pitch*page&&p.h>=14&&p.h<450-shift){
         int row=first+(p.v-topRow)/pitch;
         if(row<matches)reveal(row);
@@ -366,11 +341,14 @@ static void click(Point p){
 int main(void){
     static const LabItem menu[]={
         {"Rescan",'R',Rescan},{"Export...",'S',ExportResults},{"Choose Folder...",'O',Location},
-        {"Show in Finder",'E',ShowFile},{"Select All",'A',SelectQuery},{"Find...",'F',FindQuery},
+        {"Show in Finder",'E',ShowFile},{"Find...",'F',FindQuery},
+        {"All Files",'1',AllFiles},{"Documents",'2',Documents},
+        {"Applications",'3',Applications},{"Resources",'4',Resources},
         {"Quit",'Q',LabQuit},{NULL,0,0}
     };
     if(!LabBeginSized("Scout",&width,&height,624,408,menu))return 1;
     shift=710-width;step=(width-144)/4;page=(height-190)/pitch;
+    if(!EditBegin(75,84,360-shift,sizeof query-1)||!EditCommands(EditAvailable))return 1;
     if(!LabButton(Location,"Folder...",478-shift,81,70)||
        !LabButton(Rescan,"Rescan",555-shift,81,66)||
        !LabButton(ExportResults,"Export...",628-shift,81,71)||

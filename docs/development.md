@@ -13,9 +13,12 @@ Keep source, authored resources and format checks with each app under
 - For a utility link [LabKit](../family.cmake). Use [SheepCount](../examples/SheepCount/SheepCount.c)
   for menu dispatch, native controls and repainting.
 - For a document editor link [SheepKit](../CMakeLists.txt). This enables
-  `LAB_DOCUMENT`. Implement `LabMayClose`, `LabDocumentActivate` and
+  `LAB_DOCUMENT`. Implement `LabMayClose(int interactive)`, `LabDocumentActivate` and
   `LabDocumentDispose` as in [SheepEdit](../apps/SheepEdit/Editor.c).
-  Test cancellation through every quit path before disposing the document.
+  Pass zero for a Quit Apple event. Refuse unattended loss of dirty work.
+  For interactive commands, ask once before replacing the document. Keep
+  the dirty flag until a successful save or replacement. Test cancellation
+  through every quit path before disposing the document.
 
 Keep new abstractions local until a second caller demonstrates the need.
 For write operations, exercise [ownership and replacement checks](start-here.md#write-safety-regression-checks).
@@ -75,7 +78,7 @@ python3 tools/warm.py build/update-trial/MonitorLive.bin
 python3 tools/warm.py build/update-trial/MonitorLive.bin --share /path/to/scratch
 ```
 
-Look for SheepMonitor 5 in front, pause it and try Refresh. Quit within 45 seconds. The client also has a 60-second outer timeout for an unresponsive server. If channel files remain after interruption, stop the server and use a fresh scratch share. A successful client exit alone cannot establish which build ran. For a returned MacBinary copy, check the creator and both fork digests. Finder flags and filenames can change.
+Look for SheepMonitor 6 in front, pause it and try Refresh. Quit within 45 seconds. The client also has a 60-second outer timeout for an unresponsive server. If channel files remain after interruption, stop the server and use a fresh scratch share. A successful client exit alone cannot establish which build ran. For a returned MacBinary copy, check the creator and both fork digests. Finder flags and filenames can change.
 
 ```sh
 python3 tools/warm.py build/update-trial/MonitorLive.bin --compare /path/to/Retro68App.bin
@@ -120,3 +123,27 @@ The unchanged CMake run returned identical forks. Explicit Compile and Make
 on unchanged source in CodeWarrior produced a different data hash and the
 same resource hash on one repeat. The cause was not isolated. The comparison
 covers one application, two different build configurations and an emulator.
+
+## Building an editable window
+
+1. Draw `LabFieldFrame` around the text area before drawing the text.
+   Leave room for the ring outside the frame. Pass logical focus. The
+   helper also checks whether the window is frontmost. Keep artwork such
+   as a waveform separate from the input surface.
+2. For one short field follow [Scout](../apps/Scout/Scout.c). Call
+   `EditBegin`, install `EditCommands(EditAvailable)` and route field
+   commands through `EditCommand`. Read the field after key and menu
+   edits. Only rebuild a filtered list when the text changes. Moving the
+   caret or copying must preserve the selected row.
+3. For two targets follow [SheepShell](../apps/SheepShell/Shell.c).
+   Choose one owner for typing, the caret, the focus ring and Edit menu
+   availability. Returning to input also clears the transcript selection
+   and its status.
+4. For a document link SheepKit. Use `LabAskSave` for interactive
+   requests with modified work. Save still requires a successful write.
+   Don't Save authorizes one replacement. Keep the old contents and
+   modified state until the incoming document is valid. Guard nested
+   events while a dialog is open. If a modal loop would starve a stream,
+   let the user stop playback first as in [CueSheet](../apps/CueSheet/CueSheet.c).
+
+[Check the result in two appearances](regression.md#focus-and-command-ownership).

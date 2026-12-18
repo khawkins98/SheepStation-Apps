@@ -15,9 +15,11 @@ extern pascal LONGINT GetThemeTextColor(short,short,Boolean,RGBColor*);
 enum { tabProc=128, capacity=32 };
 typedef struct {int id,proc,enabled;ControlHandle h;} Binding;
 static Binding controls[capacity];
-static int count,done,registered;
+static int count,done,registered,windowActive;
 static WindowPtr window;
-static MenuHandle apple,file;
+static MenuHandle apple,file,editCommands;
+static const LabItem *editItems;
+static int (*editAvailable)(int id);
 static Rect screen,bounds;
 static const LabItem *menu;
 static int menuCount;
@@ -29,18 +31,42 @@ unsigned LabModifiers(void){return modifiers;}
 static AEEventHandlerUPP handler;
 #ifdef LAB_DOCUMENT
 /* Editors must be able to veto every quit route before the window is disposed. */
-extern int LabMayClose(void);
+extern int LabMayClose(int interactive);
 extern void LabDocumentActivate(int);
 extern void LabDocumentDispose(void);
 #else
-#define LabMayClose() 1
+#define LabMayClose(interactive) 1
 #endif
 static pascal OSErr receive(const AppleEvent *a,AppleEvent *b,long mode){
  (void)a;(void)b;
- if(mode&&!LabMayClose())return userCanceledErr;
+ if(mode&&!LabMayClose(0))return userCanceledErr;
  if(mode)done=1;
  return noErr;
 }
+extern pascal LONGINT DrawThemeEditTextFrame(const Rect *,unsigned long);
+extern pascal LONGINT DrawThemeFocusRect(const Rect *,Boolean);
+void LabFieldFrame(int x,int y,int width,int height,int focused){
+ Rect r;SetRect(&r,x,y,x+width,y+height);
+ int active=windowActive&&FrontWindow()==window;
+ ForeColor(blackColor);BackColor(whiteColor);EraseRect(&r);
+ if(DrawThemeEditTextFrame(&r,active?1:0))FrameRect(&r);
+ if(active&&focused){InsetRect(&r,-2,-2);DrawThemeFocusRect(&r,true);}
+}
+#ifdef LAB_DOCUMENT
+int LabAskSave(const char *title){
+ /* Navigation.h constants omitted by Multiversal. Unknown replies and
+    dialog failures must never authorize abandoning a document. */
+ enum { closingDocument=1, saveFirst=1, abandonEdits=3 };
+ LabOptions opt={0};GrafPtr port;UInt32 reply=0;
+ if(NavGetDefaultDialogOptions(&opt.api))return LabKeepEditing;
+ LabPString(opt.api.savedFileName,title);
+ GetPort(&port);
+ OSErr e=NavAskSaveChanges(&opt.api,closingDocument,&reply,NULL,NULL);
+ SetPort(port);
+ if(e)return LabKeepEditing;
+ return reply==saveFirst?LabSaveFirst:reply==abandonEdits?LabDontSave:LabKeepEditing;
+}
+#endif
 static Binding *lookup(int id){
  for(int i=0;i<count;i++)if(controls[i].id==id)return controls+i;
  return NULL;
@@ -66,6 +92,20 @@ void LabRefresh(void){SetPort(window);InvalRect(&bounds);}
 void LabInvalidate(int x,int y,int w,int h){
  Rect r;SetRect(&r,x,y,x+w,y+h);SetPort(window);InvalRect(&r);
 }
+static int populateMenu(MenuHandle m,const LabItem *items,int allowSeparator){
+ int i=0;
+ for(;items[i].title;i++){
+  const LabItem *entry=items+i;
+  if(allowSeparator&&!entry->id&&strcmp(entry->title,"-")==0){
+   AppendMenu(m,(ConstStr255Param)"\002(-");continue;
+  }
+  if(strlen(entry->title)>250||!entry->id){DisposeMenu(m);return -1;}
+  char label[256];strcpy(label,entry->title);
+  if(entry->key)sprintf(label+strlen(label),"/%c",entry->key);
+  Str255 title;LabPString(title,label);AppendMenu(m,title);
+ }
+ return i;
+}
 int LabBegin(const char *title,short w,short h,const LabItem *items){
  return LabBeginSized(title,&w,&h,w,h,items);
 }
@@ -79,14 +119,7 @@ int LabBeginSized(const char *title,short *width,short *height,short smallW,shor
  if(!apple||!file)return 0;
  AppendResMenu(apple,'DRVR');InsertMenu(apple,0);
  menu=items;
- for(;menu[menuCount].title;menuCount++){
-  const LabItem *m=menu+menuCount;
-  char entry[256];
-  if(strlen(m->title)>250||!m->id)return 0;
-  strcpy(entry,m->title);
-  if(m->key)sprintf(entry+strlen(entry),"/%c",m->key);
-  LabPString(s,entry);AppendMenu(file,s);
- }
+ menuCount=populateMenu(file,menu,0);if(menuCount<0)return 0;
  InsertMenu(file,0);DrawMenuBar();
  screen=qd.screenBits.bounds;
  /* Leave space for the menu bar, themed title bar and frame on a 640 x 480 desktop. */
@@ -145,10 +178,18 @@ void LabTitle(int id,const char *label){
  LabRenameCommand(id,label);
 }
 void LabEnable(int id,int enabled){
- Binding *b=lookup(id);if(!b||b->enabled==!!enabled)return;
- b->enabled=!!enabled;HiliteControl(b->h,enabled?0:255);
+ /* A menu command such as Open Recent may have no window control. */
+ if(id<=0||id>=LabQuit)return;
+ Binding *b=lookup(id);
+ if(b){
+  if(b->enabled==!!enabled)return;
+  b->enabled=!!enabled;HiliteControl(b->h,enabled?0:255);
+ }
  for(int i=0;i<menuCount;i++)if(menu[i].id==id){
   if(enabled)EnableItem(file,i+1);else DisableItem(file,i+1);
+ }
+ if(editCommands)for(int i=0;editItems[i].title;i++)if(editItems[i].id==id){
+  if(enabled)EnableItem(editCommands,i+1);else DisableItem(editCommands,i+1);
  }
 }
 int LabValue(int id){Binding *b=lookup(id);return b?GetControlValue(b->h):0;}
@@ -168,6 +209,22 @@ void LabRange(int id,int top,int max){
  if(GetControlMaximum(b->h)!=max)SetControlMaximum(b->h,max);
  LabSet(id,top);
 }
+/* Consult live selection and scrap state only when routing a command.
+   Updating these in idle would poll the Clipboard on every wakeup. */
+static void prepareEdit(void){
+ if(!editAvailable)return;
+ for(int i=0;editItems[i].title;i++)if(editItems[i].id){
+  if(editAvailable(editItems[i].id))EnableItem(editCommands,i+1);
+  else DisableItem(editCommands,i+1);
+ }
+}
+int LabEditCommands(const LabItem *items,int (*available)(int id)){
+ Str255 title;LabPString(title,"Edit");
+ MenuHandle m=NewMenu(130,title);
+ if(!m)return 0;
+ if(populateMenu(m,items,1)<0)return 0;
+ editAvailable=available;editItems=items;editCommands=m;InsertMenu(m,0);DrawMenuBar();return 1;
+}
 void LabEditMenu(void){
  Str255 title;LabPString(title,"Edit");
  MenuHandle edit=NewMenu(130,title);
@@ -178,22 +235,26 @@ void LabEditMenu(void){
 static void dispatch(int id){
  Binding *b=lookup(id);
  if(b&&!b->enabled)return;
- if(id==LabQuit){done=LabMayClose();return;}
+ if(id==LabQuit){done=LabMayClose(1);return;}
  if(b&&b->proc==checkBoxProc)LabSet(id,!LabValue(id));
  events.command(id);
 }
 static void choice(long m){
  int item=(short)m;
  HiliteMenu(0);
- if((m>>16)==130&&(!editHandler||!editHandler(item)))EditMenu(item);
+ if((m>>16)==130){
+  if(editCommands){
+   for(int i=0;editItems[i].title;i++)if(item==i+1&&editItems[i].id)dispatch(editItems[i].id);
+  }else if(!editHandler||!editHandler(item))EditMenu(item);
+ }
  if((m>>16)==129&&item>=1&&item<=menuCount)dispatch(menu[item-1].id);
  if((m>>16)==128&&item){Str255 s;GetMenuItemText(apple,item,s);OpenDeskAcc(s);}
 }
 static void mouse(Point p){
  WindowPtr hit=NULL;short part=FindWindow(p,&hit);
- if(part==inMenuBar){choice(MenuSelect(p));return;}
+ if(part==inMenuBar){prepareEdit();choice(MenuSelect(p));return;}
  if(hit!=window)return;
- if(part==inGoAway)done=TrackGoAway(window,p)&&LabMayClose();
+ if(part==inGoAway)done=TrackGoAway(window,p)&&LabMayClose(1);
  if(part==inDrag)DragWindow(window,p,&screen);
  if(part!=inContent)return;
  if(FrontWindow()!=window){SelectWindow(window);return;}
@@ -229,11 +290,23 @@ void LabRun(LabActions actions){
    /* A tab panel owns its background. Paint it before client content. */
    for(int i=0;i<count;i++)if(controls[i].proc==tabProc)Draw1Control(controls[i].h);
    events.paint();EditDraw();ForeColor(blackColor);
-   for(int i=0;i<count;i++)if(controls[i].proc!=tabProc)Draw1Control(controls[i].h);
-   EndUpdate(window);
-  }else if(ev.what==activateEvt&&(WindowPtr)ev.message==window){EditActivate(ev.modifiers&activeFlag);
+   for(int i=0;i<count;i++)if(controls[i].proc!=tabProc){
 #ifdef LAB_DOCUMENT
-   LabDocumentActivate(ev.modifiers&activeFlag);
+    /* The classic checkbox draws its caption with the port foreground.
+       Keep the caption paired with the document window's themed surface. */
+    if(controls[i].proc==checkBoxProc){
+     RGBColor text;
+     if(!GetThemeTextColor(1,32,true,&text))RGBForeColor(&text);
+    }
+#endif
+    Draw1Control(controls[i].h);
+    ForeColor(blackColor);
+   }
+   EndUpdate(window);
+  }else if(ev.what==activateEvt&&(WindowPtr)ev.message==window){
+   windowActive=!!(ev.modifiers&activeFlag);EditActivate(windowActive);
+#ifdef LAB_DOCUMENT
+   LabDocumentActivate(windowActive);
 #endif
    LabRefresh();}
   else if(ev.what==kHighLevelEvent)AEProcessAppleEvent(&ev);
@@ -241,7 +314,7 @@ void LabRun(LabActions actions){
   else if(ev.what==keyDown||ev.what==autoKey){
    int c=ev.message&255;
    if(ev.modifiers&cmdKey){
-    if(ev.what==keyDown){if(c=='w')done=LabMayClose();else choice(MenuKey(c));}
+    if(ev.what==keyDown){if(c=='w')done=LabMayClose(1);else{prepareEdit();choice(MenuKey(c));}}
    }else if(events.key)events.key(c);
   }
  }

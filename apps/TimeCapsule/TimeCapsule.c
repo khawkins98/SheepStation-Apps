@@ -13,7 +13,9 @@ static const char *name="SheepMonitor";
    allowlist. Neither the saved receipt nor the filename can add a pin. */
 static int trustedPractice(uint32_t version,const char *hex){
  if(version<1||version>2)return 0;
- return !strcmp(hex,pins[version-1])||!strcmp(hex,priorPins[version-1]);
+ for(unsigned i=version-1;i<sizeof priorPins/sizeof priorPins[0];i+=2)
+  if(!strcmp(hex,priorPins[i]))return 1;
+ return !strcmp(hex,pins[version-1]);
 }
 static Folder vault;
 static int offset,selected=1,entries,pending,versions[Limit+1],state,readyVersion;
@@ -197,7 +199,7 @@ static void vaultPaint(void){
    sprintf(b,"Monitor %d.shp",selected);font(12,bold,ink);label(29,269,b);
    number(261,269,(uint32_t)info.hFileInfo.ioFlLgLen);
    font(10,0,muted);label(29,292,"Accepted SHA-256 prefixes");
-   font(10,0,ink);TextFont(4);sprintf(b,"%.14s / %.14s",pins[selected-1],priorPins[selected-1]);label(29,313,b);
+   font(10,0,ink);TextFont(4);sprintf(b,"%.9s / %.9s / %.9s",pins[selected-1],priorPins[selected+1],priorPins[selected-1]);label(29,313,b);
   }
  }
  if(entries&&!state){
