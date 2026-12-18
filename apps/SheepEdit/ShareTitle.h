@@ -3,7 +3,6 @@
 #include "Overview.h"
 
 static OverviewGrant grant;
-static int inDialog;
 
 static void stopSharing(void){
  if(grant.active){

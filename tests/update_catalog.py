@@ -32,6 +32,8 @@ assert struct.pack(f">{len(words)}H", *words) in binary[128:128+length]
 # readback, but none of those receipts can authorize a feed download.
 # Preserved Vault archives must also pass TimeCapsule's local checks.
 old_vault = (
+    '1cb9e9f6f3d44a5c676e707c873add82acc7249ced99b38b54eb04286473f048',
+    'c6f2933ef3c5c179796440e7c665ff0f0c1824f600d33e5fb0279d34f8067917',
     '6c85ec1f8682d152bc008a996deaf88f2b7839e2b48a13016bc985727e7a2b95',
     '861eeb7b52611ee29a570ad22a5dbc831dff7a8ab428589eab436fffe09b9447',
 )
@@ -41,6 +43,19 @@ for digest in old_vault:
     assert digest.encode() in capsule
 for old in (
     *old_vault,
+    '0791a1a77a45f212250391daef65e832c5f1ba277b017bae8e56e349e3c5957c',
+    '24d101d3855258282537ffe5fd55dab722a1225ae6d41afae2c9dc995b071841',
+    '14c3ce0e69aac0224a156d69aac359d0a8dab6f957fb56c2046550392ccb24fd',
+    'ce38370ccd06a4770c8c27f32f9d1a0548bd5a7fffa1c8446d2aadbee41be71e',
+    '5bba27f09fbe208dc9c24f5787dc8b924aa8bc450dc54f120d14f776e5b29509',
+    '9e9fec57b3b45e754f524c2d18832f7ca1f1c60ada88e24c172bb0ecb9ade880',
+    '20cf4fdb3c9aab5b357a90895c3e286e6037edb86186c6c3c0339ff10ac3e9ad',
+    '888f67c3bbb76f2c28b30f32024d758854925db841294030f3744df6157c3e3b',
+    '977e8f7c58ebb89a872acdd13fc7adcdee00621c17de0c262c603ac8f17f39ab',
+    'aaee8d09c1a475616e3080c5a99aa16807f26163028f6b9a322361f3e45bdfc0',
+    '0bf478548e82d6b5567b04c61a2d3e52e6ecd14147fa41d197ef9871d8860dd9',
+    '518fce30db9e4c7b32f44c496a25be5af6032e0ed15270d2c296370af89ad0a2',
+    '8fc8a0b9ac7349debb94fbe503eebbda518b1d58375b02b436f26d7702a59465',
     '86f652f9c4196413edd7fbbed413bd030cf2c9ee2473b01d4540ae2f7b735d0c',
     '210f1a63c6d7913a8e9ee723480003a5a75111620f2bfe9944d9d0683268bb45',
     '5659258e9d8e7b11b1d0cba3f170dcd5e57d9ad96d2a706c4951e9a15706704a',
@@ -99,10 +114,10 @@ for key, size in [(b'ICN#',256),(b'icl4',512),(b'icl8',1024),
 
 # Managed release versions are independent of the two practice slots.
 versions = {
-    'SheepMonitor': 5, 'SheepDisk': 5, 'SheepEdit': 3, 'SheepShell': 3,
-    'SheepCommander': 4, 'SheepArchive': 5, 'SheepFetch': 7, 'Scout': 3,
-    'ScriptDeck': 4, 'WaveDeck': 2, 'CueSheet': 4, 'PressCheck': 3,
-    'PressView': 2, 'TimeCapsule': 5,
+    'SheepMonitor': 6, 'SheepDisk': 6, 'SheepEdit': 4, 'SheepShell': 4,
+    'SheepCommander': 5, 'SheepArchive': 6, 'SheepFetch': 8, 'Scout': 4,
+    'ScriptDeck': 5, 'WaveDeck': 3, 'CueSheet': 5, 'PressCheck': 4,
+    'PressView': 2, 'TimeCapsule': 6,
 }
 assert set(versions) == (set(APPS) - {'SheepPkg'}) | {'PressView'}
 expected = {(n, v): 'MonitorLive' if n == 'SheepMonitor' else n for n, v in versions.items()}
@@ -114,7 +129,7 @@ assert [r['name'] for r in rows] == [
     'SheepMonitor', 'SheepMonitor', 'SheepMonitor', 'SheepDisk', 'SheepEdit', 'SheepShell',
     'SheepCommander', 'SheepArchive', 'SheepFetch', 'Scout', 'ScriptDeck',
     'WaveDeck', 'CueSheet', 'PressCheck', 'PressView', 'TimeCapsule']
-assert [r["version"] for r in rows[:3]] == [1, 2, 5]
+assert [r["version"] for r in rows[:3]] == [1, 2, 6]
 for i, row in enumerate(rows[2:], 130):
     app_icons = resources(base/(expected[row['name'],row['version']]+'.bin'))
     for key in (b'ICN#', b'icl4', b'icl8', b'ics#', b'ics4', b'ics8'):

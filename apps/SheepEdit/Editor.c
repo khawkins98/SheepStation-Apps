@@ -3,13 +3,17 @@
 #include "Edit.h"
 #include "Forks.h"
 #include "Family.h"
-#include "SourceText.h"
+#include "Search.h"
 #include <stdio.h>
-enum {Load=1,SaveCopy,FindMode,NextHit,LineMode,Go,UndoEdit,Discard,NewFile,ScrollDoc,Share};
+enum {Load=1,SaveCopy,FindMode,NextHit,LineMode,Go,UndoEdit,Discard,NewFile,ScrollDoc,Share,PreviousHit,CutText,CopyText,PasteText,AllText,ClearText};
+static int edit(int item);
+static void syncUndo(void);
 static short W=742,H=500;
 static TEHandle doc;
 static Rect view;
-static int query,foreground,dirty,undoReady,undoStart,undoEnd,confirmDiscard;
+static int query,foreground,dirty,undoReady,undoStart,undoEnd;
+static int inDialog;
+static void endDrops(void);
 static int fieldMode=FindMode;
 static char lastFind[45];
 static char text[DocCap+1],before[DocCap+1],saved[DocCap+1],scratch[DocCap+1];
@@ -31,6 +35,7 @@ static void activateDoc(void){
 }
 void LabDocumentActivate(int active){foreground=!!active;activateDoc();}
 void LabDocumentDispose(void){
+ endDrops();
 #ifdef SHEEP_OVERVIEW
  overviewRevoke(&grant);overviewEnd();
 #endif
@@ -38,11 +43,19 @@ void LabDocumentDispose(void){
 }
 static void focus(int mode){
  if(mode)fieldMode=mode;
- query=mode;EditFocus(mode!=0);activateDoc();LabRefresh();
+ query=mode;syncUndo();EditFocus(mode!=0);activateDoc();LabRefresh();
 }
-int LabMayClose(void){
- if(!dirty)return 1;
- note("Unsaved changes. Save a Copy or choose Discard Changes twice from File.");return 0;
+static void saveText(void);
+static void windowTitle(void){
+ Str255 name;
+ LabPString(name,title);SetWTitle(LabWindow(),name);
+}
+static int confirmDiscard(void){
+ LabOptions opt={0};GrafPtr port;UInt32 reply=0;
+ if(NavGetDefaultDialogOptions(&opt.api))return 0;
+ LabPString(opt.api.savedFileName,title);
+ GetPort(&port);OSErr e=NavAskDiscardChanges(&opt.api,&reply,NULL,NULL);SetPort(port);
+ return !e&&reply==1;
 }
 static int height(void){return (**doc).lineHeight>0?(**doc).lineHeight:16;}
 static void range(void){
@@ -52,8 +65,11 @@ static void range(void){
  if(max<0)max=0;
  LabRange(ScrollDoc,top,max);
 }
+/* Undo belongs to the source document, never to the query field. */
+static void syncUndo(void){LabEnable(UndoEdit,undoReady&&!query);}
 static void updateText(void){
- snapshot();dirty=strcmp(text,saved)!=0;confirmDiscard=0;
+ syncUndo();
+ snapshot();dirty=strcmp(text,saved)!=0;
  style();TESelView(doc);range();LabRefresh();
 }
 static void remember(void){
@@ -65,10 +81,9 @@ static void replaceDoc(const char *s,const char *name){
  style();TESetText((Ptr)s,strlen(s),doc);TESetSelect(0,0,doc);
  if(s!=saved)strcpy(saved,s);
  if(name!=title)snprintf(title,sizeof title,"%.63s",name);
- undoReady=0;focus(0);updateText();
+ windowTitle();undoReady=0;focus(0);updateText();
 }
 static OSErr openText(FSSpec *file){
- if(!LabMayClose())return userCanceledErr;
  short ref=0;LONGINT len=0;
  OSErr e=FSpOpenDF(file,fsRdPerm,&ref);
  if(!e)e=GetEOF(ref,&len);
@@ -83,8 +98,22 @@ static OSErr openText(FSSpec *file){
  char leaf[64];memcpy(leaf,file->name+1,file->name[0]);leaf[file->name[0]]=0;
  replaceDoc(scratch,leaf);note("Opened as MacRoman text. Save a Copy leaves the original intact.");return 0;
 }
+#include "Drop.h"
+int LabMayClose(int interactive){
+ if(inDialog||receivingDrop)return 0;
+ if(!dirty)return 1;
+ if(!interactive)return 0;
+ inDialog=1;
+ int choice=LabAskSave(title);
+ if(choice==LabSaveFirst)saveText();
+ inDialog=0;
+ /* Don't Save consents only to this request. Open can still fail. */
+ return choice==LabDontSave||!dirty;
+}
+
 static pascal OSErr receiveFile(const AppleEvent *event,AppleEvent *reply,long ref){
  (void)reply;(void)ref;
+ if(inDialog||!doc||receivingDrop)return errAEEventNotHandled;
  AEDesc list={typeNull,NULL};int32_t count=0,size=0;AEKeyword key;DescType type;FSSpec file;
  OSErr e=AEGetParamDesc((AppleEvent*)event,keyDirectObject,typeAEList,&list);
  if(!e)e=AECountItems(&list,&count);
@@ -92,10 +121,10 @@ static pascal OSErr receiveFile(const AppleEvent *event,AppleEvent *reply,long r
  if(!e)e=AEGetNthPtr(&list,1,typeFSS,&key,&type,&file,sizeof file,&size);
  if(!e&&(type!=typeFSS||size!=sizeof file||file.name[0]>63))e=paramErr;
  AEDisposeDesc(&list);
+ if(dirty)return userCanceledErr;
  return e?e:openText(&file);
 }
 static void chooseText(void){
- if(!LabMayClose())return;
  LabOptions opt={0};LabReply rep={0};FSSpec f;GrafPtr port;
  OSErr e=NavGetDefaultDialogOptions(&opt.api);
  if(!e){
@@ -123,7 +152,7 @@ static void saveText(void){
    if(e)FSpDelete(&f);
    else{
     e=NavCompleteSave(&rep.api,0);
-    if(!e){stopSharing();memcpy(title,f.name+1,f.name[0]);title[f.name[0]]=0;strcpy(saved,text);dirty=0;}
+    if(!e){stopSharing();memcpy(title,f.name+1,f.name[0]);title[f.name[0]]=0;strcpy(saved,text);dirty=0;windowTitle();}
    }
   }
   NavDisposeReply(&rep.api);
@@ -134,8 +163,10 @@ static void saveText(void){
  else{snprintf(status,sizeof status,"Save error %d. Check the destination. Changes retained.",e);LabRefresh();}
 }
 static void jump(int mode){
- int n=snapshot(),a=0,b=0;
- if(mode==FindMode&&fieldMode==LineMode){
+ int n=snapshot(),a=0,b=0,wrapped=0;
+ int previous=mode==PreviousHit;
+ if(mode!=LineMode&&fieldMode==LineMode){
+  if(query)query=FindMode;
   fieldMode=FindMode;EditSet(lastFind);
  }
  const char *q=EditRead();
@@ -143,7 +174,7 @@ static void jump(int mode){
   if(!lineBounds(text,n,q,&a,&b)){note("No such line. Enter a line number starting at 1.");return;}
  }else{
   strcpy(lastFind,q);
-  a=findOffset(text,n,q,(**doc).selEnd);
+  a=searchOffset(text,n,q,(**doc).selStart,(**doc).selEnd,previous,&wrapped);
   if(a<0){note("No exact match. Search is case sensitive.");return;}
   b=a+strlen(q);
  }
@@ -165,28 +196,52 @@ static void jump(int mode){
   TEPinScroll(0,(view.top+view.bottom-height())/2-y,doc);
  }
  range();
- note(mode==LineMode?"Line selected. Type to replace it.":"Match selected. Command-G finds the next occurrence.");
+ if(mode==LineMode)note("Line selected. Type to replace it.");
+ else if(previous)note(wrapped?"Previous match. Wrapped to the end.":"Previous match selected.");
+ else note(wrapped?"Next match. Wrapped to the beginning.":"Next match selected.");
+}
+static int available(int id){
+ if(id==UndoEdit)return !query&&undoReady;
+ if(id==CutText||id==CopyText||id==ClearText)
+  return query?EditSelection():(**doc).selStart<(**doc).selEnd;
+ if(id==AllText)return query?EditAvailable(FieldSelect):(**doc).teLength>0;
+ if(id==PasteText){
+  if(query)return EditAvailable(FieldPaste);
+  LONGINT offset=0;
+  return GetScrap(NULL,'TEXT',&offset)>0;
+ }
+ return 1;
 }
 static void action(int id){
- if(id!=Discard)confirmDiscard=0;
+ if(id==ClearText){
+  if(query)EditClear();
+  else if(available(id)){style();remember();TEDelete(doc);updateText();}
+  return;
+ }
+ if(id>=CutText&&id<=AllText){
+  int item=id-CutText+1;
+  if(!edit(item))EditMenu(item);
+  return;
+ }
 #ifdef SHEEP_OVERVIEW
  if(id==Share)toggleSharing();
+#endif
+ if((id==Load||id==NewFile)&&!LabMayClose(1))return;
  if(id==Load||id==SaveCopy)inDialog=1;
-#endif
  if(id==Load)chooseText();
- if(id==NewFile&&LabMayClose()){replaceDoc("","Untitled");note("New source.");}
+ if(id==NewFile){replaceDoc("","Untitled");note("New source.");}
  if(id==SaveCopy)saveText();
-#ifdef SHEEP_OVERVIEW
  if(id==Load||id==SaveCopy)inDialog=0;
-#endif
  if(id==FindMode||id==LineMode){
-  focus(id);EditSet("");note(id==LineMode?"Enter a line number and press Return.":"Enter exact text and press Return.");
+  focus(id);EditSet("");note(id==LineMode?"Enter a line number and press Return.":"Enter exact text. Return or Command-G finds next. Command-B finds previous.");
  }
  if(id==Go)jump(fieldMode);
  if(id==NextHit)jump(FindMode);
+ if(id==PreviousHit)jump(PreviousHit);
  if(id==Discard){
   if(!dirty){note("No unsaved changes.");return;}
-  if(!confirmDiscard){confirmDiscard=1;note("Choose Discard Changes again to restore the last saved text.");return;}
+  inDialog=1;int ok=confirmDiscard();inDialog=0;
+  if(!ok)return;
   replaceDoc(saved,title);note("Changes discarded.");
  }
  if(id==ScrollDoc){
@@ -204,7 +259,7 @@ static int fits(const char *s,int n){
 }
 static int edit(int item){
  if(query)return 0;
- confirmDiscard=0;style();int a=(**doc).selStart,b=(**doc).selEnd;
+ style();int a=(**doc).selStart,b=(**doc).selEnd;
  if(item==1||item==2){
   if(a<b){
    snapshot();if(ZeroScrap()||PutScrap(b-a,'TEXT',(Ptr)(text+a))){note("Clipboard unavailable.");return 1;}
@@ -221,7 +276,6 @@ static int edit(int item){
  return 1;
 }
 static void key(int c){
- confirmDiscard=0;
  if(c==27){focus(0);note("Editing source.");return;}
  if(query){if(c==13||c==3)jump(query);else EditType(c);return;}
  if(c==127)return;
@@ -235,7 +289,6 @@ static void key(int c){
  TEKey(c,doc);updateText();
 }
 static void click(Point p){
- confirmDiscard=0;
  if(PtInRect(p,&view)){focus(0);style();TEClick(p,(LabModifiers()&shiftKey)!=0,doc);range();LabRefresh();}
  else if(p.v>=50&&p.v<=77&&p.h>=60&&p.h<=W-234){focus(fieldMode);EditClick(p);}
 }
@@ -267,10 +320,11 @@ static void drawPage(void){
  int n=snapshot(),a=(**doc).selStart,b=(**doc).selEnd;
  char summary[112];unsigned long fg=LabText();
  boxFill(0,0,W,H,LabSurface());
- familyBar(W,146,"SheepEdit",dirty?"Modified":"Plain text");
- font(12,bold,fg);clipped(151,28,W-490,title);if(dirty)label(W-350,28,"*");
+ familyBar(W,W-326,"SheepEdit","MacRoman text");
  font(10,bold,fg);label(15,69,fieldMode==LineMode?"Line":"Find");
- bevel(59,51,W-293,24,paper,1);
+ /* The editable interior stays black on white. Appearance owns the
+    frame and the ring, which must disappear when the window deactivates. */
+ LabFieldFrame(61,53,W-297,20,query!=0);
  bevel(13,84,W-26,H-146,paper,1);gutter(n,a);
  style();EraseRect(&view);TEUpdate(&view,doc);
  font(10,bold,fg);sprintf(summary,"Line %d of %d     %d bytes     %d selected",1+returnsIn(text,a),1+returnsIn(text,n),n,b-a);
@@ -280,20 +334,25 @@ static void drawPage(void){
 }
 static unsigned idle(void){if(!query&&foreground){style();TEIdle(doc);}return 10;}
 int main(void){
- static const LabItem menu[]={{"New",'N',NewFile},{"Open...",'O',Load},{"Save a Copy...",'S',SaveCopy},{"Undo",'Z',UndoEdit},{"Find...",'F',FindMode},{"Find Next",'G',NextHit},{"Go to Line...",'L',LineMode},{"Discard Changes",0,Discard},
+ static const LabItem menu[]={{"New",'N',NewFile},{"Open...",'O',Load},{"Save a Copy...",'S',SaveCopy},{"Discard Changes...",0,Discard},{"Close",'W',LabQuit},
 #ifdef SHEEP_OVERVIEW
  {"Share Title Locally",'K',Share},
 #endif
  {"Quit",'Q',LabQuit},{NULL,0,0}};
  if(!LabBeginSized("SheepEdit",&W,&H,624,408,menu))return 1;
- LabEditMenu();LabEditHandler(edit);
+ static const LabItem editing[]={
+  {"Undo",'Z',UndoEdit},{"-",0,0},{"Cut",'X',CutText},{"Copy",'C',CopyText},
+  {"Paste",'V',PasteText},{"Clear",0,ClearText},{"Select All",'A',AllText},{"-",0,0},
+  {"Find...",'F',FindMode},{"Find Next",'G',NextHit},{"Find Previous",'B',PreviousHit},
+  {"Go to Line...",'L',LineMode},{NULL,0,0}};
+ if(!LabEditCommands(editing,available))return 1;
  style();SetRect(&view,60,91,W-41,H-69);doc=TENew(&view,&view);if(!doc)return 1;
  TEAutoView(true,doc);
  if(!EditBegin(64,54,W-303,44)||!LabScroll(ScrollDoc,W-32,85,H-148,(H-160)/height())||
     !LabButton(Load,"Open...",W-320,11,90)||!LabButton(SaveCopy,"Save a Copy...",W-222,11,131)||
     !LabButton(UndoEdit,"Undo",W-84,11,70)||!LabButton(FindMode,"Find",W-226,51,67)||
     !LabButton(LineMode,"Line",W-151,51,65)||!LabButton(Go,"Go",W-78,51,64))return 1;
- EditFocus(0);range();
+ windowTitle();EditFocus(0);range();syncUndo();
  AEEventHandlerUPP odoc=NewAEEventHandlerUPP(receiveFile);
  if(odoc&&AEInstallEventHandler(kCoreEventClass,kAEOpenDocuments,odoc,0,false)){
   DisposeAEEventHandlerUPP(odoc);odoc=NULL;note("Use Open to choose a file.");
@@ -301,6 +360,7 @@ int main(void){
 #ifdef SHEEP_OVERVIEW
  startProvider();
 #endif
+ if(!beginDrops())note("Window drops unavailable. Use Open to choose a file.");
  LabRun((LabActions){drawPage,action,click,key,idle});
  if(odoc&&!AERemoveEventHandler(kCoreEventClass,kAEOpenDocuments,odoc,false))DisposeAEEventHandlerUPP(odoc);
  return 0;

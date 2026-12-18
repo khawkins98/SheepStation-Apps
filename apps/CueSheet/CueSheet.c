@@ -13,7 +13,8 @@ static char sheet[Max*514+1],status[150]="Select a cue and press Return. Go arms
 static TEHandle text;
 static short W=720,H=422;
 static Rect view;
-static int count=3,sel,top,editing,front,dirty,playing=-1,confirm;
+static int count=3,sel,top,editing,front,dirty,playing=-1,inDialog;
+static char title[256]="Untitled";
 static Folder base;
 static ExtSoundHeader hdr;
 static SndChannelPtr channel;
@@ -26,15 +27,17 @@ void LabDocumentActivate(int active){
 }
 static void focus(int on){editing=on;LabDocumentActivate(front);LabRefresh();}
 static void disableDrops(void);
+static void transport(void);
 static void stop(void){
  if(channel)SndDisposeChannel(channel,true);
  cueStreamClose();
- channel=NULL;playing=-1;progress=0;
+ channel=NULL;playing=-1;progress=0;transport();
 }
 void LabDocumentDispose(void){stop();disableDrops();TEDeactivate(text);TEDispose(text);}
-int LabMayClose(void){
- if(!dirty||confirm)return 1;
- confirm=1;msg("Changes pending. Save a copy or quit again to discard.");return 0;
+static void documentName(const FSSpec *file){
+ Str255 name;
+ if(file){memcpy(title,file->name+1,file->name[0]);title[file->name[0]]=0;}
+ LabPString(name,title);SetWTitle(LabWindow(),name);
 }
 static void selectCue(int i){
  focus(0);sel=i;
@@ -48,7 +51,7 @@ static OSErr choose(FSSpec *f,const char *labelText){
  LabOptions opt={0};LabReply rep={0};GrafPtr port;
  OSErr e=NavGetDefaultDialogOptions(&opt.api);if(e)return e;
  opt.api.dialogOptionFlags&=~(1UL<<7);LabPString(opt.api.windowTitle,labelText);
- GetPort(&port);e=NavGetFile(NULL,&rep.api,&opt.api,NULL,NULL,NULL,NULL,NULL);SetPort(port);
+ inDialog=1;GetPort(&port);e=NavGetFile(NULL,&rep.api,&opt.api,NULL,NULL,NULL,NULL,NULL);SetPort(port);inDialog=0;
  if(!e){e=rep.api.validRecord?LabSelection(&rep,f):userCanceledErr;NavDisposeReply(&rep.api);}
  return e;
 }
@@ -63,6 +66,18 @@ static int pathFor(FSSpec *f,char *dst){
  return !strpbrk(dst,"\t\r\n");
 }
 #include "Recent.h"
+static void transport(void){
+ /* Keep note editing and Stop available during playback. Do not offer
+    commands that would open a file dialog and starve audio refills. */
+ LabEnable(Go,!channel);
+ LabEnable(Halt,channel!=NULL);
+ for(int i=Load;i<=Down;i++)LabEnable(i,!channel);
+ for(int i=Recent1;i<=Recent3;i++)LabEnable(i,!channel&&prefs.paths[i-Recent1][0]);
+ LabEnable(CheckLinks,!channel);
+ LabEnable(RepairLinks,!channel);
+ LabEnable(Stay,!channel);
+}
+
 static OSErr loadSound(FSSpec *f){
  short ref=0;LONGINT n=0;Ptr data=NULL;Audio audio;
  OSErr e=FSpOpenDF(f,fsRdPerm,&ref);
@@ -142,7 +157,7 @@ static void go(void){
  if(!e)e=SndDoCommand(channel,&cmd,true);
  }
  if(e){stop();msg("Sound Manager could not play this cue.");return;}
- start=TickCount();playing=sel;
+ start=TickCount();playing=sel;transport();
  selectCue(!prefs.stay&&sel+1<count?sel+1:sel);
  msg("Playing. Edit the armed cue or press Escape to stop.");
 }
@@ -150,12 +165,24 @@ static void save(void){
  sheet[0]=0;
  for(int i=0;i<count;i++)sprintf(sheet+strlen(sheet),"%.255s\t%.255s\r",show[i].path,show[i].note);
  FSSpec file;
+ inDialog=1;
  OSErr e=LabSaveDocument("Cue list",sheet,'CuSh','CuLs',&file);
+ inDialog=0;
  if(e)msg(e==dupFNErr?"Choose a new name. Existing file preserved.":"Save canceled or failed.");
- else{dirty=0;msg("Saved a copy. Sound files remain linked.");remember(&file);}
+ else{dirty=0;documentName(&file);msg("Saved a copy. Sound files remain linked.");remember(&file);transport();}
 }
-static OSErr openScore(FSSpec *file){
- if(dirty){msg("Save a copy before opening another show.");return userCanceledErr;}
+int LabMayClose(int interactive){
+ if(inDialog)return 0;
+ if(!dirty)return 1;
+ if(!interactive)return 0;
+ /* A modal question would starve the cooperative audio refill. */
+ if(channel){msg("Stop playback before closing a modified cue list.");return 0;}
+ inDialog=1;int choice=LabAskSave(title);inDialog=0;
+ if(choice==LabSaveFirst)save();
+ return choice==LabDontSave||!dirty;
+}
+static OSErr openScore(FSSpec *file,int interactive){
+ if(dirty&&!interactive){msg("Save a copy before opening another show.");return userCanceledErr;}
  FSSpec f=*file;short ref=0;LONGINT n=0;
  OSErr e=FSpOpenDF(&f,fsRdPerm,&ref);
  if(!e)e=GetEOF(ref,&n);
@@ -170,7 +197,10 @@ static OSErr openScore(FSSpec *file){
   if(k>=Max||!cue_parse(p,temp[k].path,temp[k].note)){msg("Invalid cue list. Current show retained.");return paramErr;}
   k++;p=end;
  }
- memcpy(show,temp,k*sizeof(Cue));count=k;selectCue(0);frames=0;checkLinks(0);remember(file);return noErr;
+ /* Validate first. Saving uses sheet but leaves the parsed candidate in temp. */
+ if(!LabMayClose(interactive))return userCanceledErr;
+ dirty=0;documentName(file);
+ memcpy(show,temp,k*sizeof(Cue));count=k;selectCue(0);frames=0;checkLinks(0);remember(file);transport();return noErr;
 }
 static OSErr appendClip(FSSpec *file,int relink){
  char path[256];
@@ -182,7 +212,6 @@ static OSErr appendClip(FSSpec *file,int relink){
 }
 #include "Drop.h"
 static void action(int id){
- confirm=0;
  if(id==Halt){stop();msg("Stopped.");return;}
  if(id==Go){go();return;}
  if(id==Next||id==Prev){
@@ -201,10 +230,10 @@ static void action(int id){
  if(id>=Recent1&&id<=Recent3){
   Str255 name;FSSpec f;LabPString(name,prefs.paths[id-Recent1]);
   if(!name[0]||FSMakeFSSpec(0,0,name,&f))msg("Recent cue list unavailable. Use Open.");
-  else openScore(&f);
+  else openScore(&f,1);
   return;
  }
- if(id==Load){FSSpec f;if(!choose(&f,"Open cue list"))openScore(&f);return;}
+ if(id==Load){FSSpec f;if(!choose(&f,"Open cue list"))openScore(&f,1);return;}
  if(id==Add||id==Link){
   FSSpec file;
   if(!choose(&file,"Choose a PCM WAV"))appendClip(&file,id==Link);
@@ -221,7 +250,6 @@ static void action(int id){
  dirty=1;frames=0;selectCue(sel);
 }
 static void key(int c){
- confirm=0;
  if(c==27){action(Halt);focus(0);return;}
  if(!editing){
   if(c==13||c==3||c==' ')go();
@@ -243,7 +271,6 @@ static void key(int c){
  LabRefresh();
 }
 static void click(Point p){
- confirm=0;
  if(PtInRect(p,&view)){focus(1);style();TEClick(p,false,text);msg("Return ends editing.");}
  else if(p.h>=16&&p.h<323&&p.v>=92&&p.v<330){
   int i=top+(p.v-92)/34;if(i<count)selectCue(i);
@@ -302,8 +329,13 @@ static void draw(void){
  font(10,0,0xbad1e6);clipped(356,201,W-385,show[ix].path);
  font(10,bold,fg);sprintf(b,"CUE %02d    /    STAGE NOTES",sel+1);label(341,246,b);
  font(10,0,fg);label(W-106,246,"Command-E");
- bevel(339,255,W-354,77,paper,1);style();TEUpdate(&view,text);
+ LabFieldFrame(341,257,W-358,73,editing);style();TEUpdate(&view,text);
  familyFooter(W,H,status,channel?FamilySage:dirty?FamilyHoney:FamilySky);
+ /* TextEdit requires white paper. Restore the window brush before
+    the Control Manager draws the checkbox beside the footer. */
+ unsigned long bg=LabSurface();
+ RGBColor surface={(bg>>16)*257,((bg>>8)&255)*257,(bg&255)*257};
+ RGBBackColor(&surface);
 }
 static unsigned idle(void){
  if(front&&editing){style();TEIdle(text);}
@@ -322,6 +354,7 @@ static unsigned idle(void){
 }
 static pascal OSErr automate(const AppleEvent *a,AppleEvent *reply,long id){
  (void)a;
+ if(inDialog)return errAEEventNotHandled;
  if(id==Next&&sel+1<count)action(Next);
  if(id==Halt)action(Halt);
  char line[272];snprintf(line,sizeof line,"%d\t%s",sel+1,leaf(sel));
@@ -344,7 +377,7 @@ int main(void){
  appFolder(&base);
  const char *initial[]={"::Cues:Bell.wav\tHouse lights to half. Stand by for the opening scene.","::Cues:Crossfade.wav\tBlue wash on the backdrop. Bring up stage left.","::Cues:Curtain.wav\tCurtain call. Fade to black after the final chord."};
  for(int i=0;i<3;i++)cue_parse(initial[i],show[i].path,show[i].note);
- selectCue(0);
+ documentName(NULL);selectCue(0);transport();
  AEEventHandlerUPP ae=NewAEEventHandlerUPP(automate);
  if(ae){
   AEInstallEventHandler('CuSh','read',ae,0,false);

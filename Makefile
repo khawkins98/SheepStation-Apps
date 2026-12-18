@@ -29,6 +29,10 @@ test:
 	build/cue_links
 	cc -std=c11 -Wall -Wextra -Werror tests/monitor_changes.c -o build/monitor_changes
 	build/monitor_changes
+	cc -std=c11 -Wall -Wextra -Werror -Ikit/SheepKit tests/edit_search.c -o build/edit_search
+	build/edit_search
+	cc -std=c11 -Wall -Wextra -Werror -Wno-multichar tests/edit_drop.c -o build/edit_drop
+	build/edit_drop
 	cc -std=c11 -Wall -Wextra -Werror -Ikit/SheepKit tests/Overview/codec.c -o build/overview_codec
 	build/overview_codec
 	cc -std=c11 -Wall -Wextra -Werror -Wno-multichar -Ikit/SheepKit tests/Overview/request.c -o build/overview_request

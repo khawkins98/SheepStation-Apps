@@ -7,10 +7,12 @@ import sys
 
 
 # The managed updater preserves Installed:Vault, including journals.
-# Trust only these two earlier practice packages from a21642a locally.
+# Keep each historical pair in slot order, oldest first.
 prior_vault = (
     ('SheepMonitor', 1, 79213, '6c85ec1f8682d152bc008a996deaf88f2b7839e2b48a13016bc985727e7a2b95'),
     ('SheepMonitor', 2, 79213, '861eeb7b52611ee29a570ad22a5dbc831dff7a8ab428589eab436fffe09b9447'),
+    ('SheepMonitor', 1, 84326, '1cb9e9f6f3d44a5c676e707c873add82acc7249ced99b38b54eb04286473f048'),
+    ('SheepMonitor', 2, 84326, 'c6f2933ef3c5c179796440e7c665ff0f0c1824f600d33e5fb0279d34f8067917'),
 )
 
 def archive(source, version, name='SheepMonitor', creator=b'MnL1'):
@@ -48,6 +50,8 @@ def main(build):
         content = archive(build / (name + '.bin'), version)
         (folder / f'Monitor {version}.shp').write_bytes(content)
         pins.append(' "' + content[-32:].hex() + '"')
+    if [v for _, v, _, _ in prior_vault] != [1, 2] * (len(prior_vault)//2):
+        raise ValueError('Incomplete or reordered Vault pair')
     earlier = [f' "{digest}"' for _, _, _, digest in prior_vault]
     (build / 'MonitorPins.h').write_text('static const char *pins[]={\n' + ',\n'.join(pins) + '\n};\n'
                                          + 'static const char *priorPins[]={\n' + ',\n'.join(earlier) + '\n};\n')

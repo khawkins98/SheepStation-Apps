@@ -37,7 +37,7 @@ Use the Assets checkout at `55a0175df40aaaedac48144a20374377062f75a6` with Git L
 1. Attach `build/update-trial/Sheep Updates.dsk` as read-only media. Copy the entire Sheep Updates folder to a writable test disk. Keep Packages beside Sheep Update.
 2. Open Sheep Update and click the sheep or Update Now. New apps start unchecked. A newer release of an installed app is checked. Select a row and click the sheep or Release Notes (Command-L). Arrows change rows and Space toggles a checkbox.
 3. Choose Install (Command-I). Open Installed (Command-U) to see active versions. In Finder each application and its SheepPkg Receipt live together under Installed in the copied folder. Close applications before replacing them.
-4. For an upgrade trial, use a separate guest with `Upgrade.dsk` instead. It starts with SheepMonitor 1. Install version 5, check again, then choose Installed, Roll Back and Confirm. Escape cancels the prompt. After restoring version 1, Updates offers version 5 again.
+4. For an upgrade trial, use a separate guest with `Upgrade.dsk` instead. It starts with SheepMonitor 1. Install version 6, check again, then choose Installed, Roll Back and Confirm. Escape cancels the prompt. After restoring version 1, Updates offers version 6 again.
 
 Command-R rechecks the local catalog. Escape during a transfer requests cancellation. Completed packages stay installed. Each package has its own staging folder. Final readback and rename are synchronous. If rename recovery fails, inspect the staging and retained folders before retrying. Backups and displaced releases consume space until manually removed.
 
@@ -61,7 +61,16 @@ SheepShell, SheepDisk, WaveDeck, SheepCommander, SheepEdit, Scout, SheepArchive,
 
 To repeat on a disposable clone of the prior illustrated installation, quit SheepPkg and the applications being updated and back up the entire Sheep Updates folder. In Finder copy SheepPkg, Sheep Update, Packages and Previews from the new disc over those four items together. Keep the existing Installed folder, its support files and any preferences. Launch the writable SheepPkg and choose Updates. Expect fourteen checked rows across four pages from the full illustrated release with SheepMonitor 2. A new copy in a different folder has separate receipts.
 
-From the fully installed `a21642a` disc (SHA-256 prefix `d487473f`), expect eleven checked upgrades. SheepShell, WaveDeck and PressView are unchanged. The two practice slots keep their numbers. SheepPkg recognizes those prior receipts and the eleven earlier releases for local verification and rollback only. TimeCapsule 5 also checks the two preserved practice archives and their journal entries against version-specific hashes. From the intermediate `a286e24` installation, expect only TimeCapsule 5. After upgrading, open TimeCapsule, verify both versions, install 1, stage 2, then recover. Check that the journal retains both entries.
+From a complete `707f468` installation, expect thirteen upgrades. Only
+PressView is unchanged. The shared SheepKit build changes application
+forks even for utilities without new commands. Check each release against
+the [catalog](../updates/catalog.py). Historical digests authorize local
+inspection and rollback only.
+
+Keep both numbered Vault packages with the installed journal. TimeCapsule
+accepts the corresponding practice pairs from `a21642a`, `707f468` and
+the current build. Verify both versions, install 1, stage 2, then recover.
+Check that the journal retains both entries.
 
 After guest shutdown, run the [offline checker](../tests/qemu_acceptance.py) with the emulator's SheepShaver tools on PYTHONPATH. Keep both catalogs beside their original packages. This checks every active install and verifies the previous forks and receipts for each changed title.
 
@@ -115,7 +124,7 @@ Two isolated SheepStation guests ran Mac OS 9.2.2 with ROM v02.28. Platinum exer
 
 ### Single-update regression check
 
-In the Platinum upgrade fixture, select all offers, uncheck SheepMonitor and install the other applications. Choose Check Again. SheepMonitor 5 should be the only row, with its checkbox visible and checked. Clear it and click the row name. The highlight and description should remain, with zero selected and Install disabled. Command-I should do nothing. Open Release Notes and return with Escape. The box should still be clear. Press Space to select the upgrade, then install it.
+In the Platinum upgrade fixture, select all offers, uncheck SheepMonitor and install the other applications. Choose Check Again. SheepMonitor 6 should be the only row, with its checkbox visible and checked. Clear it and click the row name. The highlight and description should remain, with zero selected and Install disabled. Command-I should do nothing. Open Release Notes and return with Escape. The box should still be clear. Press Space to select the upgrade, then install it.
 
 Passed on 16 December 2026 in an isolated 9.2.2 guest. After Finder shutdown, independent reads matched both forks and the receipt of each installed app and the SheepMonitor 1 backup.
 
