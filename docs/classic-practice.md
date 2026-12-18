@@ -83,6 +83,28 @@ For a native checkbox, LabKit already flips its value before dispatch.
 Flipping it a second time in the callback would undo the user's click.
 Try the checkbox and its menu equivalent. Each should change the view once.
 
+### Keep the decision beside the files
+
+In a two-pane utility, give the active pane a visible outline and label
+the source and destination. Keep the two columns in place when Tab
+reverses the direction. Move the outline and reverse the arrow. A small
+mark can identify the destination file with the same name, even when it
+sits on a different row. Keep that mark distinct from the selection.
+
+A SheepCommander prototype aligned each pair of fork lengths below the
+panes. Equal bars meant equal lengths. Only a byte comparison could show
+“Bytes match”. Try two files with identical data and one changed resource
+byte. Then change a data byte and check that a comparison which stops
+there leaves the resource fork marked “Unchecked”.
+
+Try copying `Poster` into a folder containing `poster`. An exact-name
+search can miss a conflict that the File Manager catches. In our first
+trial the footer reported the refusal while the main panel still suggested
+Copy. Show the conflict where the user decides what to do next. Use the
+same result to update the row, the guidance, the button and the command.
+Switch rows and back, then change the destination. A warning belongs to
+a file and a destination, never just a row number.
+
 ### Check the feel of a document app
 
 - Group Open, Save and Close in File. Put Undo first in Edit, followed by
