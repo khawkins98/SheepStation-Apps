@@ -147,6 +147,29 @@ Try a query with one more result than fits. Select the last row, toggle
 the pane by mouse and keyboard, then reveal the file in Finder. Check the
 name and scroll position as well as which file Finder selected.
 
+### Let people try a command without losing their draft
+
+An example in a SheepShell worksheet has two parts. Double-clicking
+`ls --forks` puts just the command into the input field. Its explanation
+stays on the page. Return runs it. Mark which rows can be recalled when
+creating them. A line printed by a file may look like a command too.
+
+Keep the draft, transcript and reference material separate. An early
+prototype let people recover a draft after browsing History, yet clicking
+List Forks erased it. The toolbar can run a command directly while the
+input field keeps its text. A temporary guide also needs its own rows.
+Appending examples to a fixed-size transcript eventually pushes out real
+results and changes what Save Log writes.
+
+Type half a command, recall an example, then restore the draft. Try a
+toolbar action. Select output by keyboard, copy it and return to input
+with Escape. Verify the draft after each step. Open History and save
+the log. Compare the saved rows with the same session without browsing.
+
+Try a black system highlight on a dark page. Even when the selected text
+is legible, the edges of a multi-row selection can be hard to see.
+Keep the system highlight and mark the selected row numbers in the margin.
+
 ### Check the feel of a document app
 
 - Group Open, Save and Close in File. Put Undo first in Edit, followed by
