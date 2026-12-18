@@ -4,6 +4,27 @@
 
 WindowPtr LabWindow(void){return &qd;}
 OSErr GetFrontProcess(ProcessSerialNumber *front){(void)front;return noErr;}
+/* Use the real Monitor handler. Supplying fixed process data keeps the
+   reply deterministic and makes a query that resamples observable. */
+static int count=3,paused,bySize,skipped,capped;
+static OSErr error;
+static unsigned long samples=7;
+static char notice[140];
+void LabRefresh(void){}
+static void arrange(void){}
+static void sample(void){samples++;}
+#include "../apps/SheepMonitor/Events.h"
+
+static void checkStatus(void){
+ AppleEvent request={0},reply={0};
+ monitorCommand('paus');
+ captured.writes=0;
+ assert(!monitorEvent(&request,&reply,'stat'));
+ assert(repliedOnce(&reply,"Paused / name / sample 7 / 3 processes / 0 skipped / complete / error 0"));
+ assert(!repliedOnce(&reply,"Paused / name / sample 8 / 3 processes / 0 skipped / complete / error 0"));
+ assert(samples==7&&paused&&!bySize);
+}
+
 static int direct,sends,applied;
 static OSErr fallback(OSType verb,FSSpec *folder){
  direct++;
@@ -20,6 +41,7 @@ static int sendToSelf(void){
  return sendError;
 }
 int main(void){
+ AppleEvent reply={0};
  static const OSType ids[]={1,2,3};
  assert(recordBegin(4,NULL,3,receive)==paramErr);
  assert(recordBegin(4,ids,3,NULL)==paramErr);
@@ -61,10 +83,10 @@ int main(void){
  assert(recordCommand(1,NULL,fallback)==memFullErr);
  replyError=noErr;
  assert(!recordCommand(1,NULL,fallback)&&sends==10&&direct==1);
- assert(!recordResult(NULL,"ok"));
+ assert(!recordResult(&reply,"ok"));
  ticks=4;recordIdle();assert(!arrow);
  frontmost=1;
- assert(!recordResult(NULL,"ok"));
+ assert(!recordResult(&reply,"ok"));
  recordIdle();assert(!arrow);
  ticks=8;recordIdle();recordIdle();assert(arrow==1);
  recordEnd();recordEnd();
@@ -74,5 +96,6 @@ int main(void){
  removeError=memFullErr;recordEnd();
  assert(installed==1&&disposed==2&&!recording.handler);
  assert(!recordCommand(1,NULL,fallback)&&direct==2&&sends==10);
- puts("Recording setup rollback, recursion, no retry and front cursor checks passed");
+ checkStatus();
+ puts("Monitor status reply, recording rollback, recursion, no retry and front cursor checks passed");
 }

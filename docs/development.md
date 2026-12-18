@@ -1,5 +1,8 @@
 # Development conventions
 
+Read the [Mac OS 9 design principles](mac-os-9-design.md) for the behaviors
+people expect from a classic Macintosh application.
+
 Start with the [first app](first-app.md) or [choose a build](start-here.md).
 Keep the [migration checklist](regression.md#application-migration) handy
 when taking a utility into the suite.
@@ -35,9 +38,11 @@ before any Multiversal header, including indirect imports through LabKit.h. It d
 ## UI baseline
 
 - Use standard controls, menus, keyboard equivalents and Navigation Services. Check focus, activation, modified state and quit behavior.
-- Keep both cue names and numbers visible. Distinguish armed from playing with labels as well as color. Ignore a second Go during playback. Stop must remain available while editing.
+- In CueSheet, keep both cue names and numbers visible. Distinguish armed from playing with labels as well as color. Ignore a second Go during playback. Stop must remain available while editing.
 - In Platinum and Onyx, inspect both native surfaces and the fixed light custom content. Test long notes, keyboard-only operation and file cancellation.
 - Store small authored resources with the application. Introduce an optional pinned artwork checkout only when an illustrated target needs it. Require source, license and conversion provenance. Keep large captures, guest media, compiled output and proprietary development files outside Git.
+
+For a first scriptable utility, follow [the recording exercise](recordable-first.md).
 
 ## Choose the tool for the task
 
@@ -60,13 +65,31 @@ and failure handling.
 
 [Cam Henlin’s Retro68 guide](https://henlin.net/2021/12/03/a-simplified-guide-to-development-using-retro68-and-pce-macplus/) combines a build and emulator launch, configures editor includes and sends diagnostics to a host log through an emulated serial port. The guide targets a 68K Mac Plus. Our local print trial adapts the launch pattern to the pinned PowerPC tools and an isolated SheepStation guest.
 
-The maintainer-only UpdateLab wrapper lives outside Git alongside its fixtures. From UpdateLab, run `bash Press/run.sh dayProof01` with a fresh name beginning with day or dark. It rebuilds the extended catalog including PressView, makes a new print disc, rebuilds the emulator and boots the named disposable clone using slot 11. It leaves Finder interaction and app launch to the tester. The script depends on the local boot template, SDK checkout, owned base disks and configured Engine. The portable build remains `CLASSIC_SDK=/path/to/classic-sdk make update-disc`.
+The maintainer-only UpdateLab wrapper lives outside Git alongside its fixtures. From UpdateLab, run `bash Press/run.sh dayProof01` with a fresh name beginning with day or dark. It rebuilds the extended catalog including PressView, makes a new print disc, rebuilds the emulator and boots the named disposable clone using slot 11. It leaves Finder interaction and app launch to the tester. The script depends on the local boot template, SDK checkout, owned base disks and configured Engine. For a portable build, follow the [managed build instructions](start-here.md#2-choose-one-delivery-path). Supply both the pinned Classic SDK and materialized Assets previews.
 
 Prefer the pinned toolchain headers for editor navigation. Keep serial tracing out of shipping apps since a real Macintosh may have a printer attached. The trial uses a host build log, guest screenshots and offline inspection after shutdown. It adds no guest serial output or debugger.
 
 ## Shortening the build and launch cycle
 
 Use [LaunchAPPL shared mode](https://github.com/autc04/Retro68#launchappl-and-the-test-suite) with a disposable development guest. Use a private, empty scratch folder for this guest alone. Quit the previous app and run LaunchAPPLServer from a writable folder with no valuable files named Retro68App or out. Choose Connection > Shared Files and select the scratch share. The pinned Docker image contains the host client. Our PPC server was built separately from [Retro68 source](https://github.com/autc04/Retro68/tree/195f854709fe44307f64953c79a9d30bebcdc0ac/LaunchAPPL). Keep this arrangement out of ordinary installations.
+
+For a terminating test, run `python3 tools/ppc_probe.py` from the Apps
+root to build and inspect a PowerPC MacBinary with the pinned compiler.
+To also execute it with the waiting server, run
+`python3 tools/ppc_probe.py --share /path/to/scratch`. Each invocation
+builds a new random identifier into the [probe](../tests/Probe.c).
+It decodes three mono samples with WaveDeck's decoder, appends the six
+stereo values and identifier to the server's `out` file, then quits.
+This adapts [Retro68's 68K test recipe](https://github.com/autc04/Retro68/blob/195f854709fe44307f64953c79a9d30bebcdc0ac/.agents/skills/retro68-launchapp-test-apps/SKILL.md)
+to PowerPC.
+
+The [runner](../tools/ppc_probe.py) prints the MacBinary path and fork
+hashes. After a successful client exit, it saves stdout in `result.log`
+beside `Probe.bin` under `build/probe-*`. Expect one matching result.
+Check for stale, duplicate or incomplete output if verification fails.
+This checks decoder execution only. Sound, UI and installed fork identity
+need separate tests. The identifier detects stale results in a trusted
+lab and provides no authentication.
 
 After building with `make update-disc`, inspect a file or send it to the waiting guest.
 
@@ -88,6 +111,15 @@ This comparison checks identity against local output. Use trusted inputs. Keep t
 [SheepMonitor](../apps/SheepMonitor/Changes.h) compares visible slots after sorting. Narrow invalidation lets QuickDraw clip drawing during BeginUpdate. Updating the sample and footer still matters when no process changes. The largest partition sets every bar's scale, so even an offscreen process can force a full redraw. Keep ordinary exposure, sort and scrolling paths intact.
 
 To compare pixels, pause, refresh once, capture the window, sort twice without resampling and capture it again. Keep the pointer outside. The client areas matched on Platinum and Onyx at 640 by 480. This checks rendering on those samples. It does not measure live CPU time.
+
+Also open File during live sampling, hold for three seconds and release
+outside the menu. Record sample numbers during the hold and after release.
+Check for catch-up bursts, stray commands and lost input. Pause, sort twice,
+and compare a stable crop before and after a menu covers it. Capture the
+actual menu as evidence. A keyboard command alone bypasses tracking.
+[AppleBridge's G4 notes](https://github.com/LoetLuemmel/AppleBridge/blob/9fbca540518ecb40ce79e927b3aff5af5ec9d22c/docs/OPERATING_NOTES.md#L2905-L2919)
+describe Finder tracking delaying replies. When automating, schedule
+release independently of a response from the guest.
 
 ## REALbasic as a second implementation
 

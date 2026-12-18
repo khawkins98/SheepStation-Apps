@@ -4,8 +4,10 @@ For the [unified disc](updates.md), keep Sheep Update, SheepPkg, Packages and In
 
 The standalone suite retains the manual utility. SheepPkg lets you choose
 a catalog and target, verify a package or install a specific release by hand.
-Its initial target is Installed if present, otherwise the application folder.
-To share receipts with Software Update, choose Installed as the target.
+Standalone SheepPkg starts with Installed if present, otherwise the
+application folder. The unified Advanced view starts without a target.
+Choosing a catalog clears the target. Choose a separate folder for manual
+trials. Command-H selects the dedicated Manual Apps folder described below.
 Finish one install before starting another and check again after switching
 back. Software Update can reject a manually installed release it does not
 recognize.
