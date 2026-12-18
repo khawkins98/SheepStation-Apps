@@ -2,7 +2,7 @@
 
 The update-disc build has one package manager and two entry points. Open **SheepPkg** for Discover or **Sheep Update** for the classic Software Update control panel. Sheep Update is a small launcher that exits after asking the matching sibling SheepPkg to show its panel. Keep both files together. The standard suite still builds the standalone [manual package utility](depot.md) separately.
 
-**SheepFetch 3 through 6** need the matching SheepPkg for the new Command-H handoff.
+For the Command-H handoff, use **SheepFetch 3 or later** with the matching SheepPkg.
 Refresh the manager as well as Packages before upgrading. The [manual inbox](depot.md#try-it-safely)
 lives under Documents. Its downloads never become managed update offers
 through Command-H. A successful integrity check alone cannot establish
@@ -43,7 +43,7 @@ Command-R rechecks the local catalog. Escape during a transfer requests cancella
 
 ## Control panel and schedule
 
-Command-P returns to the panel. Enable automatic checks to scan the adjacent Packages folder every week or choose a day or minute interval under Set Schedule. The minute interval is useful for testing. A check restarts the interval. Sheep Update checks while running and catches up on launch. Quitting leaves no background process. Checks do not install anything. Turn on the extra confirmation to review the selection after clicking Install. Escape cancels the prompt.
+Command-P returns to the panel. Enable automatic checks to scan the adjacent Packages folder every week or choose a day or minute interval under Set Schedule. The minute interval is useful for testing. A check restarts the interval. Keep SheepPkg open in Discover or on the Software Update panel for scheduled checks. An overdue check can run when you return to either view. The Sheep Update launcher exits after opening the panel. Quitting SheepPkg leaves no background process. Checks do not install anything. Turn on the extra confirmation to review the selection after clicking Install. Escape cancels the prompt.
 
 The app stores settings and the schedule timestamp in Sheep Update Prefs beside the application. Keep the whole folder writable. Automatic checks and extra confirmation start off. The download checkbox is disabled because only the [host refresh tool](update-feed.md) retrieves files. The guest sees a local catalog until you supply a new one.
 

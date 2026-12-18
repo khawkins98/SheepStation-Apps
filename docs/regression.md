@@ -53,7 +53,7 @@ An omitted pin is a local consistency check. An explicitly empty pin now fails. 
 
 ## Phase C managed inbox
 
-For the historical SheepFetch 3 test, build the updater from `c921007`. The current disc offers [four upgrades](#phase-c-recovery-results) from that installation.
+For the historical SheepFetch 3 test, build the updater from `c921007`. The [four upgrades](#phase-c-recovery-results) were observed in that trial. For a new run, compare the installed receipts with the versions in the [catalog being tested](../updates/catalog.py).
 
 Use a disposable guest with all fourteen releases from `6edb693` and eight
 ScriptDeck examples in Documents. Follow the [update guide](updates.md#native-family-update).
