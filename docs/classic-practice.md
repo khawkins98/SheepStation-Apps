@@ -215,6 +215,25 @@ with the paused one. Repeat with direct drawing. Match row order and stripe
 parity when comparing captures. Identical settled pixels tell you nothing
 about flicker during refresh. Check that separately while the values change.
 
+### Name the whole behind a percentage
+
+A SheepDisk prototype used tile area for an item's share of a folder
+and a small bar for the split between that item's two forks. Those are
+different comparisons. Keep a key beside the exact counts and name the
+active map in the selection details. A permanent side panel can cost
+enough width to hide the very names people are trying to compare.
+
+Try a file with 31,000 data bytes and 419,000 resource bytes in a folder
+with 3,000,000 bytes overall and 729,000 resource bytes. The file occupies
+15% of the combined map. Switch to resources and reselect it. Its share
+is now about 57%, yet its two counts must stay the same. Hide the split
+bars on single-fork tiles so they cannot be mistaken for a second scale.
+
+On a tall, narrow tile, try wrapping the name at a space before shortening
+it. Reserve room for the percentage and check the smallest tiles too.
+Let someone select a tiny item by typing its name and see the same details
+they would get by clicking it.
+
 ### Make replay independent of the starting view
 
 In [SheepMonitor](recordable-views.md), start in partition order. Record
