@@ -112,6 +112,16 @@ update-disc:
 	python3 -B updates/media.py build/update-trial
 	python3 -B tests/update_catalog.py build/update-trial
 
+.PHONY: edge-test
+edge-test: doctor
+	@mkdir -p build/edges
+	docker run --rm $(DOCKER_USER) --pull=never --platform linux/amd64 --network=none \
+		-v "$(CURDIR):/src:ro" -v "$(CURDIR)/build/edges:/src/build" \
+		-w /src "$(IMAGE)" sh -ec 'cmake -S . -B build -DRUNTIME_PROBES=ON \
+		-DCMAKE_TOOLCHAIN_FILE=/Retro68-build/toolchain/powerpc-apple-macos/cmake/retroppc.toolchain.cmake \
+		-DCMAKE_BUILD_TYPE=Release && cmake --build build --parallel 2 --target EdgeTest_APPL'
+	python3 -B tools/warm.py build/edges/EdgeTest.bin
+
 .PHONY: first-app
 first-app: doctor
 	@mkdir -p build/first-app

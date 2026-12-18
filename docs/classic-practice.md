@@ -148,7 +148,9 @@ A test that starts with a known velocity skips the gesture entirely.
 
 ### Locate the failure in a moving view
 
-In our Mac OS 9.2.2 trials one toy tracked a drag but stopped on release.
+In three Mac OS 9.2.2 throws, one toy's ball changed position but showed
+no sustained motion after release. The captures began after the host sent
+mouse-up, so they cannot establish when the guest sampled the pointer.
 Another counted impacts while the object disappeared near the bottom.
 Both compiled and opened. Test the stages separately to find the fix.
 
@@ -161,8 +163,10 @@ Both compiled and opened. Test the stages separately to find the fix.
 
 Anchor captures to a visible change, such as a marker arriving in the next
 corner. A fixed delay after a keystroke can capture the previous state.
-If the pointer never reached the target or release was interrupted, preserve
-that attempt and repeat from a known state.
+A timeout can mean the guest acted but the reply was lost. Bound any mouse
+hold and ensure release on failure. Inspect the selection, document or saved
+result before repeating a click or keystroke. Preserve the interrupted
+attempt and restore a known state before rerunning the test.
 
 ### Check all four edges of an inset drawing
 
@@ -250,11 +254,16 @@ a specific question, such as which port owns a rectangle. Check the answer
 against the pinned headers and the running PowerPC build. No skill or bridge
 is required for this workflow.
 
-In a small trial, developers using the handbook, Toolbox skill text, or
-both made the same inset drawing mistake. We supplied the skills as reading
-material. We did not test automatic skill discovery. A later trial with
-different models also exposed a gesture failure. These examples tell us
-which checks to add. They cannot establish a winning tool or model.
+In one drawing trial, three agents using the same model, source and build
+helper all made the same inset error. One used the handbook, one read the
+Toolbox skills and one used both. We supplied the skills as reading
+material. This tested neither automatic discovery nor the revised example.
+
+In a separate SheepEdit exercise, two agents used the same guest harness.
+Only one got a pilot automation skill. Both inspected the screen after a
+simulated timeout and saved the expected 20 bytes without duplicate input.
+That supports starting with the existing harness for this task. It says
+little about setting up a guest from scratch.
 
 | What keeps going wrong? | Smallest useful change |
 | --- | --- |
