@@ -190,6 +190,27 @@ Compare the two files byte for byte, including the original run number.
 Cancel a Save dialog, then run the selected script. Check that browsing
 history neither executed the previous script nor changed the next one.
 
+### Give a failed transfer a useful next step
+
+In the SheepFetch trial, importing a file twice made the queue's
+completed count drop. The second import had correctly left the first
+copy alone. Keep the last attempt separate from what you know about
+the file on disk. A count of items tried and waiting stays meaningful
+even when an item takes several attempts.
+
+Offer Retry after a stop or timeout. When a file already exists,
+suggest Verify or another destination. A collision on a temporary
+name says nothing about the destination. If the size check failed
+before hashing, show the size error where the digest verdict would
+usually appear. Group long checksums into aligned blocks and underline
+differences so people can compare them without relying on color.
+
+Import a file, repeat the import and verify the original. Stop a larger
+transfer, select another row and return. Check that the stopped row still
+explains what happened. Retry, compare the saved bytes with the source
+and look for leftover temporary files. A matching digest alone cannot
+tell you whether the final rename succeeded.
+
 ### Check the feel of a document app
 
 - Group Open, Save and Close in File. Put Undo first in Edit, followed by
