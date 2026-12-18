@@ -22,7 +22,10 @@ When asking someone else for alternatives, specify what should vary. In
 our toy trials, the artwork changed across briefs,
 but several authors still chose similar layouts. Ask for one version that
 favors the largest possible work area and one that keeps every action
-visible. Compare the same task in both.
+visible. Give both designs the same two tests. Can someone see the facts
+needed for a decision together? Can they tell what the next command will
+do? A useful comparison may earn its place even when the command that
+acts on it belongs in a menu.
 
 | Responsibility | Where to put it | What to avoid |
 | --- | --- | --- |
@@ -225,6 +228,19 @@ where the file went only after the final rename succeeds. Change the
 target and make sure the new folder never inherits the old confirmation.
 Test with a single damaged resource byte, then a good copy and a duplicate.
 Compare both restored forks, type, creator, stable flags and dates.
+
+### Keep a failed check with the package
+
+In a package installer, show the selected release, installed version and
+rollback version together. Selecting release 3 can mean “install 3” while
+Roll Back would restore version 1 from the receipts for that title. Name
+the version Roll Back will restore.
+
+Try installing 1, upgrading to 2 and checking a damaged 3. Switch rows,
+return to 3 and roll back. The success message belongs to the rollback.
+Keep the failed check beside 3 and dim Install for that row. Leave Verify
+available so the user can check a replacement. Even after a successful
+Verify, check the bytes again at install time.
 
 ### Check the feel of a document app
 
