@@ -18,6 +18,11 @@ For a custom view, sketch two ways to arrange the same task before choosing
 one. For example, try the status beside the action and then above the content.
 Compare both at 640 × 480 with the longest message and a different theme.
 Keep the version that leaves the next action clear and the content visible.
+When asking someone else for alternatives, specify what should vary. In
+our toy trials, the artwork changed across briefs,
+but several authors still chose similar layouts. Ask for one version that
+favors the largest possible work area and one that keeps every action
+visible. Compare the same task in both.
 
 | Responsibility | Where to put it | What to avoid |
 | --- | --- | --- |
@@ -25,6 +30,38 @@ Keep the version that leaves the next action clear and the content visible.
 | Commands | Share one action between menu, control and keyboard. Derive availability from the selection, focus and busy state. | Making the user click an unavailable command to learn why it cannot run. |
 | Window and events | Use [LabKit](../kit/SheepKit/LabKit.c) for activation, event dispatch, native controls and invalidation. Use [document hooks](development.md#boundaries) for close decisions and cleanup. | Disposing a window while callbacks can still draw into it, or handling Quit differently from the close box. |
 | Drawing | Paint from current state. Use [Appearance colors and standard controls](../kit/SheepKit/LabKit.h) for the interface. Use custom drawing for content such as the [Monitor chart](../apps/SheepMonitor/Monitor.c). | Drawing a fake system button, or pairing a fixed foreground with an unpredictable themed background. |
+
+### Make the next action obvious
+
+Consider a player that can be stopped, playing or paused. Keep the current
+state in the application. Give the primary button and its File menu item
+the same command ID. Use a single state value so playback cannot be both
+paused and playing. Derive their titles and the availability of Stop from
+that state. A timer reaching the end of playback should update the controls
+just as a click on Stop would.
+
+```c
+enum { PlayPause = 1, StopPlayback };
+typedef enum { Stopped, Playing, Paused } PlaybackState;
+
+static void syncPlayback(PlaybackState state)
+{
+    const char *title = state == Playing ? "Pause" :
+                        state == Paused ? "Resume" : "Play";
+    LabTitle(PlayPause, title);
+    LabEnable(StopPlayback, state != Stopped);
+}
+```
+
+[LabTitle and LabEnable](../kit/SheepKit/LabKit.c) update the matching File
+menu entries too. Reserve room for the longest title. Keep a custom shortcut
+on the same command path. Reading the button title to decide what to do
+makes a label change capable of changing behavior.
+
+For a native checkbox, LabKit already flips its value before dispatch.
+[EdgeTest](../tests/EdgeTest.c) reads `LabValue(Direct)` and redraws.
+Flipping it a second time in the callback would undo the user's click.
+Try the checkbox and its menu equivalent. Each should change the view once.
 
 ### Check the feel of a document app
 
@@ -109,6 +146,24 @@ from distinct guest ticks, handle a zero interval and clear stale motion
 after a deliberate hold. Compare the on-screen result with the model.
 A test that starts with a known velocity skips the gesture entirely.
 
+### Locate the failure in a moving view
+
+In our Mac OS 9.2.2 trials one toy tracked a drag but stopped on release.
+Another counted impacts while the object disappeared near the bottom.
+Both compiled and opened. Test the stages separately to find the fix.
+
+| Observation | Check next |
+| --- | --- |
+| The object follows the hand but stops at mouse-up | Compare the last distinct sample times, positions and release velocity. Repeat with a short flick and a deliberate hold. |
+| A built-in launch works but a drag fails | Compare the initial velocities from the two input paths. A working launch alone cannot validate a drag. |
+| The count changes while the object is missing | Pause at each boundary. Compare direct and buffered drawing with the same state and clip. |
+| A whole field disappears in a capture | Check adjacent frames and a settled repaint. A capture between erase and redraw cannot establish persistent corruption or its cause. |
+
+Anchor captures to a visible change, such as a marker arriving in the next
+corner. A fixed delay after a keystroke can capture the previous state.
+If the pointer never reached the target or release was interrupted, preserve
+that attempt and repeat from a known state.
+
 ### Check all four edges of an inset drawing
 
 If a chart or sprite vanishes near the right or bottom edge, check which
@@ -186,8 +241,30 @@ and the disc ejected. Keep host-only actions optional and check the
   is useful when a click succeeds but a drag fails. Verify the resulting
   document state and arrange a bounded release before automating a hold.
 
-These are reading suggestions. No skill, bridge or extra service is required.
-When a mistake recurs, add the smallest check that would have caught it.
-If the check exists but contributors miss it, link it from the task they
-start with. Consider a skill pointing to the same guide only if discovery
-still fails across different changes. Keep the technical rule in one place.
+### When to use a skill
+
+Start with the task and a working example. For a first native window, read
+[SheepCount](../examples/SheepCount/SheepCount.c). For an inset view, run
+[EdgeTest](regression.md#quickdraw-edges). Use the references above to answer
+a specific question, such as which port owns a rectangle. Check the answer
+against the pinned headers and the running PowerPC build. No skill or bridge
+is required for this workflow.
+
+In a small trial, developers using the handbook, Toolbox skill text, or
+both made the same inset drawing mistake. We supplied the skills as reading
+material. We did not test automatic skill discovery. A later trial with
+different models also exposed a gesture failure. These examples tell us
+which checks to add. They cannot establish a winning tool or model.
+
+| What keeps going wrong? | Smallest useful change |
+| --- | --- |
+| People disagree about the intended behavior | Put one example and its expected result in the design guide. |
+| People know the rule but still ship the bug | Add a failing case to a host test or a repeatable guest exercise. |
+| Two apps implement the same proven behavior | Consider moving that behavior and its tests into SheepKit. |
+| People miss an existing check | Link it from the task entry point. If fresh contributors still miss it, try a short skill that routes to the same check. |
+
+To evaluate a proposed skill, give fresh contributors the same task, source,
+time and tool permissions. Record whether they found the check, what they
+changed because of it and whether the defect survived. Assess the running
+app separately from the work needed to build it. Record any coordinator
+intervention. Keep the technical rule in one place.

@@ -10,6 +10,11 @@ The [original consolidation](consolidation.md) and [family review](family-review
 are snapshots. Their earlier version numbers and open experiments describe
 those builds.
 
+Building an interactive view? Start with [native command state](classic-practice.md#make-the-next-action-obvious)
+and [gesture and redraw checks](classic-practice.md#locate-the-failure-in-a-moving-view).
+For guidance on [when to use a skill](classic-practice.md#when-to-use-a-skill),
+start with the problem you want it to catch.
+
 ## 1. Identify the source
 
 Start new work on a branch from freshly fetched `origin/main` in the
