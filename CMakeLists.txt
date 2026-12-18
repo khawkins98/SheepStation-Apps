@@ -26,6 +26,10 @@ include(family.cmake)
 
 option(RUNTIME_PROBES "Build private classic runtime probes" OFF)
 if(RUNTIME_PROBES)
+configure_file(kit/SheepKit/Standard.r EdgeTestSize.r COPYONLY)
+add_application(EdgeTest tests/EdgeTest.c "${CMAKE_CURRENT_BINARY_DIR}/EdgeTestSize.r" TYPE APPL CREATOR EdT1)
+target_link_libraries(EdgeTest LabKit)
+
 add_application(SystemProfile tests/SystemProfile.c tests/Monitor.r kit/SheepKit/LabKit.c kit/SheepKit/Edit.c TYPE APPL CREATOR SyP1)
 target_include_directories(SystemProfile PRIVATE kit/SheepKit)
 target_link_libraries(SystemProfile AppearanceLib NavigationLib)

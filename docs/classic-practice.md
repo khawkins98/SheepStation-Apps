@@ -14,6 +14,11 @@ through the first launch, success, cancellation and recovery. Which command
 is the user expecting? Which control owns the next keystroke? What can the
 user still undo? Test those answers with the keyboard as well as the mouse.
 
+For a custom view, sketch two ways to arrange the same task before choosing
+one. For example, try the status beside the action and then above the content.
+Compare both at 640 × 480 with the longest message and a different theme.
+Keep the version that leaves the next action clear and the content visible.
+
 | Responsibility | Where to put it | What to avoid |
 | --- | --- | --- |
 | Document and selection | Keep content, dirty state, selection and undo with the app. Validate new input before replacing them. | Letting a failed open, rejected drop or cancelled dialog reset a document. |
@@ -93,6 +98,39 @@ interrupt callback. See [SheepMonitor's repaint check](development.md#repainting
 [CueSheet's refill rules](stream.md) and [Inside Macintosh: Sound](https://vintageapple.org/inside_r/pdf/Sound_1994.pdf).
 For drawing alternatives, compare [Pit's regions and offscreen lesson](https://td5.390er.de/macintosh-think-c-full-power-tutorial/lesson-16-quickdraw-shapes-regions-offscreen/)
 with [Imaging With QuickDraw](https://vintageapple.org/inside_r/pdf/Imaging_With_QuickDraw_1994.pdf).
+
+### Check what happens after mouse-up
+
+For a fling, test a short flick, a slow drag and a hold before release.
+Watch the object after the pointer stops. A loop can poll the same position
+many times during one tick. A fixed number of polls can therefore hold
+only one timestamp and give a moving hand zero velocity. Keep samples
+from distinct guest ticks, handle a zero interval and clear stale motion
+after a deliberate hold. Compare the on-screen result with the model.
+A test that starts with a known velocity skips the gesture entirely.
+
+### Check all four edges of an inset drawing
+
+If a chart or sprite vanishes near the right or bottom edge, check which
+port owns each coordinate. A 320 × 176 buffer with a zero origin ends at
+(320, 176), even if the field starts at (24, 48) in the window. Using the
+window rectangle for both sides of the copy can sample outside the buffer.
+A centered object can look fine while the edges are missing.
+
+[EdgeTest](../tests/EdgeTest.c) draws in buffer coordinates, restores the
+window port and device, then copies into the inset destination. It leaves
+the window's update clip in place. If allocation or locking fails, it draws
+the same scene directly at the window offset. Its source and destination
+use QuickDraw's top, left, bottom, right field order.
+
+```c
+static const Rect source = {0, 0, 176, 320};
+static const Rect field = {48, 24, 224, 344};
+```
+
+[Run the four-corner check](regression.md#quickdraw-edges) with both paths.
+A simulation test can verify the object's position while the pixels are
+still wrong.
 
 ### Make replay independent of the starting view
 
