@@ -8,6 +8,8 @@
   app, read [development conventions](docs/development.md) and its entry
   in [the family guide](docs/family.md). Keep changes local until two
   callers need a shared API.
+- For a UI change, use the [classic Mac design and theme checks](docs/classic-practice.md#design-the-window-before-drawing-it)
+  before laying out controls and again when reviewing the working app.
 - For recordable commands, Apple Event replies or host doubles, start
   with [the recording exercise](docs/recordable-first.md).
 - Run `make test`, the affected build and its [verification and guest

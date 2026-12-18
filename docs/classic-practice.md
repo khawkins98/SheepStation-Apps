@@ -4,6 +4,63 @@ Use this page when a feature works once and you want to know what might break.
 Start a new utility with [SheepCount](first-app.md). For build selection and
 release evidence, use [Start here](start-here.md).
 
+## Design the window before drawing it
+
+Start with one task a person can finish without knowing a shortcut. Walk
+through the first launch, success, cancellation and recovery. Which command
+is the user expecting? Which control owns the next keystroke? What can the
+user still undo? Test those answers with the keyboard as well as the mouse.
+
+| Responsibility | Where to put it | What to avoid |
+| --- | --- | --- |
+| Document and selection | Keep content, dirty state, selection and undo with the app. Validate new input before replacing them. | Letting a failed open, rejected drop or cancelled dialog reset a document. |
+| Commands | Share one action between menu, control and keyboard. Derive availability from the selection, focus and busy state. | Making the user click an unavailable command to learn why it cannot run. |
+| Window and events | Use [LabKit](../kit/SheepKit/LabKit.c) for activation, event dispatch, native controls and invalidation. Use [document hooks](development.md#boundaries) for close decisions and cleanup. | Disposing a window while callbacks can still draw into it, or handling Quit differently from the close box. |
+| Drawing | Paint from current state. Use [Appearance colors and standard controls](../kit/SheepKit/LabKit.h) for the interface. Use custom drawing for content such as the [Monitor chart](../apps/SheepMonitor/Monitor.c). | Drawing a fake system button, or pairing a fixed foreground with an unpredictable themed background. |
+
+### Check the feel of a document app
+
+- Group Open, Save and Close in File. Put Undo first in Edit, followed by
+  the standard clipboard commands. Group search commands separately after
+  those. Disable Cut, Copy and Clear without a selection. Select text, use Clear,
+  then Undo. Check that the selection returns and the Clipboard stays intact. Try shortcuts from
+  both the document and a search field. See [Apple's standard menus, figures
+  4-72 and 4-73](https://vintageapple.org/inside_r/pdf/Human_Interface_Guidelines_1992.pdf#page=134).
+- Fit the smallest supported desktop first. Align labels and fields, leave
+  room for the focus ring and measure text in the actual font. Try a long
+  filename and the longest status, including a failure. Use an ellipsis to
+  shorten a title if needed. Keep the recovery action visible.
+- Give the active field a visible focus cue. Switch windows and back. The
+  caret and ring should agree with where typing goes. Escape should leave
+  an auxiliary field without changing the document. See [Apple's focus
+  example](https://dev.os9.ca/techpubs/mac/pdf/HIGOS8Guidelines.pdf#page=66).
+- For Finder drops, outline only an eligible destination. Clear the outline
+  on exit and cancellation. Recheck on release, then share Open's content
+  validation. Metadata alone cannot prove a file is usable. See [Apple's
+  Drag Manager article in develop 16](https://vintageapple.org/develop/pdf/develop-16_9312_December_1993.pdf#page=69).
+
+### Compare Platinum and Kaleidoscope
+
+Use the same binary and data. Match the resolution before comparing layout.
+Take a second pass at 640 × 480. Repeat the same task under Platinum and
+Onyx, recording any unexpected difference in behavior as well as appearance.
+
+1. Inspect the active and inactive title bar, menus, button faces, disabled
+   labels, scroll bars, field frames and focus cues. These should follow
+   the system where supported. Registering with Appearance does not theme
+   arbitrary QuickDraw pixels.
+2. Check the deliberately fixed areas separately. A white document, a chart
+   or an illustration may stay light on Onyx. Keep text and background
+   together, provide a label for each color cue, and inspect selection,
+   borders and the transition to the surrounding window.
+3. Try the task with the Control Strip moved, a window covering part of
+   the content and a long document. Check the result after exposure.
+   Save comparable evidence of normal, focused, disabled and failure states.
+   Note the actual theme, resolution and remaining exceptions. One scheme
+   cannot establish compatibility with every Kaleidoscope installation.
+
+These are review criteria. Existing apps vary in how far they meet them.
+
 ## Checks worth doing by hand
 
 ### A button should let you change your mind
