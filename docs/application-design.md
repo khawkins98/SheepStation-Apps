@@ -71,3 +71,16 @@ button. Repeat with the keyboard. In the first trial shortcuts worked while
 the window layer swallowed document clicks. The revised shared handler
 recognized the application's own palettes and kept the document as their
 command target. Repeat this check after switching through Finder.
+
+## Let the content give the player its character
+
+WaveDeck keeps native transport buttons and gives the waveform, time display
+and peak bars their own colors. The controller works with the playlist and
+meters closed. A playlist click changes tracks, and Previous and Next provide
+the same path in the main window. Auditioning a selection stops at its end
+even when the user has asked to play whole tracks in sequence.
+
+Set the text color again after painting a custom bar. In the first build
+the last dark meter segment also colored the percentages. Test a quiet
+passage as well as a loud one. Validate sound separately from the animated
+meter. WaveDeck can show the right source peaks while the output has gaps.
