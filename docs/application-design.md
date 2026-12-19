@@ -180,3 +180,21 @@ Test copying by pasting into another application after quitting the
 sender. Check every retained byte against an export, including text on
 other pages. If the result was shortened, tell the user how much was
 kept before they rely on the copy.
+
+## Keep the evidence of a batch on screen
+
+A progress bar can reach the end of one package while eleven others
+remain. Name the unit for each indicator. Sheep Update gives the bar to
+the current file and the count to the whole job. Count an installation
+only after its receipt and files have been committed.
+
+Keep checking separate from installing. Stopping a check changes no
+applications. Stopping an install can leave earlier work in place. Show
+which item stopped, what finished and what was skipped. Leave this
+information available until the user decides to move on. A scheduled
+refresh should wait while someone is reading a failure.
+
+Try a batch larger than the visible list, with gaps in the selection.
+After cancelling, page back to the earliest completed item. Verify it
+independently in Installed. After retrying, distinguish the last batch
+from everything installed over several runs.
