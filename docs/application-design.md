@@ -235,3 +235,22 @@ Test the time between preview and confirmation. Move a required file
 aside in Finder on a disposable disk, then return to the application.
 Check that the operation stops, the earlier copies survive and a new
 preview works after the file returns.
+
+## Keep the evidence when the view changes
+
+Try collecting two files named Proof in Favorites. In their original folders
+the names made sense. In one list the rows can look identical, right down
+to the byte counts. Show the relative paths where the files come together.
+Keep the selected path visible and use it to identify the row across pages.
+
+A missing file deserves a selectable row. Leave its current size blank.
+Zero means the file exists and the fork is empty. Put the earlier values
+in a clearly marked baseline column or inspector. When the user accepts
+the current scan, drop missing rows and clear any selection that depended
+on them.
+
+Give the scanning tool and report reader the same shortcut and the same
+definition of what needs review. Try stepping across a page boundary
+and back to the beginning. Make the destination visible on each step.
+The report describes a past scan. Opening one cannot establish that the
+files are still there or that a document will print correctly.
