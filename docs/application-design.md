@@ -1,6 +1,6 @@
 # SheepStation Macintosh application design guide
 
-Working draft for the application family. Start with the [Mac OS 9 principles](mac-os-9-design.md) and the [classic development checks](classic-practice.md). The guidance here describes design choices to test. It does not promise a shared palette implementation.
+Working draft for the application family. Start with the [Mac OS 9 principles](mac-os-9-design.md) and the [classic development checks](classic-practice.md). These local trials share palette handling in SheepKit. Check the target branch for available helpers before porting a design.
 
 ## Make the family recognizable
 
@@ -24,9 +24,9 @@ Design for a desk with room beside the document. For sustained inspection, use o
 
 An application can have several palettes when each answers a different question. For example, a transfer queue could have an inspector for the selected file and a rate meter for all transfers. Changing rows changes the inspector while the meter keeps its history. Open extra palettes on demand, stagger their initial positions and let each remember its own visibility and location. Give each a named Show or Hide command in the Window menu when there are several. Closing one leaves the others and the work running.
 
-### A palette is a view of the same selection
+### An inspector follows the document selection
 
-Keep one selection and one owner for each command. Draw the inspector from the same snapshot as the list. Exposing a covered window should not read the disk again. When a scan clears a selection, clear its details too. If you preview the largest item, distinguish it from the selected item.
+For an inspector, keep one selection and one owner for each command. A reference window such as a dictionary can have [its own selection](#name-the-target-of-each-action). Draw the inspector from the same snapshot as the list. Exposing a covered window should not read the disk again. When a scan clears a selection, clear its details too. If you preview the largest item, distinguish it from the selected item.
 
 Give the palette a name and a discoverable menu command. Closing its box should leave the document open. Move the palette by its title bar, change selection with the keyboard and check the title, numbers and next command. Switch to Finder and back. A utility window must not hover over another application or make a second copy of the selection.
 
@@ -161,3 +161,22 @@ selected line numbers independently of the system highlight.
 Keep history in memory unless someone explicitly requests persistence.
 On relaunch it makes sense to restore an open History window with no
 commands in it. A saved transcript can still contain private paths.
+
+## Name the target of each action
+
+In ScriptDeck, someone can select Answer, review a previous rehearsal
+and look up a SheepDisk command at the same time. Run uses Answer.
+Save Result and Copy Result use the numbered rehearsal. Copy Name
+takes the selected dictionary verb. Keep these selections independent
+and show the target next to the action it governs.
+
+At 640 × 480, a floating dictionary hid part of the selected name and
+Copy Result. Showing four commands per page instead of six left both
+visible. Try the overlap with real data before adding another view.
+Check that a failed lookup clears the old commands and leaves the
+script and its reports alone.
+
+Test copying by pasting into another application after quitting the
+sender. Check every retained byte against an export, including text on
+other pages. If the result was shortened, tell the user how much was
+kept before they rely on the copy.
