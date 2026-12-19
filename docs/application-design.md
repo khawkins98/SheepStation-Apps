@@ -217,3 +217,21 @@ Repeat the same cue with the monitor open and closed. Compare captured
 audio across those runs and separately against the source. Two matching
 outputs can share the same playback error. Test a streamed clip too,
 since drawing and refilling buffers share the application event loop.
+
+## Make the preview agree with the action
+
+In a version browser, selecting an older entry should leave the current
+installation alone. Show both entry numbers. When a restore preview
+takes over, highlight the actual source and name the proposed destination.
+Cancel should bring back the previous selection. Avoid putting a second
+write command under the pointer when the confirmation button disappears.
+
+Keep receipt information distinct from a fresh file check. Two versions
+of SheepMonitor in the practice Vault have identical data and resource
+fork lengths. Their contents differ in both forks. A version label and
+a byte count cannot identify the copy the user reviewed.
+
+Test the time between preview and confirmation. Move a required file
+aside in Finder on a disposable disk, then return to the application.
+Check that the operation stops, the earlier copies survive and a new
+preview works after the file returns.
