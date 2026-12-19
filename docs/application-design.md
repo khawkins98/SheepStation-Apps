@@ -84,3 +84,18 @@ Set the text color again after painting a custom bar. In the first build
 the last dark meter segment also colored the percentages. Test a quiet
 passage as well as a loud one. Validate sound separately from the animated
 meter. WaveDeck can show the right source peaks while the output has gaps.
+
+## Show exactly what typing will replace
+
+In SheepEdit, Find can sit in front while the document owns the keyboard.
+Give only one text field the caret. After Return, show the selected source
+text even when the palette is still in front. Try typing one character,
+cancel Save a Copy, then Undo. Check the original selection and the text
+together. Repeat after hiding Find while typing a query.
+
+A correct line number and byte count missed two failures on both Platinum
+and Onyx. Updating button titles during every palette paint left the source
+partly blank. Move control changes to the code that changes the query or
+mode. Then a front palette made the selection invisible even though typing
+replaced it. Track application activity across the document and its own
+palettes, and decide separately which editor receives the keystroke.
