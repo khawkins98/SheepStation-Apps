@@ -1,7 +1,8 @@
 # Contributing to SheepStation Apps
 
 Read the [Mac OS 9 design principles](docs/mac-os-9-design.md) for the behaviors
-people expect from a classic Macintosh application.
+people expect from a classic Macintosh application. Use the
+[SheepStation design system](docs/application-design.md) to choose components and review the result.
 
 Read the [development guide](docs/start-here.md) for the pinned toolchain and
 test paths. New to SheepKit? [Build a small utility](docs/first-app.md)

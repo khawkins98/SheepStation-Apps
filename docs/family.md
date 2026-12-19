@@ -2,13 +2,12 @@
 
 The [family targets](../family.cmake) share a single copy of SheepKit. Most use the ordinary LabKit event loop. SheepEdit uses the same document hooks as CueSheet. These are PowerPC classic Toolbox builds. Use a disposable writable copy of the complete folder for write tests, and close applications before replacing their files. Open only trusted packages, lists and scripts.
 
+The separate [SheepOverview experiment](sheep-overview.md) switches applications and cooperating documents. It is a private build outside the managed suite.
+
 ## Shared design
 
-[Family.h](../kit/SheepKit/Family.h) adds an optional heading, dividers, keyed legend and status strip to LabKit. Thirteen managed applications use the shared heading. PressView uses ClassicUI. See the [whole-family review](family-review.md) for the application scorecard and the distinction between managed and standalone builds.
+Use the [SheepStation design system](application-design.md) for layout, appearance and window behavior. [Family.h](../kit/SheepKit/Family.h) supplies headings, dividers, a keyed legend and a status strip for LabKit applications. PressView uses ClassicUI.
 
-- Use the application's own 32-pixel Finder icon, a Geneva title and a smaller task or mode label. Bound both lines by the first native button. Keep menus, input, scroll bars and buttons native.
-- Resolve the window background and chrome text through Appearance at paint time. Use paired colors inside instruments. Mint marks commands and the left channel, honey marks guidance and the right channel. Disk blue and sage repeat in the legend and fork meter. Use text or position alongside color.
-- Keep playback and scan redraws relative to the live content rectangle. A compact window needs its own invalidation coordinates. Test both a 640 by 480 desktop and a larger one with Platinum and Onyx before adopting a layout more broadly.
 - The terminal starts with a few examples. Help lists the full command set. Disk map percentages refer to the current folder and fork filter, rounded separately. Small tiles omit details. Select one to read its fork sizes below. WaveDeck uses a time ruler and a TickCount estimate of playback position. Space plays or stops. The ruler does not seek.
 
 The 16 December 2026 trial used disposable Mac OS 9.2.2 guests with ROM v02.28. Platinum at 1024 by 768 and Onyx at 640 by 480 exercised the console, the measured-tree handoff and playback display. The Onyx reminder obscured some lower controls. The final narrow-tile adjustment ran on Platinum. Audio used the dummy driver. Audibility and real PowerPC timing remain unmeasured.

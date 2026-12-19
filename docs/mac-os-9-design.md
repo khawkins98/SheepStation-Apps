@@ -7,7 +7,7 @@ they press the key.
 
 These eight principles are a design guide for SheepStation Apps. They
 describe the experience we want. Individual applications support different
-parts of it. For implementation examples, tests and original Apple manuals,
+parts of it. The [SheepStation design system](application-design.md) translates these principles into window and component choices. For implementation examples, tests and original Apple manuals,
 see [Building for the classic Mac](classic-practice.md).
 
 ## Design for the late Mac OS 9 desktop

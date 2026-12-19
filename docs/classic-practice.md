@@ -425,7 +425,8 @@ enough width to hide the very names people are trying to compare.
 Try a file with 31,000 data bytes and 419,000 resource bytes in a folder
 with 3,000,000 bytes overall and 729,000 resource bytes. The file occupies
 15% of the combined map. Switch to resources and reselect it. Its share
-is now about 57%, yet its two counts must stay the same. Hide the split
+is now about 57%, yet its two counts must stay the same. Inside the file
+itself, resources account for 93% of its bytes. Hide the split
 bars on single-fork tiles so they cannot be mistaken for a second scale.
 
 On a tall, narrow tile, try wrapping the name at a space before shortening
