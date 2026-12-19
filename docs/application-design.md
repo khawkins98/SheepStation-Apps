@@ -116,3 +116,17 @@ Close the inspector and try the same action. Direction, refusals and the
 outcome still belong in the working window. A name conflict should stay
 visible when you return to that row, until the folder contents are read
 again. A second attempt must never silently replace the existing file.
+
+## Explain what the numbers describe
+
+SheepArchive lists a parcel with zero resource bytes. Its File Information
+palette can show 2,934 resource bytes for the enclosed application at the
+same time. Label the folder columns and the inspector so the reader knows
+which object each describes. Keep the disk measurements stable across a
+verification.
+
+Distinguish a written checksum, a successful read-back and a failed check.
+When the main window says a check failed, reopen the inspector. It should
+explain the failure and withhold the damaged contents. An invitation to
+verify an unchecked file would contradict the result. Change the selection
+and check that the warning stays behind.
