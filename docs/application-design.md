@@ -130,3 +130,16 @@ When the main window says a check failed, reopen the inspector. It should
 explain the failure and withhold the damaged contents. An invitation to
 verify an unchecked file would contradict the result. Change the selection
 and check that the warning stays behind.
+
+## Separate a search from its results
+
+Scout saves the criteria that produced the list. Export writes the matches
+visible at that point. Give the two commands distinct names. State the
+scope beside the saved searches so the user knows which folder will be
+read. On recall, update the field, channel, checkbox and counts together.
+
+Test both palettes at once. Scout's first compact layout covered the names
+and part of Show in Finder. Shortening Preview and moving Saved Searches
+over secondary columns kept the names and primary action accessible.
+Close Preview and check the scroll origin and selection. Cache the sample
+on selection changes and keep file reads out of the paint callback.
