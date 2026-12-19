@@ -143,3 +143,21 @@ and part of Show in Finder. Shortening Preview and moving Saved Searches
 over secondary columns kept the names and primary action accessible.
 Close Preview and check the scroll origin and selection. Cache the sample
 on selection changes and keep file reads out of the paint callback.
+
+## Let people try a command without losing their place
+
+SheepShell's Commands and History palettes put a line into the prompt.
+Return runs it. Down brings back the draft that was there before the
+first recall. Browsing several examples in succession must preserve
+that same draft. A toolbar command that runs immediately should leave
+the draft alone too.
+
+Keep examples and history out of the finite transcript while browsing.
+Save the log with History open and compare it with a known session.
+Check both focus and content by copying a selected row, pasting it into
+the prompt and confirming that nothing ran. On a dark worksheet mark
+selected line numbers independently of the system highlight.
+
+Keep history in memory unless someone explicitly requests persistence.
+On relaunch it makes sense to restore an open History window with no
+commands in it. A saved transcript can still contain private paths.
