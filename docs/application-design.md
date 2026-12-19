@@ -198,3 +198,22 @@ Try a batch larger than the visible list, with gaps in the selection.
 After cancelling, page back to the earliest completed item. Verify it
 independently in Installed. After retrying, distinguish the last batch
 from everything installed over several runs.
+
+## Keep a live instruction independent of the next edit
+
+A stage operator can be listening to cue 1, editing cue 2 and looking
+for a replacement file for cue 3. Give each action a clear target. In
+CueSheet the running order marks Live and Armed separately. The note
+editor belongs to Armed. The monitor follows Live until playback ends,
+then returns to Armed. Selecting a row never starts playback.
+
+A useful monitor answers a question the document cannot keep in view.
+Here it preserves the current stage direction while the operator types
+the next one. Make the time source clear. A countdown based on guest
+ticks estimates remaining clip time. It cannot tell when a speaker
+will fall silent.
+
+Repeat the same cue with the monitor open and closed. Compare captured
+audio across those runs and separately against the source. Two matching
+outputs can share the same playback error. Test a streamed clip too,
+since drawing and refilling buffers share the application event loop.
