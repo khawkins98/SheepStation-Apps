@@ -57,3 +57,17 @@ In the revised SheepDisk trial on SheepStation with Mac OS 9.2.2, bringing the v
 Test the worst placement with two views open. At 640 × 480 the first inspector covered Stop. Moving the document up, placing the inspector below both command rows and putting a shorter meter under the queue kept those commands reachable. Some columns still required moving a palette. At 1024 × 768 both views fit beside the document. On Platinum and Onyx a moved meter remained visible after closing the inspector and relaunching.
 
 Give each window a clear owner for its numbers. Transfer Info followed one row. Rate Meter counted incoming bytes across attempts, including bytes later rejected, and excluded local verification. A separate test build paused an import after one MiB. The meter showed zero and explained the wait while the inspector kept the byte count. Escape and Retry still worked. A stalled operation is a useful time to test both the information and the controls.
+
+## Keep the selection when the list moves
+
+In SheepMonitor the selected process moved from last to second after sorting.
+Both inspectors followed it by process serial number. When it quit, both
+views cleared. The next process needs its own history even if it has the
+same name. Show the unit and interval the system actually supplies. A
+change in active ticks alone cannot establish CPU utilization.
+
+With every utility window open, click a new row once and operate a native
+button. Repeat with the keyboard. In the first trial shortcuts worked while
+the window layer swallowed document clicks. The revised shared handler
+recognized the application's own palettes and kept the document as their
+command target. Repeat this check after switching through Finder.
