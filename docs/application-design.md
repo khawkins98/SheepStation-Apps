@@ -1,0 +1,51 @@
+# SheepStation Macintosh application design guide
+
+Working draft for the application family. Start with the [Mac OS 9 principles](mac-os-9-design.md) and the [classic development checks](classic-practice.md). The guidance here describes design choices to test. It does not promise a shared palette implementation.
+
+## Make the family recognizable
+
+A disk inspector and a music player have different jobs. Both should make it obvious what is selected, what is happening and what a command will affect. Give them the same interaction conventions and let the content give each its own character.
+
+- Start with system windows, menus, fonts, controls and selection behavior. Check inactive windows, disabled controls and keyboard equivalents. Leave room for changed metrics under another appearance.
+- Align related names, numbers and controls. Give filenames the first claim on width. Right-align byte counts and put the unit in the heading or beside the value. Keep the important number visible when the window is crowded.
+- Use original artwork for recognizable objects. Reserve saturated color for small, meaningful distinctions. Pair color with a word, symbol or position. A custom plot needs a text reading that survives a change of theme.
+- Put a result beside the decision it changes. In SheepFetch, a full bar tells you that the bytes were processed. Only the final status can tell you whether the file passed verification and was saved. Keep recovery advice visible after the transfer stops.
+- Keep a complete path through the primary window. Someone who closes every accessory should still be able to finish the job.
+
+## Give the inspector a specific question
+
+A list works well when the question is “Which files have large resource forks?” An inspector earns its space when a second question matters alongside the first, such as “How much of this file would a data-only copy miss?”
+
+Try a file with 31,000 data bytes and 419,000 resource bytes in a folder containing 3,000,000 bytes, of which 729,000 are resource bytes. The file accounts for 15% of the folder and 57% of its resource bytes. Resources make up 93% of the file itself. Label each comparison where it appears. Keep the selection when changing the denominator.
+
+| Arrangement | Useful when | Check before keeping it |
+| --- | --- | --- |
+| Details below the list | The answer fits in a line or two | Can people compare names and values without opening anything? |
+| Attached inspector | A changing selection needs sustained explanation | Can the longest useful filename still be distinguished? |
+| Floating palette | People need the same information while rearranging other windows | Can they move, hide and recover it without changing the command target? |
+
+### A palette is a view of the same selection
+
+Keep one selection and one owner for each command. Draw the inspector from the same snapshot as the list. Exposing a covered window should not read the disk again. When a scan clears a selection, clear its details too. If you preview the largest item, distinguish it from the selected item.
+
+Give the palette a name and a discoverable menu command. Closing its box should leave the document open. Move the palette by its title bar, change selection with the keyboard and check the title, numbers and next command. Switch to Finder and back. A utility window must not hover over another application or make a second copy of the selection.
+
+A saved position is a preference. Validate it against the current usable screen every time it is restored. Keep the title bar reachable and the main action accessible. A missing, damaged or unwritable preference must leave the app usable. Respect a deliberate decision to hide the palette.
+
+## Review a working application
+
+Try the same task at 640 × 480, 800 × 600 and 1024 × 768. Record the actual screen and window bounds. Compare Platinum and an alternative appearance. The Control Strip, menu bar, title bar and window borders all spend screen space. A larger desktop alone tells you little about the width of the document.
+
+Start with a clean launch. Try the mouse and keyboard, switch folders, cover and expose each window, then hide the inspector and repeat. Reopen after moving it to the far edge of the largest screen. Reduce the display size and check again. Record unsupported cases separately. Keep observations and untested proposals distinct.
+
+Promote behavior into SheepKit when another application has exercised the same contract. Start with event routing, window ownership, safe placement and command availability. The drawing of a disk map or an audio meter belongs to its application.
+
+## What the SheepDisk trials showed
+
+At 640 × 480, a short strip below the list kept both fork counts visible without covering names. A detached inspector at that size covered columns. If a floating view cannot fit, try a summary in the document and let the user request more detail.
+
+At 800 × 600, the floating prototype made space by narrowing the document. At 1024 × 768 the list and the larger inspector could sit alongside one another. A detachable prototype kept the wider document and opened its palette over part of it. Check the actual rectangles, including borders, before choosing a default. A display resolution alone does not guarantee a fit.
+
+A menu can say Hide Inspector even when a document obscures it. Test for readable content after showing, dragging, switching applications and returning. In the first floating trial, creating the utility window before showing the document left it hidden at the smallest size. A later build changed initialization order and explicitly brought the window forward. The combination worked on the next trial. We did not isolate the effect of either change.
+
+Two checks still failed in the floating prototype. After a round trip through Finder, the document could obscure part of the moved palette. Reducing the display from 1024 × 768 to 640 × 480 with the app running left the document partly outside the screen. Relaunching fitted the main window again. Treat activation and live display changes as separate tests from restoring saved coordinates.
