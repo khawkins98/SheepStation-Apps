@@ -99,3 +99,20 @@ partly blank. Move control changes to the code that changes the query or
 mode. Then a front palette made the selection invisible even though typing
 replaced it. Track application activity across the document and its own
 palettes, and decide separately which editor receives the keystroke.
+
+## Keep the two sides of a comparison steady
+
+SheepCommander keeps the left folder on the left when Tab makes it the
+destination. Swap the From and To labels and follow the selected name
+across the lists. Row numbers can differ. The other pane's cursor may
+point at an unrelated file.
+
+Give each fork its own scale and compare the two files across a row.
+Equal bars can hide a one-byte difference. Label what was checked, and
+leave later checks marked unchecked if an earlier one stopped the work.
+Distinguish a missing file from an empty fork.
+
+Close the inspector and try the same action. Direction, refusals and the
+outcome still belong in the working window. A name conflict should stay
+visible when you return to that row, until the folder contents are read
+again. A second attempt must never silently replace the existing file.
