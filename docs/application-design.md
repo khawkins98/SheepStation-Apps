@@ -18,11 +18,11 @@ A list works well when the question is “Which files have large resource forks?
 
 Try a file with 31,000 data bytes and 419,000 resource bytes in a folder containing 3,000,000 bytes, of which 729,000 are resource bytes. The file accounts for 15% of the folder and 57% of its resource bytes. Resources make up 93% of the file itself. Label each comparison where it appears. Keep the selection when changing the denominator.
 
-| Arrangement | Useful when | Check before keeping it |
-| --- | --- | --- |
-| Details below the list | The answer fits in a line or two | Can people compare names and values without opening anything? |
-| Attached inspector | A changing selection needs sustained explanation | Can the longest useful filename still be distinguished? |
-| Floating palette | People need the same information while rearranging other windows | Can they move, hide and recover it without changing the command target? |
+### Prefer independent utility windows
+
+Design for a desk with room beside the document. For sustained inspection, use one movable, closable palette at every resolution. Open a central inspector alongside the document on first use. On a smaller desktop let the windows overlap, with both title bars and the primary controls reachable. Avoid maintaining a second docked version of the same view just for 640 × 480. Keep the facts needed to work directly in the list.
+
+An application can have several palettes when each answers a different question. For example, a transfer queue could have an inspector for the selected file and a rate meter for all transfers. Changing rows changes the inspector while the meter keeps its history. Open extra palettes on demand, stagger their initial positions and let each remember its own visibility and location. Give each a named Show or Hide command in the Window menu when there are several. Closing one leaves the others and the work running.
 
 ### A palette is a view of the same selection
 
@@ -30,7 +30,7 @@ Keep one selection and one owner for each command. Draw the inspector from the s
 
 Give the palette a name and a discoverable menu command. Closing its box should leave the document open. Move the palette by its title bar, change selection with the keyboard and check the title, numbers and next command. Switch to Finder and back. A utility window must not hover over another application or make a second copy of the selection.
 
-A saved position is a preference. Validate it against the current usable screen every time it is restored. Keep the title bar reachable and the main action accessible. A missing, damaged or unwritable preference must leave the app usable. Respect a deliberate decision to hide the palette.
+A saved position is a preference. Validate it against the current usable screen every time it is restored. Keep the title bar reachable and the main action accessible. A missing, damaged or unwritable preference must leave the app usable. Remember a deliberate decision to hide the palette even when a new resolution invalidates its position.
 
 ## Review a working application
 
@@ -42,10 +42,12 @@ Promote behavior into SheepKit when another application has exercised the same c
 
 ## What the SheepDisk trials showed
 
-At 640 × 480, a short strip below the list kept both fork counts visible without covering names. A detached inspector at that size covered columns. If a floating view cannot fit, try a summary in the document and let the user request more detail.
+At 640 × 480, a short strip below the list kept both fork counts visible without covering names. A detached inspector at that size covered columns. We accepted that overlap to keep one inspector at all sizes. Check that dragging it reveals the obscured values.
 
 At 800 × 600, the floating prototype made space by narrowing the document. At 1024 × 768 the list and the larger inspector could sit alongside one another. A detachable prototype kept the wider document and opened its palette over part of it. Check the actual rectangles, including borders, before choosing a default. A display resolution alone does not guarantee a fit.
 
 A menu can say Hide Inspector even when a document obscures it. Test for readable content after showing, dragging, switching applications and returning. In the first floating trial, creating the utility window before showing the document left it hidden at the smallest size. A later build changed initialization order and explicitly brought the window forward. The combination worked on the next trial. We did not isolate the effect of either change.
 
-Two checks still failed in the floating prototype. After a round trip through Finder, the document could obscure part of the moved palette. Reducing the display from 1024 × 768 to 640 × 480 with the app running left the document partly outside the screen. Relaunching fitted the main window again. Treat activation and live display changes as separate tests from restoring saved coordinates.
+Two checks failed in the initial floating prototype. After a round trip through Finder, the document could obscure part of the moved palette. Reducing the display from 1024 × 768 to 640 × 480 with the app running left the document partly outside the screen. Relaunching fitted the main window again. Treat activation and live display changes as separate tests from restoring saved coordinates.
+
+In the revised SheepDisk trial on SheepStation with Mac OS 9.2.2, bringing the visible inspector forward on document activation kept a moved palette above the list after returning from Finder at 640 × 480 and 1024 × 768. On both Platinum and Onyx, closing its box at 640 × 480 and relaunching at 800 × 600 left it closed. Command-J restored it beside the document. Relaunching at 1024 × 768 kept it open. These checks cover one palette and resolution changes between launches. Live resizing and multiple palettes still need their own trials.
