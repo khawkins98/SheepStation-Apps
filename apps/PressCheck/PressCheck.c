@@ -61,7 +61,9 @@ static int findBase(int row){
  }
  return 0;
 }
+#include "Inspector.h"
 static void remember(void){
+ if(selected>n)selected=0;
  memcpy(base,current,(n+1)*sizeof *base);
  baseline=n;haveBase=1;
  for(int i=1;i<=n;i++){sorted[i-1]=i;current[i].change="Original";}
@@ -113,7 +115,10 @@ static void update(void){
  LabEnable(Pick,!working);LabEnable(Scan,folder.id&&!working);
  LabEnable(PauseJob,working);LabEnable(ContinueJob,paused);
  LabEnable(Remember,complete);LabEnable(SaveList,complete);
- LabRange(Bar,top,n>Page?n-Page:0);LabRefresh();
+ int limit=n+removed>Page?n+removed-Page:0;
+ if(top>limit)top=limit;
+ LabPaletteRefresh(&inspector);
+ LabRange(Bar,top,limit);LabRefresh();
 }
 static void cancelIO(void){closeRef(&ref,0);part=-1;}
 static void fail(const char *msg,int err){
@@ -140,7 +145,7 @@ static void start(Folder dir){
 static void finish(void){
  working=0;complete=1;
  if(!haveBase)remember();
- else for(int i=1;i<=baseline;i++)if(!base[i].seen)removed++;
+ else for(int i=1;i<=baseline;i++)if(!base[i].seen)lost[removed++]=i;
  snprintf(notice,sizeof notice,"Complete   /   %d entries   /   %d added   /   %d changed   /   %d removed   /   %lu ticks",n,adds,edits,removed,TickCount()-began);
  update();
 }
@@ -240,8 +245,10 @@ static void saveManifest(void){
   }
  }
  OSErr e=LabSaveText("PressCheck Report",text);
+ int oversized=n+removed>4096||p-text>1000000;
  free(text);
  if(e)snprintf(notice,sizeof notice,"Report not saved (%d). Choose a new name.",e);
+ else if(oversized)strcpy(notice,"Saved. Report exceeds PressView limits. Use a text editor.");
  else strcpy(notice,"Saved manifest with independent SHA-256 values for both forks.");
  LabRefresh();
 }
@@ -261,25 +268,29 @@ static void draw(void){
  boxFill(14,122,Width-28,Page*21+28,shade);boxFill(15,123,Width-30,26,0xd9e1eb);
  font(10,bold,ink);label(26,140,"Name");label(kind,140,"Kind");label(data,140,"Data");label(resource,140,"Resource");label(change,140,"Change");
  boxFill(15,149,Width-46,Page*21,paper);
- for(int j=0;j<Page&&j+top<n;j++){
+ for(int j=0;j<Page&&j+top<n+removed;j++){
   int i=j+top+1,y=149+j*21,sel=selected==i;
-  Item *v=current+i;
+  Item *v=rowItem(i);
   boxFill(15,y,Width-46,21,sel?labSelection(0):j%2?FamilyMist:paper);
   unsigned long c=sel?labSelection(1):ink;
   font(10,v->dir?bold:0,c);clipped(v->parent?40:26,y+15,kind-49,v->name);
   if(v->parent)boxFill(26,y+9,6,2,c);
   font(10,0,sel?c:v->alias>=2?0x9c351e:muted);label(kind,y+15,v->dir?"Folder":types[v->alias]);
   font(10,0,c);
-  if(!v->dir){number(data+30,y+15,v->bytes[0]);number(resource+57,y+15,v->bytes[1]);}
-  label(change,y+15,v->change);
+  if(i<=n&&!v->dir){number(data+30,y+15,v->bytes[0]);number(resource+57,y+15,v->bytes[1]);}
+  if(complete&&rowAdvice(i))font(10,bold,sel?c:0x923c29);
+  label(change,y+15,rowChange(i));
  }
  font(10,bold,fg);clipped(15,Height-51,Width-30,notice);
  familyRule(0,Height-38,Width);
  font(10,0,fg);
- if(selected&&selected<=n){
-  Item *v=current+selected;
-  path(current,selected,name);clipped(15,Height-15,Width-325,name);
-  if(!v->dir&&complete){
+ if(selected&&selected<=n+removed){
+  Item *v=rowItem(selected);
+  if(selected>n)path(base,lost[selected-n-1],name);
+  else path(current,selected,name);
+  clipped(15,Height-15,Width-325,name);
+  if(selected>n)label(Width-305,Height-15,"Missing from current scan. See File Info.");
+  else if(!v->dir&&complete){
    char dataHash[65],resourceHash[65];
    digestHex(dataHash,v->hash[0]);digestHex(resourceHash,v->hash[1]);
    sprintf(line,"SHA-256    %.12s / %.12s",dataHash,resourceHash);
@@ -306,22 +317,21 @@ static void command(int id){
   else if(e!=userCanceledErr){sprintf(notice,"Cannot open folder (%d).",e);LabRefresh();}
  }
  if(id==Scan&&folder.id)start(folder);
- if(id==Remember&&complete){remember();strcpy(notice,"Baseline updated in memory. Rescan to compare changes.");LabRefresh();}
+ if(id==Remember&&complete){remember();strcpy(notice,"Baseline updated in memory. Rescan to compare changes.");update();}
  if(id==SaveList&&complete)saveManifest();
  if(id==NextChange&&complete){
-  /* Removed paths live only in the export. Never select a stale base row. */
-  for(int j=0;j<n;j++){
-   int i=(selected+j)%n+1;Item *v=current+i;
-   if(v->alias>=2||(strcmp(v->change,"Original")&&strcmp(v->change,"Same"))){
+  for(int j=0;j<n+removed;j++){
+   int i=(selected+j)%(n+removed)+1;
+   if(rowAdvice(i)){
     selected=i;revealRow();return;
    }
   }
-  strcpy(notice,"No changed files or alias risks in the list. Removed paths appear in the report.");LabRefresh();
+  strcpy(notice,"No changed files or alias risks in the list.");LabRefresh();
  }
 }
 static void key(int c){
  if(c==27||c==' '){command(working?PauseJob:ContinueJob);return;}
- if(c==31&&selected<n)selected++;
+ if(c==31&&selected<n+removed)selected++;
  else if(c==30&&selected>1)selected--;
  else return;
  revealRow();
@@ -329,7 +339,7 @@ static void key(int c){
 static void click(Point pt){
  if(pt.h>=15&&pt.h<Width-31&&pt.v>=149&&pt.v<149+Page*21){
   int i=top+(pt.v-149)/21+1;
-  if(i<=n){selected=i;LabRefresh();}
+  if(i<=n+removed){selected=i;update();}
  }
 }
 int main(void){
@@ -340,6 +350,7 @@ int main(void){
  const char *titles[]={"Folder...","Rescan","Pause","Resume","Baseline","Save..."};
  for(int i=0;i<6;i++)if(!LabButton(i+1,titles[i],151+i*stride,13,stride-5))return 1;
  if(!LabScroll(Bar,Width-31,148,Page*21+1,Page))return 1;
+ openInspector();
  strcpy(rootName,"No folder selected");strcpy(notice,"Choose a folder to begin.");update();
  LabRun((LabActions){draw,command,click,key,idle});
  cancelIO();

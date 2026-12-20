@@ -14,8 +14,9 @@ foreach(part IN ITEMS Icons Dictionary)
     string(REPLACE "#include \"${part}.r\"" "${component}" cue_resources "${cue_resources}")
 endforeach()
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/CueResources.r" CONTENT "${cue_resources}")
-add_application(CueSheet apps/CueSheet/CueSheet.c "${CMAKE_CURRENT_BINARY_DIR}/CueResources.r" TYPE APPL CREATOR CuSh)
-target_link_libraries(CueSheet SheepKit DragLib)
+add_application(CueSheet apps/CueSheet/CueSheet.c kit/SheepKit/LabKit.c "${CMAKE_CURRENT_BINARY_DIR}/CueResources.r" TYPE APPL CREATOR CuSh)
+target_compile_definitions(CueSheet PRIVATE LAB_DOCUMENT LAB_PALETTE LAB_PALETTE_FIELD)
+target_link_libraries(CueSheet SheepKit DragLib WindowsLib)
 
 # A separate executable for the lab. Never staged on the user image.
 add_application(CueTest tests/CueTest.c tests/Monitor.r kit/SheepKit/LabKit.c kit/SheepKit/Edit.c TYPE APPL CREATOR CuT1)

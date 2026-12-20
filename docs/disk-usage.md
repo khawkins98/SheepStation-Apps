@@ -3,7 +3,7 @@
 Use the [suite installation](../README.md) or the separate test disc below. These programs use the guest File Manager. They do not need a host share or an emulator service.
 
 1. Open SheepShell. Drag one folder from Finder onto its window. This changes the working folder and starts `du -h`. The Usage button scans again. Press Escape or Command-period to stop. Command-D asks Finder to reveal the largest measured file from the scan. Use a completed scan for a full comparison.
-2. Drag the same folder onto SheepDisk. The treemap groups sizes by immediate child. Select a folder and press Return to descend. Command-F switches between both forks, data only and resources only. Command-E reveals a selection. Command-S exports the current view and scan status.
+2. Drag the same folder onto SheepDisk. The list groups sizes by immediate child, including empty files. The longest bar marks the largest item and Share measures the fraction of folder bytes. Click Name or Relative size to sort. Click a folder triangle or press Return on a selected folder to descend. Left returns to the parent with that folder selected. Command-M switches between the list and treemap. Command-F switches between both forks, data only and resources only. Command-E reveals a selection. Command-S exports the current view and scan status.
 3. With SheepShell running, press Command-T in ScriptDeck to compile TreeReport.scpt in Documents:ScriptDeck. Choose it, then use Command-R and select the folder. Command-S saves the result. Reopen the compiled script to repeat the query on another folder. Command-F still generates the original direct-child FolderReport.scpt. Existing files are preserved.
 
 The two AppleScript operations have different contracts. For a known folder, the following returns a text summary with exact decimal byte counts, avoiding 32-bit AppleScript integer overflow.
@@ -16,6 +16,12 @@ end tell
 ```
 
 See [Disk investigations](investigations.md) for the direct map handoff, saved snapshots, scripting and comparisons.
+
+## Floating inspector
+
+Use File > Show Inspector (Command-J) to see the selected item's share of its folder. Blue shows data, orange shows resources and gray represents the other items. The two meters compare each fork to the same fork in the folder. Both forks stay visible when Command-F changes the list. Before selection, the inspector previews the largest item in the current view. Reveal still requires a selection.
+
+Drag the inspector by its title. Arrow keys and typing still act on the list. The close box or Command-J hides the inspector. It starts beside the list at 800 x 600 and larger. At 640 x 480 it starts hidden and overlaps the list when shown. Dragging, closing or toggling the inspector saves its location and visibility in the System Folder’s Preferences folder when writable. A different screen resolution restores the default layout.
 
 ## Interpretation
 

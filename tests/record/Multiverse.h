@@ -11,6 +11,7 @@ typedef int16_t OSErr;
 typedef int Boolean,Size,Point;
 typedef char *Ptr,**Handle,**AliasHandle;
 typedef void *WindowPtr;
+typedef struct EventRecord EventRecord;
 typedef struct {unsigned char name[64];} FSSpec;
 typedef struct {int high,low;} ProcessSerialNumber;
 typedef struct {int type;Handle handle;} AppleEvent,AEAddressDesc;

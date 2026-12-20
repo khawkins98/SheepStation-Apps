@@ -40,10 +40,10 @@ static void paintForks(short w, short h, unsigned long data, unsigned long resou
 | Save a report | [Scout’s saveResults](../apps/Scout/Scout.c) distinguishes cancellation, name collision and write failure. [LabSaveText](../kit/SheepKit/LabSave.h) creates a new file. Give users a chance to choose another name. |
 | Close a modified document | [SheepEdit](../apps/SheepEdit/Editor.c) uses `LabAskSave` in `LabMayClose`. Keep the document open if a requested save fails or is canceled. Use [SheepEdit’s target](../family.cmake) as a model. It links [SheepKit with LAB_DOCUMENT](../CMakeLists.txt), which supplies the prompt. Your app must define `LabMayClose`, `LabDocumentActivate` and `LabDocumentDispose`. |
 
-## Detached inspectors in the prototype
+## Detached inspectors
 
-The LabKit version here owns one document window. The separate PressCheck prototype
-uses `LAB_PALETTE`, `LabPaletteOpen` and `LabPaletteRefresh`. Those APIs are absent from
-this checkout. The transferable pattern is to draw File Info from the current selection
-and cached baseline, invalidate it on selection or scan changes, and leave the main
-list usable with File Info closed. Test reopening after a rescan removes the selected row.
+The [PressCheck target](../family.cmake) compiles LabKit with `LAB_PALETTE` and links WindowsLib. Follow [File Info](../apps/PressCheck/Inspector.h) for a read-only inspector. The document remains the owner of the selection.
+
+1. Give each view a zero-initialized, long-lived `LabPalette`, a distinct preferences filename and a Window menu shortcut. [LabKit](../kit/SheepKit/Palettes.inc) accepts up to four palettes.
+2. Call `LabPaletteOpen` after creating the main window and before `LabRun`. Keep the main task usable if creation fails.
+3. Draw from the cached selection. Call `LabPaletteRefresh` when it changes. Check that closing, rescanning and reopening cannot show stale details.
