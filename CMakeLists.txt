@@ -70,6 +70,7 @@ if(BUILD_OVERVIEW)
                     "${CMAKE_CURRENT_BINARY_DIR}/SheepEditLabSize.r"
                     "${CMAKE_CURRENT_BINARY_DIR}/SheepEditLabIcons.r" TYPE APPL CREATOR ShE1)
     target_link_libraries(SheepEditLab SheepKit)
+    editor_windows(SheepEditLab)
     target_compile_definitions(SheepEditLab PRIVATE SHEEP_OVERVIEW=1)
     add_application(SheepOverview apps/SheepOverview/Overview.c
                     "${CMAKE_CURRENT_BINARY_DIR}/SheepOverviewSize.r" TYPE APPL CREATOR Ov91)

@@ -126,6 +126,17 @@ update-disc:
 	python3 -B updates/media.py build/update-trial
 	python3 -B tests/update_catalog.py build/update-trial
 
+.PHONY: overview-test
+overview-test: doctor
+	mkdir -p build
+	docker run --rm $(DOCKER_USER) --pull=never --platform linux/amd64 --network=none \
+	  -v "$(CURDIR):/src:ro" -v "$(CURDIR)/build:/src/build" -w /src \
+	  "$(IMAGE)" sh -ec 'cmake -S . -B build/overview -DBUILD_OVERVIEW=ON \
+	      -DCMAKE_TOOLCHAIN_FILE=/Retro68-build/toolchain/powerpc-apple-macos/cmake/retroppc.toolchain.cmake \
+	      -DCMAKE_BUILD_TYPE=Release && cmake --build build/overview --target SheepEditLab_APPL PaperDesk_APPL SheepOverview_APPL --parallel 2'
+	python3 -B tools/warm.py build/overview/SheepEditLab.bin
+	python3 -B tools/warm.py build/overview/SheepOverview.bin
+
 .PHONY: edge-test
 edge-test: doctor
 	@mkdir -p build/edges

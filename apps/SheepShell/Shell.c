@@ -47,6 +47,7 @@ static void output(void){
  if(!view)return;
  inputFocus();
  view=0;used=logCount;top=logTop;
+ LabEnable(ClearLog,1);
  LabRange(Scroll,top,lastTop());LabRefresh();
 }
 static const char *searchRow(int i){return at(i)->text;}
@@ -115,6 +116,8 @@ static void referenceView(int id){
  if(closing){strcpy(status,"Command input");return;}
  logCount=used;logTop=top;
  view=id;used=top=0;
+ /* Clear Display must never erase the transcript behind a reference sheet. */
+ LabEnable(ClearLog,0);
  if(id==ShowHelp)help();
  else{showHistory();top=lastTop();}
  strcpy(status,"Double-click to edit. Esc returns.");
@@ -222,7 +225,7 @@ static void action(int id){
  }
  if(id==Scroll){clicked=-1;top=LabValue(id);LabRefresh();return;}
  if(id==RunLine)execute(EditRead());
- if(id==ClearLog){output();inputFocus();used=startLine=0;strcpy(status,"Cleared");bottom();}
+ if(id==ClearLog&&!view){inputFocus();used=startLine=0;strcpy(status,"Cleared");bottom();}
  if(id==ShowHistory||id==ShowHelp){referenceView(id);return;}
  if(id==SelectOutput&&used)selectRow(visibleEnd()-1,0);
  if(id==DarkPaper){LabRefresh();return;}

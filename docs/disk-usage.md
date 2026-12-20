@@ -19,9 +19,9 @@ See [Disk investigations](investigations.md) for the direct map handoff, saved s
 
 ## Floating inspector
 
-Use File > Show Inspector (Command-J) to see the selected item's share of its folder. Blue shows data, orange shows resources and gray represents the other items. The two meters compare each fork to the same fork in the folder. Both forks stay visible when Command-F changes the list. Before selection, the inspector previews the largest item in the current view. Reveal still requires a selection.
+Use Window > Show Inspector (Command-J) to see the selected item's share of its folder. Blue shows data, orange shows resources and gray represents the other items. The two meters compare each fork to the same fork in the folder. Both forks stay visible when Command-F changes the list. Before selection, the inspector previews the largest item in the current view. Reveal still requires a selection.
 
-Drag the inspector by its title. Arrow keys and typing still act on the list. The close box or Command-J hides the inspector. It starts beside the list at 800 x 600 and larger. At 640 x 480 it starts hidden and overlaps the list when shown. Dragging, closing or toggling the inspector saves its location and visibility in the System Folder’s Preferences folder when writable. A different screen resolution restores the default layout.
+Drag the inspector by its title. Arrow keys and typing still act on the list. The close box or Command-J hides the inspector. It starts beside the list at 800 x 600 and larger. At 640 x 480 it opens over the list by default. Dragging, closing or toggling the inspector saves its location and visibility in the System Folder’s Preferences folder when writable. Changing screen resolution resets the position and keeps the saved visibility.
 
 ## Interpretation
 

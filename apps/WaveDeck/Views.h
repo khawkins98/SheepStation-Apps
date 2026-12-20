@@ -7,7 +7,7 @@ static void drawList(void){
  font(10,bold,ink);label(9,15,"Track");label(173,15,"Time");
  for(int i=0;i<TrackLimit;i++){
   int y=22+i*20;
-  boxFill(0,y,SideWidth,20,i==current?0x345f9a:i%2?FamilyMist:paper);
+  boxFill(0,y,SideWidth,20,i==current?0x345f9a:i==selectedTrack?FamilyHoney:i%2?FamilyMist:paper);
   if(i>=total)continue;
   unsigned long fg=i==current?paper:ink;
   font(10,0,fg);number(19,y+14,i+1);
@@ -17,11 +17,12 @@ static void drawList(void){
   }else strcpy(b,"Counterpoint");
   font(10,i==current?bold:0,fg);clipped(27,y+14,137,b);
   unsigned cs=tracks[i].frames*100/tracks[i].rate;
-  sprintf(b,"%u.%02u",cs/100,cs%100);
+  if(i==selectedTrack&&i!=current)strcpy(b,"Failed");
+  else sprintf(b,"%u.%02u",cs/100,cs%100);
   font(10,0,fg);label(207-TextWidth(b,0,strlen(b)),y+14,b);
  }
  familyRule(0,182,SideWidth);
- font(10,0,ink);label(9,198,total==1?"Add a WAV to play another track.":"Click a title or use the arrow keys.");
+ font(10,0,ink);label(9,198,selectedTrack!=current?"Command-D removes the failed row.":total==1?"Add a WAV to play another track.":"Click a title or use the arrow keys.");
 }
 static void drawLevels(void){
  char b[32];

@@ -16,6 +16,8 @@ back and compares the digest. A successful check shows the enclosed file,
 its two lengths and its Finder details. A mismatch hides those contents.
 Obtain a fresh copy from a trusted source. Selecting another item or
 refreshing clears the selection's result. The preview reserves no name.
+Restore checks the streamed contents against the preview before publishing
+the file. If the parcel changes during the prompt, verify it again.
 
 **Restore** (Command-R) asks for a destination the first time, even
 when a folder called Restored sits beside SheepArchive. Choose a writable

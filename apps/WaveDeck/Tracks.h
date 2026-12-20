@@ -18,3 +18,14 @@ static int trackAt(int y,int count){
 static int advanceTrack(int enabled,int index,int count,unsigned begin,unsigned end,unsigned length){
  return enabled&&!begin&&end==length&&index+1<count;
 }
+
+/* A failed read can leave the playlist cursor on a different row from
+   the decoded audio. Removing that row must preserve the loaded clip. */
+static int removeRow(Track *list,int *count,int *current,int row){
+ if(row<=0||row>=*count)return 0;
+ memmove(list+row,list+row+1,(*count-row-1)*sizeof *list);
+ --*count;
+ if(row==*current)*current=0;
+ else if(row<*current)--*current;
+ return 1;
+}
