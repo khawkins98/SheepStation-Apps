@@ -17,6 +17,17 @@ typedef struct {int id,proc,enabled;ControlHandle h;} Binding;
 static Binding controls[capacity];
 static int count,done,registered,windowActive;
 static WindowPtr window;
+#ifdef LAB_PALETTE
+#include "Palettes.inc"
+int LabDocumentFront(void){
+ WindowPtr front=FrontWindow();
+ /* With a utility in front, FrontNonFloatingWindow can fail to identify
+    our document. Repeated SelectWindow calls then swallow every click.
+    Only our own registered palettes share the single document target. */
+ for(int i=0;i<viewCount;i++)if(views[i]->window==front)return 1;
+ return front==window;
+}
+#endif
 static MenuHandle apple,file,editCommands;
 static const LabItem *editItems;
 static int (*editAvailable)(int id);
@@ -47,7 +58,7 @@ extern pascal LONGINT DrawThemeEditTextFrame(const Rect *,unsigned long);
 extern pascal LONGINT DrawThemeFocusRect(const Rect *,Boolean);
 void LabFieldFrame(int x,int y,int width,int height,int focused){
  Rect r;SetRect(&r,x,y,x+width,y+height);
- int active=windowActive&&FrontWindow()==window;
+ int active=windowActive&&LabDocumentFront();
  ForeColor(blackColor);BackColor(whiteColor);EraseRect(&r);
  if(DrawThemeEditTextFrame(&r,active?1:0))FrameRect(&r);
  if(active&&focused){InsetRect(&r,-2,-2);DrawThemeFocusRect(&r,true);}
@@ -130,6 +141,12 @@ int LabBeginSized(const char *title,short *width,short *height,short smallW,shor
  short x=(screen.right-w)/2,y=(screen.bottom-h+36)/2;
  SetRect(&r,x,y,x+w,y+h);SetRect(&bounds,0,0,w,h);
  LabPString(s,title);
+#ifdef LAB_PALETTE
+ /* Initialize the floating layer before the first document joins the
+    window list. Otherwise selecting it can bury a precreated palette. */
+ extern pascal void InitFloatingWindows(void);
+ InitFloatingWindows();
+#endif
  window=NewCWindow(NULL,&r,s,false,noGrowDocProc,(WindowPtr)-1L,true,0);
  if(!window)return 0;
  SetThemeWindowBackground(window,1,true);
@@ -242,6 +259,9 @@ static void dispatch(int id){
 static void choice(long m){
  int item=(short)m;
  HiliteMenu(0);
+#ifdef LAB_PALETTE
+ if((m>>16)==WindowMenu&&item>0&&item<=viewCount)toggleView(views[item-1]);
+#endif
  if((m>>16)==130){
   if(editCommands){
    for(int i=0;editItems[i].title;i++)if(item==i+1&&editItems[i].id)dispatch(editItems[i].id);
@@ -257,7 +277,7 @@ static void mouse(Point p){
  if(part==inGoAway)done=TrackGoAway(window,p)&&LabMayClose(1);
  if(part==inDrag)DragWindow(window,p,&screen);
  if(part!=inContent)return;
- if(FrontWindow()!=window){SelectWindow(window);return;}
+ if(!LabDocumentFront()){SelectWindow(window);return;}
  SetPort(window);GlobalToLocal(&p);
  ControlHandle h=NULL;
  if(FindControl(p,window,&h)){
@@ -281,15 +301,38 @@ void LabRun(LabActions actions){
  events=actions;ShowWindow(window);SelectWindow(window);
  while(!done){
   SetPort(window);
+#if defined(LAB_PALETTE_FIELD) || defined(LAB_GROUP_FIELD)
+  /* A front palette deactivates the document window even while keystrokes
+     still target its selection. Track the whole window group for TextEdit. */
+  int active=LabDocumentFront();
+  if(windowActive!=active){
+   windowActive=active;
+#ifdef LAB_GROUP_FIELD
+   EditActivate(active);
+#else
+   LabDocumentActivate(active);
+#endif
+   LabRefresh();
+  }
+#endif
   unsigned delay=events.idle?events.idle():30;
-  if(FrontWindow()==window)EditIdle();
+#ifndef LAB_PALETTE_FIELD
+  if(LabDocumentFront())EditIdle();
+#endif
   if(!WaitNextEvent(everyEvent,&ev,delay,NULL))continue;
   SetPort(window);modifiers=ev.modifiers;
+#ifdef LAB_PALETTE
+  if(paletteEvent(&ev))continue;
+#endif
   if(ev.what==updateEvt&&(WindowPtr)ev.message==window){
    BeginUpdate(window);
    /* A tab panel owns its background. Paint it before client content. */
    for(int i=0;i<count;i++)if(controls[i].proc==tabProc)Draw1Control(controls[i].h);
-   events.paint();EditDraw();ForeColor(blackColor);
+   events.paint();
+#ifndef LAB_PALETTE_FIELD
+   EditDraw();
+#endif
+   ForeColor(blackColor);
    for(int i=0;i<count;i++)if(controls[i].proc!=tabProc){
 #ifdef LAB_DOCUMENT
     /* The classic checkbox draws its caption with the port foreground.
@@ -304,9 +347,12 @@ void LabRun(LabActions actions){
    }
    EndUpdate(window);
   }else if(ev.what==activateEvt&&(WindowPtr)ev.message==window){
-   windowActive=!!(ev.modifiers&activeFlag);EditActivate(windowActive);
+#if !defined(LAB_PALETTE_FIELD) && !defined(LAB_GROUP_FIELD)
+   windowActive=!!(ev.modifiers&activeFlag);
+   EditActivate(windowActive);
 #ifdef LAB_DOCUMENT
    LabDocumentActivate(windowActive);
+#endif
 #endif
    LabRefresh();}
   else if(ev.what==kHighLevelEvent)AEProcessAppleEvent(&ev);
@@ -325,6 +371,9 @@ void LabRun(LabActions actions){
  }
 #ifdef LAB_DOCUMENT
  LabDocumentDispose();
+#endif
+#ifdef LAB_PALETTE
+ while(viewCount)DisposeWindow(views[--viewCount]->window);
 #endif
  EditEnd();DisposeWindow(window);
  if(registered)UnregisterAppearanceClient();

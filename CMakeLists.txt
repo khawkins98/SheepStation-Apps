@@ -14,8 +14,9 @@ foreach(part IN ITEMS Icons Dictionary)
     string(REPLACE "#include \"${part}.r\"" "${component}" cue_resources "${cue_resources}")
 endforeach()
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/CueResources.r" CONTENT "${cue_resources}")
-add_application(CueSheet apps/CueSheet/CueSheet.c "${CMAKE_CURRENT_BINARY_DIR}/CueResources.r" TYPE APPL CREATOR CuSh)
-target_link_libraries(CueSheet SheepKit DragLib)
+add_application(CueSheet apps/CueSheet/CueSheet.c kit/SheepKit/LabKit.c "${CMAKE_CURRENT_BINARY_DIR}/CueResources.r" TYPE APPL CREATOR CuSh)
+target_compile_definitions(CueSheet PRIVATE LAB_DOCUMENT LAB_PALETTE LAB_PALETTE_FIELD)
+target_link_libraries(CueSheet SheepKit DragLib WindowsLib)
 
 # A separate executable for the lab. Never staged on the user image.
 add_application(CueTest tests/CueTest.c tests/Monitor.r kit/SheepKit/LabKit.c kit/SheepKit/Edit.c TYPE APPL CREATOR CuT1)
@@ -26,6 +27,10 @@ include(family.cmake)
 
 option(RUNTIME_PROBES "Build private classic runtime probes" OFF)
 if(RUNTIME_PROBES)
+configure_file(kit/SheepKit/Standard.r EdgeTestSize.r COPYONLY)
+add_application(EdgeTest tests/EdgeTest.c "${CMAKE_CURRENT_BINARY_DIR}/EdgeTestSize.r" TYPE APPL CREATOR EdT1)
+target_link_libraries(EdgeTest LabKit)
+
 add_application(SystemProfile tests/SystemProfile.c tests/Monitor.r kit/SheepKit/LabKit.c kit/SheepKit/Edit.c TYPE APPL CREATOR SyP1)
 target_include_directories(SystemProfile PRIVATE kit/SheepKit)
 target_link_libraries(SystemProfile AppearanceLib NavigationLib)
@@ -65,6 +70,7 @@ if(BUILD_OVERVIEW)
                     "${CMAKE_CURRENT_BINARY_DIR}/SheepEditLabSize.r"
                     "${CMAKE_CURRENT_BINARY_DIR}/SheepEditLabIcons.r" TYPE APPL CREATOR ShE1)
     target_link_libraries(SheepEditLab SheepKit)
+    editor_windows(SheepEditLab)
     target_compile_definitions(SheepEditLab PRIVATE SHEEP_OVERVIEW=1)
     add_application(SheepOverview apps/SheepOverview/Overview.c
                     "${CMAKE_CURRENT_BINARY_DIR}/SheepOverviewSize.r" TYPE APPL CREATOR Ov91)

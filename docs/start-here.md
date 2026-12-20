@@ -3,12 +3,19 @@
 Read the [Mac OS 9 design principles](mac-os-9-design.md) for the behaviors
 people expect from a classic Macintosh application.
 
+See the [SheepStation design system](application-design.md) for family conventions and inspector choices.
+
 New to the Toolbox? [Build a first SheepKit application](first-app.md).
 For hands-on checks and original Apple manuals, see [Building for the classic Mac](classic-practice.md).
 Use this page to pick a build, check a change and leave a reproducible handoff.
 The [original consolidation](consolidation.md) and [family review](family-review.md)
 are snapshots. Their earlier version numbers and open experiments describe
 those builds.
+
+Building an interactive view? Start with [native command state](classic-practice.md#make-the-next-action-obvious)
+and [gesture and redraw checks](classic-practice.md#locate-the-failure-in-a-moving-view).
+For guidance on [when to use a skill](classic-practice.md#when-to-use-a-skill),
+start with the problem you want it to catch.
 
 ## 1. Identify the source
 

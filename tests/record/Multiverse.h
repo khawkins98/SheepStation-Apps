@@ -11,6 +11,7 @@ typedef int16_t OSErr;
 typedef int Boolean,Size,Point;
 typedef char *Ptr,**Handle,**AliasHandle;
 typedef void *WindowPtr;
+typedef struct EventRecord EventRecord;
 typedef struct {unsigned char name[64];} FSSpec;
 typedef struct {int high,low;} ProcessSerialNumber;
 typedef struct {int type;Handle handle;} AppleEvent,AEAddressDesc;
@@ -68,7 +69,9 @@ static Size GetHandleSize(Handle handle){(void)handle;abort();}
 #define HLock(...) ((void)0)
 #define DisposeHandle(...) ((void)0)
 static int TickCount(void){return ticks;}
-#define FrontWindow() LabWindow()
+static int paletteWindow,otherWindow;
+static WindowPtr frontWindow=&qd;
+#define FrontWindow() frontWindow
 #define SameProcess(me,front,same) (*(same)=frontmost,noErr)
 #define SetCursor(cursor) ((void)(cursor),++arrow)
 static int sendToSelf(void);

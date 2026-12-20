@@ -8,6 +8,13 @@ static OSErr monitorAction(OSType verb,FSSpec *unused){
  (void)unused;
  switch(verb){
   case 'paus':case 'live':
+#ifdef LIVE_MONITOR
+   if(paused&&verb=='live'){
+    /* A manual sample while paused must not bridge to live activity. */
+    history.valid=0;next=TickCount();
+   }
+   refreshViews();
+#endif
    paused=verb=='paus';
    strcpy(notice,paused?"Paused. Refresh reads one new snapshot.":"Live refresh resumed.");
    LabRefresh();break;

@@ -29,11 +29,16 @@ does not create it. In SheepPkg, Command-H looks there and creates a
 separate `Documents:SheepFetch:Manual Apps` target if the inbox exists.
 Check the target before installing. The managed catalog stays in Packages.
 
+Window > Show Transfer Info (Command-J) opens the inspector. On first
+launch it opens automatically only if it fits beside the queue. An
+explicit Show or Hide choice takes precedence on subsequent launches.
+
 Save in changes the destination for this SheepFetch session, including
 after Reload. Cancel leaves it unchanged. To review a custom or older
 download, select its folder with Catalog and choose a separate Target
 in Advanced. Command-H always returns SheepPkg to the default inbox.
-Relaunch SheepFetch to return to its default. Files from earlier versions
+Relaunch SheepFetch to return to its default. If Finder moves or replaces
+Downloads, the next attempt clears results tied to the old folder. Files from earlier versions
 stay in place, including in Previous or Retained after an upgrade.
 
 Work on a disposable installed Mac OS 9.2.2 volume. Eject the apps disc in Finder.

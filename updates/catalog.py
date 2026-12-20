@@ -21,27 +21,48 @@ releases = [
      'This second practice release waits up to 30 ticks instead of 10 between idle checks. '
      'It still requests one live sample per second. It also identifies itself as SheepMonitor 2 in the window title. '
      'Sorting, pausing and exporting snapshots remain available.'),
-    ('Monitor 6.shp', 'SheepMonitor', b'MnL1', 6,
-     'Compare process partitions at a glance.',
-     'Only changed rows need repainting between samples when the chart scale stays fixed. Pause to compare, sort by size or export the raw snapshot.'),
-    ('SheepDisk.shp', 'SheepDisk', b'AtL1', 6,
-     'Inspect disk usage, including both forks.',
-     'Use Previous and Next to browse snapshot changes. Return locates the selected item. '
-     'Save a snapshot to compare usage later. Host actions explain local alternatives on other Macs.'),
-    ('SheepEdit.shp', 'SheepEdit', b'ShE1', 4,
-     'Search both ways and protect unsaved edits.',
-     'Drop a plain text file onto the document. Use Command-B to find the previous match. Closing a modified document offers to save a new copy.'),
-    ('SheepShell.shp', 'SheepShell', b'ShL1', 4, 'Copy output and paste into the prompt.', 'The Edit menu follows the selection. A focus ring marks the command field. Paste returns to input without running a command.'),
-    ('SheepCommander.shp', 'SheepCommander', b'CmD1', 5, 'Check the destination before copying.', 'Use Tab or the horizontal arrows to change panes. Copy and Verify follow the selection and destination.'),
-    ('SheepArchive.shp', 'SheepArchive', b'ShA1', 6, 'Choose a safe restore folder.', 'Choose the destination before restoring. Recheck it before reuse and preserve existing files.'),
-    ('SheepFetch.shp', 'SheepFetch', b'ShF1', 8, 'Verify downloads and quit safely.', 'Fix an exit error after opening a Fetch List and transferring a file. Verify downloads before saving.'),
-    ('Scout.shp', 'Scout', b'ScOt', 4, 'Find files and reveal them in Finder.', 'Use Command-1 through Command-4 to change channels. Edit the search with the Clipboard and press Command-E to reveal a match.'),
-    ('ScriptDeck.shp', 'ScriptDeck', b'ScD1', 5, 'Save samples in Documents:ScriptDeck.', "New scripts stay in Documents:ScriptDeck across updates. Older scripts stay in their original folders. Review scripts before running them."),
-    ('WaveDeck.shp', 'WaveDeck', b'WvDk', 3, 'Play uncompressed PCM wave files.', 'Follow playback on the new time ruler. Space starts or stops a short PCM file. Try a rehearsal clip from the Cues folder.'),
-    ('CueSheet.shp', 'CueSheet', b'CuSh', 5, 'Edit notes and protect unsaved changes.', 'Edit the armed cue during playback. Stop before closing a modified list. Save writes a new copy.'),
-    ('PressCheck.shp', 'PressCheck', b'PrCk', 4, 'Check files before sending a job.', 'Compare both forks on a compact desktop. Command-J jumps to changes or risky aliases. Review the report before sharing a job.'),
-    ('PressView.shp', 'PressView', b'PrVw', 2, 'Read a PressCheck report page by page.', 'Open a PressCheck report with Command-O. Inspect both forks and follow favorites across pages. This companion reader uses the Classic SDK. Its license is included.'),
-    ('TimeCapsule.shp', 'TimeCapsule', b'TmC1', 6, 'Rehearse a recoverable installation.', 'Browse the journal and use the supplied Vault to stage and restore practice releases of SheepMonitor. The exercise keeps its own history apart from your installed apps.')
+    ('Monitor 7.shp', 'SheepMonitor', b'MnL1', 7,
+     'Follow a process while sorting.',
+     'Open Memory or Activity History from Window. Pause the list and use Refresh to take one sample.'),
+    ('SheepDisk.shp', 'SheepDisk', b'AtL1', 7,
+     'Compare both forks beside the map.',
+     'Move between the outline and disk map. Command-J shows the inspector for the selected item.'),
+    ('SheepEdit.shp', 'SheepEdit', b'ShE1', 5,
+     'Navigate scripts and search in place.',
+     'Keep the document in view while finding text or moving to a handler.'),
+    ('SheepShell.shp', 'SheepShell', b'ShL1', 5,
+     'Recall commands beside the worksheet.',
+     'Browse commands and history. Move past the latest history entry to recover your draft.'),
+    ('SheepCommander.shp', 'SheepCommander', b'CmD1', 6,
+     'Inspect both sides before copying.',
+     'Compare fork lengths in the inspector. Verify contents before relying on equal sizes.'),
+    ('SheepArchive.shp', 'SheepArchive', b'ShA1', 7,
+     'Check a parcel before restoring.',
+     'Use File Information to compare the parcel and its contents. Choose a separate restore folder.'),
+    ('SheepFetch.shp', 'SheepFetch', b'ShF1', 9,
+     'Watch transfers and verify results.',
+     'Inspect a transfer while the rate meter follows incoming bytes. Check the digest result before using the file.'),
+    ('Scout.shp', 'Scout', b'ScOt', 5,
+     'Reuse a search and preview matches.',
+     'Recall a saved search with its scope and filters. Inspect a match before revealing it in Finder.'),
+    ('ScriptDeck.shp', 'ScriptDeck', b'ScD1', 6,
+     'Browse terms beside the script.',
+     'Consult the dictionary and review previous results while preparing the next script.'),
+    ('WaveDeck.shp', 'WaveDeck', b'WvDk', 4,
+     'Listen with a separate playlist.',
+     'Watch the level meters and audition part of a track without losing the playlist.'),
+    ('CueSheet.shp', 'CueSheet', b'CuSh', 6,
+     'Keep live and armed cues distinct.',
+     'Follow the live stage direction while editing the note for the armed cue.'),
+    ('PressCheck.shp', 'PressCheck', b'PrCk', 5,
+     'Review changed and missing files.',
+     'Compare the baseline and current forks in File Info. Command-J steps through changes and risky aliases.'),
+    ('PressView.shp', 'PressView', b'PrVw', 3,
+     'Review changes across report pages.',
+     'Command-J opens the next finding. Favorites show paths for documents with the same name.'),
+    ('TimeCapsule.shp', 'TimeCapsule', b'TmC1', 7,
+     'Preview the next restore.',
+     'Inspect a journal entry before restoring. The selected package is checked again on confirmation.'),
 ]
 
 
@@ -72,6 +93,22 @@ previous = [
 history = [(name, 1, size, digest) for name, size, digest in previous] + [
     # a21642a, verified disc d487473f. Includes both prior Vault builds.
     *prior_vault,
+    # Last pre-palette catalog, built from 500fba9. Practice slots are unchanged.
+    ('SheepMonitor', 6, 88728, 'b8ca08c4e1a5958ead9290daa431b12709b04e4088e56a165ffc4c424c770b49'),
+    ('SheepDisk', 6, 136362, '3b9a71b2bfbf78210f68cf3b3addcebb7058d89d73444c67eaffe72f70654d19'),
+    ('SheepEdit', 4, 101037, '62b95153fa8824cb458b975fa16f1abf74542ae85f3f74ea24b5d35ac3d3f9b2'),
+    ('SheepShell', 4, 146260, 'e66e5c27f613732d42a55596b0975145ffe3cbb477c440490f85f10b26b45052'),
+    ('SheepCommander', 5, 101487, '84a067be9e6e5112d6d0a44088b329eeeb4c5c5176ca85204c7a13708bf34de7'),
+    ('SheepArchive', 6, 104351, '801ce02d860fe9ee3aad23877669885d1d08c0756aee8f2f313bab4238f79de4'),
+    ('SheepFetch', 8, 96406, '7f13812200a2f579f91247841a8779737a2f027ade0712ec9bb087d7fd798b3e'),
+    ('Scout', 4, 92461, '92ce5c4255f3588fd292d02d9799f7b28539a30ded0e75211f1757d262cd16ff'),
+    ('ScriptDeck', 5, 95538, 'e1a2ad89553ca5ee5b74cf4cfe350b3f8e0c3d857be5b75c373843076167c235'),
+    ('WaveDeck', 3, 79445, '2e63edeb15dcdddc8012d878e454225786be152e7e0b3a47b40f0a616c8edc8a'),
+    ('CueSheet', 5, 113895, '0d85a00555508cdc0a6aef6442f2a5c456b03cfc484043eb6b7ddaaa3ab178c0'),
+    ('PressCheck', 4, 96453, 'd4fa45be3575c302d426e97403e2b83af772b116ca0387c8a863407c841f4bcb'),
+    ('PressView', 2, 639081, '47844d0e710a72abd634f1bea3d9eeb1bfa7812f69f362815011fa1f8985a81f'),
+    ('TimeCapsule', 6, 104702, '2318a6a6a48d4ad6a3029c7a73a3a611eca87a53264d417335ae48e441d8ae3c'),
+
     # Preserve installed releases from 707f468 after the shared kit changed.
     ('SheepMonitor', 5, 88450, '0791a1a77a45f212250391daef65e832c5f1ba277b017bae8e56e349e3c5957c'),
     ('SheepDisk', 5, 136124, '24d101d3855258282537ffe5fd55dab722a1225ae6d41afae2c9dc995b071841'),
@@ -127,9 +164,12 @@ def build(base):
         # The optional SDK build can reuse a local MacBinary. A version
         # bump alone changes the package digest even with identical forks.
         if name == 'PressView':
-            original = archive(base/'PressView.bin', 1, name, creator)
-            if (name, len(original), original[-32:].hex()) in previous:
-                raise ValueError('Cached PressView 1. Rebuild with CLASSIC_SDK set.')
+            for app, old_version, size, digest in history:
+                if app != name:
+                    continue
+                original = archive(base/'PressView.bin', old_version, name, creator)
+                if len(original) == size and original[-32:].hex() == digest:
+                    raise ValueError(f'Cached PressView {old_version}. Rebuild with CLASSIC_SDK set.')
         if parcel(data) != (name, version) or data[44:48] != creator:
             raise ValueError('Package identity mismatch')
         (out/leaf).write_bytes(data)

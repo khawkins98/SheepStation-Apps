@@ -29,15 +29,33 @@ For each appearance use a separate writable Mac OS 9.2.2 clone. Record guest ver
 | Workflow | Required observation |
 | --- | --- |
 | CueSheet | Follow [the document and audio procedure](guest-test.md) using Applications/Player and Applications/Cues for suite media. Test Finder open and drop, Hold after relaunch, recent scores, missing sound recovery and [long playback](stream.md). Keep test media separate. |
+| ScriptDeck | Run Rehearsal twice. Save the second report. Select Answer and browse back to that report. Try opening the saved text report as a script. Check that the target and viewed run stay put. Read SheepDisk, copy the last verb and check for `map status`. Save again and compare both reports byte for byte. Run should now return 42. Check an unsupported dictionary clears the verbs. Stop Loop with Command-period. Copy LongResult into SheepEdit and compare its 1,023 retained bytes with the export. |
 | SheepShell, SheepDisk, ScriptDeck | Compare the direct-child report to known inputs. Check logical fork sizes and Finder reveal. Cancel a long scan and retry. Use [the investigation procedure](investigations.md) to check handoff, baseline changes and scripted selection. |
 | SheepMonitor and Scout | Refresh and pause a live process list. Search for a known name, verify the result set and reveal the intended file. |
 | SheepEdit and WaveDeck | Confirm search selection and line jump in a known file, then reopen the saved copy. Play a known WAV and a generated tone and record exact output where possible. |
-| PressCheck and optional PressView | Export more than 32 entries. Change just the resource fork without changing length. Rescan and verify the row and digest. Browse the exported result on page two and check full paths for duplicate names. |
+| PressCheck and optional PressView | Put identically named files on different pages of a job with over 32 rows. Swap equal-length resource forks and rename a third file. Check both changed digests in File Info, one addition and one removal. Export, accept the baseline on the removed row, then rescan for zero changes. Cycle the same four rows with Command-J in PressView. Favorite both names and check their paths survive an invalid Open. |
 | SheepCommander and SheepArchive | Compare original, copy and restored file by both forks, type, creator and flags. Repeat with a collision and corrupted package. Verify existing files remain intact. |
 | SheepPkg and TimeCapsule | Use separate empty targets. Install, upgrade and roll back. Verify the receipt and both forks. Quit after staging, relaunch and recover. Distinguish staged recovery from interruption during a write. |
 | SheepFetch | Offline, reject an invalid list. In a separate controlled session use a trusted endpoint and independent length and SHA-256. Test a mismatch, then a good download. Record actual network settings. |
 
 Check keyboard navigation, disabled controls, long names, narrow layouts and custom content under each appearance. Quit normally, confirm guest shutdown and review error transitions. Recheck the input image digest.
+
+### Compact desktop checks
+
+At 640 by 480 in Platinum and Onyx, repeat these with floating windows open
+and closed. Record what the document itself tells you.
+
+- In SheepDisk cycle through both forks, data and resource. Compare two
+  different byte counts that round to the same share. Check the column
+  heading, sort order and selected row contrast.
+- Open Dispatch.txt in SheepEdit. Save a Copy should suggest Dispatch copy.txt.
+  Cancel and check the document title and edits. Try an existing destination.
+- In WaveDeck compare a 16-bit mono square wave at +/-2048 with silence and
+  stereo. Expect one M lane with visible height for the wave and separate L
+  and R for stereo. Pause, hide the playlist and resume from the same place.
+- Open PressCheck before choosing a folder. Check for dashes, then scan an
+  alias-free folder and check for zero risks. Start ScriptDeck without a
+  library and check that its suggestion works without selecting a row.
 
 ## Per-run record
 
@@ -214,3 +232,236 @@ Find. Paste should be dimmed until the Clipboard fits. Switch to Finder
 and back. The focus ring must follow activation. In Commander choose
 the same folder on both sides. Check that the hint agrees with the
 disabled Verify command, including while a transfer is busy.
+
+### MonitorLive selection and floating windows
+
+1. Launch the live build, open Activity History from Window and leave Memory visible. Click a different process once. Compare the highlighted name and both titles. Press an arrow key and repeat with the mouse. A working shortcut alone can mask a lost click.
+2. Click Pause, Sort and Refresh with both views open. Sorting preserves the process serial number and the sample. Refresh takes one sample while paused. Resume starts a fresh chart. The graph shows up to 32 changes in cumulative active ticks, with elapsed ticks for the latest interval. Long gaps and counter resets start a new series.
+3. Launch SheepCount from the Finder. Select it in MonitorLive and sort again. Quit SheepCount and verify that both views clear on the next complete sample. Select another process. Its chart must start fresh.
+4. Check the same clicks with each view hidden and both hidden. Try Platinum and a second appearance. Keep process names, partition values and controls accessible when the windows overlap.
+
+### WaveDeck playback and playlist
+
+1. Show Stereo Levels and play Counterpoint. Check that percentage text
+   remains readable beside both full and empty segments. Hide both palettes
+   and check that Stop, Pause and keyboard transport still work.
+2. Add a short WAV with distinct notes. Reopen the same file and check that
+   there is still just one row for that path. Select Counterpoint by clicking
+   its title. Turn on Play next track and play. Capture both files and
+   measure the silence between them independently of the player display.
+3. On the first track, select a short range and check that playback ends
+   there even with automatic advance enabled. On the second, drag across
+   several notes, pause, cancel Add WAV and resume. Check the In and Out
+   points, clock, note sequence and final sound. A frozen display alone
+   cannot show whether the sound stopped.
+4. Try a truncated WAV. Confirm the previous track remains playable.
+   Remove a file from the list and check the original file is untouched.
+   Repeat on Platinum and another appearance.
+5. Switch to Counterpoint. In Finder, move the added WAV to another folder.
+   Select its old row. Pause Counterpoint and use Command-D to remove the
+   failed row. Check the playhead stays put and the moved file is intact.
+
+### SheepEdit palette focus and source identity
+
+1. Open a plain text fixture with two handlers, repeated words on one line
+   and a wrapped source line. Never run the fixture. Type a query in the
+   floating field. Verify the source byte count and dirty marker stay put.
+   Check the line preview against the gutter. Test Next, Previous, a result
+   click and Command-E on a selection.
+2. Use Command-L to select the source line after the wrap. Verify that
+   Previous is unavailable in Line mode. Replace the selection, cancel
+   Save a Copy and undo. Compare the source bytes and selection.
+3. Switch handlers using the toolbar and the bracket shortcuts. Preview
+   an AppleScript example without making an edit. Insert it, verify the
+   selection, then undo. At the document limit a refusal must preserve
+   the source and undo record.
+4. Type in the Find field and close the palette. Type one character and
+   verify it reaches the source. Undo. Save to a fresh name on a private
+   disk and reopen. Compare the saved bytes offline after shutdown.
+5. At 640 by 480, search a 61-line file for a word starting at column
+   55 on line 31. With Find over the document, check the selected word
+   is visible. Move Find over it, then use Command-J. Check again with
+   Find beside the document. For a short file with no scrolling room,
+   move or hide the overlapping palette to inspect the match.
+
+### SheepCommander comparison palette
+
+1. Compare equal-length files with a one-byte resource difference. Verify
+   must show matching data and different resources. A mismatch in data
+   leaves the resource comparison unchecked.
+2. Select an application found only on the left. Copy it and check both
+   fork lengths and Verified. Try a case-only collision on a destination
+   that treats the names as equal. After refusal switch panes twice.
+   Check the warning and disabled Copy with Comparison open and closed.
+3. Reverse direction and copy a different file. From and To swap without
+   moving the folder columns. Check the same-folder refusal. Cancel a
+   large transfer, retry and inspect both forks on the stopped guest.
+4. Close Comparison, quit, reopen and restore it with Command-J. Check
+   the primary commands and refusal text remain reachable at 640 by 480.
+
+### SheepArchive selection and restore
+
+1. Pack a disposable two-fork application. Compare the original with
+   its parcel in the list. The inspector must distinguish a newly written
+   digest from a successful read-back. Verify and compare all 64 digits.
+2. Select a parcel with a single damaged resource byte. Check the previous
+   result disappears. Verify and try Restore into an empty folder. Both
+   should report a mismatch and hide the stored file details. Toggle File
+   Information with Command-J and check the warning without the palette.
+3. Return to the intact parcel. Restore, cancel a target change and check
+   the completed restore still names the original destination. Retry and
+   check a duplicate is refused. After shutdown compare both forks, Finder
+   metadata and folder inventory independently.
+4. Cancel a large pack, retry and verify. Hide the palette. Relaunch on a
+   wider screen and reopen it alongside the list.
+5. Verify an intact parcel, then use Finder to replace it with a different
+   valid parcel under the same name. Try Restore twice into an empty
+   destination. Confirm it stays empty until you verify the new parcel
+   and restore again. Compare both forks with the replacement.
+
+### PressView report identity and paging
+
+1. Open a PressCheck report of more than 32 entries with a change near
+   the end. On the first page, scroll and select a row. Visit page two
+   and select a different row. Return twice and check both selections
+   and scroll positions against the earlier frames.
+2. Check both page buttons and File menu commands at the boundaries.
+   Try Command-T and repeat with the other button style. In Favorites
+   neither page command should run.
+3. Favorite a row. Try opening a plain text proof. Confirm the warning,
+   title, selection and favorite still identify the first report.
+   Use Command-J and return to Browse. The reviewed row should be visible.
+4. Open a different, single-page report. Check the new title, first row
+   and empty Favorites. A header-only report has no rows and no active
+   favorite or page buttons.
+5. Click a removed row, then use an arrow key to select an unchanged
+   file. Check that the missing-file warning clears. Arrow back and check
+   that the warning returns.
+6. Mark more favorites than fit in the window. In the scrolled Favorites
+   list remove a middle row, then the last row. Check that the next row,
+   or the previous row at the end, stays highlighted and visible. Remove
+   the final favorite and check that the button is disabled.
+
+### From SheepEdit to Scout
+
+Save a changed copy on the startup disk's Desktop. In Scout, type part of
+the new name in a different folder. Click Desktop or press Command-D.
+Check the scope, unchanged criteria, text preview and Command-E selection
+in Finder. In Scout, cancel a folder change and rescan. The Desktop scope
+should remain. Choose a different folder and verify that the label and
+results change together. Check the saved bytes after shutdown.
+
+### Scout palettes and saved searches
+
+1. Use a private folder with a TEXT file, an application, a resource-only
+   file and an empty file. Search a common name fragment. Check the
+   channel counts. Close and reopen Preview after scrolling. The list
+   position, selection and typing focus should stay put.
+2. Select Resources, require both forks, save and repeat. Check that the
+   duplicate takes no extra slot. Change every criterion and click the
+   saved row. Check the restored controls, matching files and export.
+3. Relaunch, show Saved Searches and apply the same search again. Switch
+   folders and confirm that applying it rescans the chosen folder. Remove
+   a test search and verify unrelated searches and documents survive.
+4. Check the query, selection and Show in Finder button with both palettes
+   open on the smallest desktop. Repeat on a wider desktop and another
+   appearance. Test unavailable Preferences separately.
+
+### SheepShell command recall
+
+1. Type a draft. Click a Folder pipeline and verify only its command
+   reaches the input. Check that the transcript is unchanged. Down must
+   restore the draft. List Forks executes immediately and retains it.
+2. Open History. Recall a command, restore the draft and repeat with a
+   different Commands category. Cancel a long scan with Escape. Recall
+   and run it to completion. With at least seven entries check Older
+   and Newer and the disabled button at each end.
+3. Save a selected row and the transcript with History open. Compare
+   both with known input. Search, copy and paste on dark paper. The row
+   number should identify the selection even with a black highlight.
+4. Relaunch on a wider desktop. Confirm the palettes remember visibility
+   while the command history starts empty. Check that the prompt and Stop
+   are reachable with both palettes open at 640 by 480.
+5. With a nonempty transcript, use Command-K in Command Guide and File >
+   History Sheet. Escape must restore the transcript both times. Check
+   Command-K still clears visible output. The floating History palette
+   leaves the worksheet active and is a different test.
+
+### Selection and destination changes
+
+- In a private ScriptDeck build fail selection once after creating
+  ViewCheck, with Rehearsal already run. Supply SheepMonitor and
+  SheepCommander for dictionary lookup. Check the button and Command-R
+  cannot add a second result. Choose ViewCheck again to enable Run.
+- With fresh SheepFetch preferences, check the instructions and Status
+  column at 640 by 480. Show Transfer Info with Command-J and relaunch.
+  Check explicit visibility survives even when the inspector overlaps.
+- Verify a SheepFetch download in the default folder. Move Downloads
+  aside in Finder and transfer another item. The old result and digest
+  should clear. Next should offer the earlier item again.
+- Send a status query with an inspector in front. Check cursor recovery
+  once the app is idle. Repeat with another process in front and verify
+  the receiver leaves that process's cursor alone.
+
+### Managed batch recovery
+
+On disposable media, rename Monitor 2.shp temporarily and check from
+Sheep Update. Expect Monitor 1 checked, Monitor 2 stopped and later files
+skipped. Change pages and confirm the lower box still names the missing
+file. Restore it. Cancel a check and confirm that no installation is
+reported. Select five nonadjacent applications across the four pages.
+Open and close release notes, install and press Escape during transfer.
+
+Record the actual number completed. After Check Again, compare Installed
+with those names. Select the remaining offers and finish. If there are
+no further offers, page through the final batch and try Command-I with
+Install disabled. Reopen SheepPkg and compare My Applications with both
+batches together. Verify receipts and both forks after normal shutdown.
+
+### TimeCapsule restore preview
+
+Use a fresh private Vault. Install 1, stage 2, quit, reopen and recover.
+Select release 2 and inspect entry 001. Check that the release selection
+and current entry stay at 2. Open Preview. The source now shows version
+1, with entry 003 as the proposed destination. Try changing selection
+and installing while preview is open. Escape should leave two entries
+and restore the previous release selection.
+
+Preview again and restore. Verify the new receipt and both forks against
+entry 001. Keep entry 002 intact. Generate six entries, inspect the oldest
+page, preview 001, and temporarily rename Monitor 1.shp in Finder before
+confirming. Check for refusal with six entries, then restore the file,
+repeat the preview and verify entry 007. Check both the compact and
+side-by-side inspector positions.
+
+## QuickDraw edges
+
+Run this after changing offscreen drawing or clipping. [EdgeTest](../tests/EdgeTest.c)
+is a private PowerPC probe outside the shipping suite. From the Apps root
+with the [build prerequisites](../README.md#build-and-test), use a fresh output directory.
+
+```sh
+make edge-test
+```
+
+Portable suite CI runs this build and MacBinary inspection. The following
+visual checks require a guest and remain manual.
+
+Check for creator `EdT1` and both fork digests. Transfer the intact MacBinary
+to an owned disposable Mac OS 9.2.2 guest and decode it there, or use a
+fork-preserving read-only test disc. Keep captures local.
+
+1. Open at 640 × 480. Confirm **Buffered**. **Direct (fallback)** means the
+   buffer was unavailable and the buffered check remains unmeasured.
+2. Start at the upper left. Press **Command-N** three times to visit the
+   other corners clockwise. At each stop wait for the white square to arrive.
+   Check that all 16 × 16 pixels are visible, the previous mark has cleared
+   and the four coloured strips reach the field edges. Save each state.
+3. Choose **Draw Directly** (Command-D). Confirm **Direct** and repeat all
+   four corners. Compare matching 320 × 176 field crops at content offset
+   (24, 48) within the same theme and depth. Expect identical pixels with
+   the pointer outside. This exercises the fallback renderer without forcing
+   allocation failure.
+4. Cover and expose the field. Check the same corner again, switch back to
+   buffered drawing and quit. Record the OS, theme, depth and any differences.
+   See the [coordinate example](classic-practice.md#check-all-four-edges-of-an-inset-drawing).

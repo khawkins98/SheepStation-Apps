@@ -1,7 +1,8 @@
 # Development conventions
 
 Read the [Mac OS 9 design principles](mac-os-9-design.md) for the behaviors
-people expect from a classic Macintosh application.
+people expect from a classic Macintosh application. Use the
+[SheepStation design system](application-design.md) to choose components and review the result.
 
 Start with the [first app](first-app.md) or [choose a build](start-here.md).
 Keep the [migration checklist](regression.md#application-migration) handy
@@ -40,6 +41,7 @@ before any Multiversal header, including indirect imports through LabKit.h. It d
 
 ## UI baseline
 
+- [Choose which tools stay visible](classic-practice.md#decide-which-tools-stay-visible) for the work people repeat. Include a fully equipped late Mac OS 9 layout in design reviews of professional tools.
 - Use standard controls, menus, keyboard equivalents and Navigation Services. Check focus, activation, modified state and quit behavior.
 - In CueSheet, keep both cue names and numbers visible. Distinguish armed from playing with labels as well as color. Ignore a second Go during playback. Stop must remain available while editing.
 - In Platinum and Onyx, inspect both native surfaces and the fixed light custom content. Test long notes, keyboard-only operation and file cancellation.
@@ -101,7 +103,7 @@ python3 tools/warm.py build/update-trial/MonitorLive.bin
 python3 tools/warm.py build/update-trial/MonitorLive.bin --share /path/to/scratch
 ```
 
-Look for SheepMonitor 6 in front, pause it and try Refresh. Quit within 45 seconds. The client also has a 60-second outer timeout for an unresponsive server. If channel files remain after interruption, stop the server and use a fresh scratch share. A successful client exit alone cannot establish which build ran. For a returned MacBinary copy, check the creator and both fork digests. Finder flags and filenames can change.
+Look for SheepMonitor 7 in front, pause it and try Refresh. Quit within 45 seconds. The client also has a 60-second outer timeout for an unresponsive server. If channel files remain after interruption, stop the server and use a fresh scratch share. A successful client exit alone cannot establish which build ran. For a returned MacBinary copy, check the creator and both fork digests. Finder flags and filenames can change.
 
 ```sh
 python3 tools/warm.py build/update-trial/MonitorLive.bin --compare /path/to/Retro68App.bin
@@ -158,6 +160,11 @@ covers one application, two different build configurations and an emulator.
 
 ## Building an editable window
 
+For Save a Copy, see [SheepEdit's name suggestion](../apps/SheepEdit/CopyName.h).
+Budget 31 MacRoman bytes including the copy marker and final extension when it
+fits. A suggestion cannot reserve a name. Let the File Manager check the
+destination. Run `make test` for the [host cases](../tests/edit_navigation.c).
+
 1. Draw `LabFieldFrame` around the text area before drawing the text.
    Leave room for the ring outside the frame. Pass logical focus. The
    helper also checks whether the window is frontmost. Keep artwork such
@@ -179,3 +186,55 @@ covers one application, two different build configurations and an emulator.
    let the user stop playback first as in [CueSheet](../apps/CueSheet/CueSheet.c).
 
 [Check the result in two appearances](regression.md#focus-and-command-ownership).
+
+## Utility windows beside a document
+
+For a selection inspector or a live meter, give the view its own system
+floating window. A single document still owns keyboard input and commands.
+[SheepDisk](../apps/SheepDisk/Palette.h) follows the selection.
+[SheepFetch](../apps/SheepFetch/Views.h) also tracks incoming bytes across
+attempts, independently of selection. Closing a view never stops the work.
+
+Use the opt-in LabKit build in [family.cmake](../family.cmake) with
+`LAB_PALETTE`, the target's own LabKit.c and WindowsLib. Register once
+from the first idle callback after the main window appears.
+
+```c
+static LabPalette info;
+/* On first idle, compute fitsBesideQueue from the actual window widths. */
+LabPaletteOpen(&info,"Transfer Info",'J',"SheepFetch Transfer Prefs",'ShF1',
+               x,y,248,254,fitsBesideQueue,paintTransfer);
+/* When the selection or transfer state changes. */
+LabPaletteRefresh(&info);
+```
+
+- Give each view static storage, a distinct shortcut and a distinct preference
+  filename of at most 31 bytes. Pick a short, fixed title. The Window menu
+  owns Show and Hide. Check for a zero return if a view is essential.
+- Read a snapshot in the paint callback. Never start I/O on exposure.
+  Invalidate on a change and bound redraws during long transfers. Record
+  throughput using elapsed ticks. A full bar describes bytes processed.
+  Only successful validation and publication justify a Saved label.
+- Place the main inspector beside the document when possible. Offer secondary
+  meters on demand. Allow overlap on smaller screens and leave commands clear.
+  Test a fresh launch, each close box, keyboard commands, Finder round trips
+  and restoring a saved layout after a change of resolution.
+
+[The helper](../kit/SheepKit/Palettes.inc) supports up to four utility
+views on the primary screen. It restores visibility independently of position.
+It does not manage editable controls, live screen changes or multiple documents.
+
+For a changing list, track selection by a stable identifier. In
+[SheepMonitor](../apps/SheepMonitor/Inspect.h) the two halves of the process
+serial number distinguish applications even when their names match. Sorting
+can move the selected row. A partial enumeration can temporarily omit it.
+Clear stale values immediately and wait for a complete sample before dropping
+the identity. Use the [mouse and keyboard checks](regression.md#monitorlive-selection-and-floating-windows)
+after any change to window ordering or activation.
+
+For a clickable list, set the optional palette click callback before the
+first open. [WaveDeck](../apps/WaveDeck/Views.h) uses palette-local coordinates
+and keeps command ownership in the player. A click on a title selects a
+track. A click in an empty row does nothing. Keep an equivalent path through
+the main window when the playlist is hidden. Meter updates should read the
+same playback state without changing the transport.

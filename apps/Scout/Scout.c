@@ -5,13 +5,16 @@
 #include "Forks.h"
 #include "Reveal.h"
 static Folder directory;
-enum {limit=256,pitch=24,topRow=152,Rescan=1,ExportResults,Location,ShowFile,FindQuery,ScrollResults,AllFiles,Documents,Applications,Resources};
-static short width=710,height=440;
-static int page,step,shift;
+static int startupDesktop;
+enum {limit=256,pitch=20,topRow=156,Rescan=1,ExportResults,Location,ShowFile,FindQuery,ScrollResults,AllFiles,Documents,Applications,Resources,BothForks,ClearName,SaveSearch,ForgetSearch,SearchDesktop};
+static short width=752,height=508;
+enum { paneWidth=234 };
+static LabPalette preview,searches;
+static int page,step,fieldWidth,totals[4];
 static char folder[256], query[32], statusLine[128];
 static int channel, matches, order[limit], selected;
 static const char *names[]={"All Files","Documents","Applications","Resources"};
-typedef struct { char name[256], type[5], creator[5]; unsigned long data, resource; } Entry;
+typedef struct { char name[256], type[5], creator[5]; unsigned long data, resource, created, modified; long id; int alias, locked; } Entry;
 static Entry rows[limit];
 static int count, first;
 static unsigned long dataBytes, resourceBytes, scans;
@@ -26,7 +29,7 @@ static OSErr scan(void)
     count = first = 0;
     dataBytes = resourceBytes = 0;
     ++scans;
-    strcpy(folder,"Application folder");
+    strcpy(folder,directory.id?"(Folder name unavailable)":"Application folder");
     if (!directory.id && (err=appFolder(&directory))) return err;
     {
         CInfoPBRec pb;
@@ -63,6 +66,11 @@ static OSErr scan(void)
         memcpy(row->creator,&f->ioFlFndrInfo.fdCreator,4);
         memcpy(row->name,name+1,name[0]);
         row->name[name[0]] = 0;
+        row->id = f->ioDirID;
+        row->alias = f->ioFlFndrInfo.fdFlags & 0x8000;
+        row->locked = f->ioFlAttrib & 1;
+        row->created = f->ioFlCrDat;
+        row->modified = f->ioFlMdDat;
         row->data = f->ioFlLgLen;
         row->resource = f->ioFlRLgLen;
         dataBytes += row->data;
@@ -77,13 +85,66 @@ static void repaint(int pos)
 {
     first=pos<0?0:pos>maximum()?maximum():pos;
     LabRange(ScrollResults,first,maximum());
+    LabPaletteRefresh(&preview);
     LabRefresh();
+}
+
+/* Cache only the current selection. Never resolve aliases, load resources
+   or do File Manager work on exposure. A rescan invalidates every row. */
+enum { sampleLimit=512 };
+static Entry *sampled;
+static char sample[sampleLimit+1];
+static const char *notice;
+
+static void inspect(Entry *e)
+{
+    FSSpec file={0};
+    CInfoPBRec pb;
+    HFileInfo *f=&pb.hFileInfo;
+    short ref;
+    OSErr err;
+    unsigned i,n;
+    if (sampled==e) return;
+    sampled=e;
+    sample[0]=0;
+    notice=NULL;
+    if (!e || e->alias || strcmp(e->type,"TEXT")) return;
+    notice="Preview unavailable";
+    n=strlen(e->name);
+    if (!n || n>31 || strchr(e->name,':') || !e->id) return;
+    file.vRefNum=directory.vol;
+    file.parID=directory.id;
+    file.name[0]=n;
+    memcpy(file.name+1,e->name,n);
+    if (fileInfo(&file,&pb) || is_directory(&pb) || f->ioDirID!=e->id ||
+        (f->ioFlFndrInfo.fdFlags & 0x8000) || f->ioFlFndrInfo.fdType!='TEXT' ||
+        f->ioFlMdDat!=e->modified || (unsigned long)f->ioFlLgLen!=e->data) {
+        notice="File changed or missing. Rescan.";
+        return;
+    }
+    if (!e->data) { notice="Empty data fork"; return; }
+    if (FSpOpenDF(&file,fsRdPerm,&ref)) return;
+    n=e->data>sampleLimit?sampleLimit:e->data;
+    err=readExact(ref,sample,n);
+    if (FSClose(ref) || err) { sample[0]=0; return; }
+    sample[n]=0;
+    for (i=0;i<n;++i) {
+        unsigned char c=sample[i];
+        if (c=='\t') sample[i]=' ';
+        else if ((c<32 && c!='\r' && c!='\n') || c==127) {
+            sample[0]=0;
+            notice="Nonprinting data. Preview hidden.";
+            return;
+        }
+    }
+    notice=NULL;
 }
 
 static void reveal(int pos)
 {
-    if (!matches) { selected=0; repaint(0); return; }
+    if (!matches) { inspect(NULL); selected=0; repaint(0); return; }
     selected=pos<0?0:pos>=matches?matches-1:pos;
+    if(preview.visible) inspect(&rows[order[selected]]);
     repaint(selected<first?selected:selected>=first+page?selected-page+1:first);
 }
 
@@ -104,31 +165,58 @@ static int contains(const char *s)
 static void filterRows(void)
 {
     int i;
+    int both=LabValue(BothForks);
     matches=0;
+    memset(totals,0,sizeof totals);
     statusLine[0]=0;
+    /* Count potential matches before applying the channel. Resources
+       overlaps both file kinds, so its count is independent. */
     for (i=0;i<count;++i) {
         Entry *e=&rows[i];
         int app=!strcmp(e->type,"APPL");
-        if ((channel==1 && app) || (channel==2 && !app) || (channel==3 && !e->resource)) continue;
-        if (contains(e->name)) order[matches++]=i;
+        int eligible[]={1,!app,app,e->resource!=0};
+        if (both && (!e->data || !e->resource)) continue;
+        if (!contains(e->name)) continue;
+        for (int j=0;j<4;++j) totals[j]+=eligible[j];
+        if (eligible[channel]) order[matches++]=i;
     }
+    LabEnable(ClearName,*query!=0);
+    LabEnable(ShowFile,matches!=0);
     first=0;
     reveal(0);
 }
 
 static void refresh(void)
 {
+    sampled=NULL;
     error=scan();
+    if (startupDesktop) strcpy(folder,"Desktop (startup disk)");
     filterRows();
 }
 
 static void choose(void)
 {
     OSErr e=chooseFolder(&directory,"Choose a folder to search");
-    if (!e) { refresh(); return; }
+    if (!e) { startupDesktop=0; refresh(); return; }
     if (e==userCanceledErr) strcpy(statusLine,"Folder unchanged.");
     else sprintf(statusLine,"Cannot open folder (%d).",e);
     repaint(first);
+}
+
+static void searchDesktop(void)
+{
+    /* Finder combines several volumes on its desktop. Scout scans one
+       catalog at a time. Never create a directory for a search. */
+    Folder dest;
+    OSErr e=FindFolder(-32768,kDesktopFolderType,false,&dest.vol,&dest.id);
+    if (e) {
+        sprintf(statusLine,"Desktop unavailable (%d). Folder unchanged.",e);
+        repaint(first);
+        return;
+    }
+    directory=dest;
+    startupDesktop=1;
+    refresh();
 }
 
 static void showFile(void)
@@ -152,6 +240,7 @@ static void saveResults(void)
     OSErr err;
     char *p=report;
     p+=sprintf(p,"Scout search results\rFolder\t%s\rChannel\t%s\rName contains\t%s\rMatches\t%d\r",folder,names[channel],query,matches);
+    if (LabValue(BothForks)) p+=sprintf(p,"Both forks nonempty\tYes\r");
     if (error) p+=sprintf(p,"Partial scan\t%d\r",error);
     p+=sprintf(p,"\rName\tType\tCreator\tData bytes\tResource bytes\tTotal bytes\r");
     for (i=0;i<matches;++i) {
@@ -182,13 +271,6 @@ static void edit(int c)
     if (c==27) EditSet("");
     else EditType(c);
     changed();
-}
-
-static void circle(int x,int y,int radius,unsigned long rgb)
-{
-    Rect r;
-    SetRect(&r,x-radius,y-radius,x+radius,y+radius);
-    color(rgb); PaintOval(&r);
 }
 
 static void pageIcon(int x,int y,int scale,int style)
@@ -234,91 +316,208 @@ static int kind(Entry *e)
     return !strcmp(e->type,"APPL")?2:e->resource?3:1;
 }
 
+static void drawSearch(unsigned long fg,unsigned long bg)
+{
+    char buf[64];
+    familyBar(width,125,"Scout","File search");
+    bevel(121,6,2,33,shade,1);
+    font(12,bold,fg); clipped(135,20,width-425,folder);
+    font(10,0,fg);
+    sprintf(buf,"This folder only    First %d entries",limit);
+    label(135,35,buf);
+
+    for(int i=0;i<4;i++){
+        int x=10+i*step;
+        unsigned long text=i==channel?paper:fg;
+        bevel(x,50,step-3,44,i==channel?FamilySky:bg,i==channel);
+        channelIcon(x+24,72,i);
+        font(10,bold,text);
+        clipped(x+48,69,step-56,(char *)names[i]);
+        font(10,0,text);
+        sprintf(buf,"%d match%s",totals[i],totals[i]==1?"":"es");
+        label(x+48,84,buf);
+    }
+    font(12,0,fg); label(14,120,"Name contains");
+    LabFieldFrame(117,103,fieldWidth,23,1);
+}
+
+static void dateLabel(int x,int y,unsigned long time)
+{
+    DateTimeRec d;
+    char buf[40];
+    if (!time) { label(x,y,"Unknown"); return; }
+    SecondsToDate(time,&d);
+    sprintf(buf,"%04d-%02d-%02d  %02d:%02d",d.year,d.month,d.day,d.hour,d.minute);
+    label(x,y,buf);
+}
+
+/* Use the current Geneva metrics and preserve hard line breaks. Only
+   mark continuation when the last visible line or the sample runs out. */
+static void excerpt(int x,int y,int lines,int more)
+{
+    char *p=sample;
+    font(10,0,ink);
+    while (*p && lines--) {
+        int n=0,space=0;
+        while (p[n] && p[n]!='\r' && p[n]!='\n' && TextWidth(p,0,n+1)<=188) {
+            if (p[n]==' ') space=n+1;
+            ++n;
+        }
+        if (p[n] && p[n]!='\r' && p[n]!='\n' && space) n=space;
+        MoveTo(x,y);
+        DrawText(p,0,n);
+        p+=n;
+        if (*p=='\r') { ++p; if (*p=='\n') ++p; }
+        else if (*p=='\n') ++p;
+        if (!lines && (*p || more)) DrawText("...",0,3);
+        y+=13;
+    }
+}
+
+static void inspector(void)
+{
+    int x=5,y=preview.bounds.bottom;
+    boxFill(0,0,paneWidth,y,LabSurface());
+    boxFill(5,5,paneWidth-10,23,FamilyNight);
+    font(10,bold,paper);
+    if (!matches) {label(13,21,"No file selected");return;}
+    Entry *e=&rows[order[selected]];
+    clipped(13,21,210,e->name);
+    font(10,0,LabText());
+    char buf[64];
+    sprintf(buf,"%.4s   /   %.4s",*e->type?e->type:"----",*e->creator?e->creator:"----");
+    label(12,44,buf);
+    number(188,44,e->data+e->resource);label(192,44,"bytes");
+    bevel(6,51,222,y-83,paper,1);
+    if (*sample) excerpt(x+9,66,(y-94)/13,e->data>sampleLimit);
+    else {
+        font(10,bold,ink);
+        if (notice) clipped(14,72,206,(char *)notice);
+        else {
+            sprintf(buf,"%s%s",e->alias?"Finder alias":kind(e)==2?"Application":"Document",
+                    e->locked?"  (locked)":"");
+            label(14,72,buf);
+        }
+        font(10,0,muted);
+        label(14,96,"Created");dateLabel(80,96,e->created);
+        label(14,115,"Modified");dateLabel(80,115,e->modified);
+    }
+    meter(12,y-23,210,12,e->data,e->resource);
+}
+
+#include "Saved.h"
+
+static unsigned idle(void){
+    static int prepared,wasVisible;
+    if(!prepared){
+        prepared=1;
+        Rect screen=qd.screenBits.bounds;
+        int fits=screen.right>=width+paneWidth+32;
+        int x=fits?(screen.right-width-paneWidth-16)/2:8;
+        int y=(screen.bottom-height+36)/2;
+        int left=fits?x+width+16:screen.right-paneWidth-9;
+        MoveWindow(LabWindow(),x,y,false);
+        loadSearches();
+        LabPaletteOpen(&preview,"Preview",'P',"Scout Preview Prefs",'ScOt',
+                       left,fits?y:y+156,paneWidth,fits?190:156,1,inspector);
+        searches.click=clickSearch;
+        LabPaletteOpen(&searches,"Saved Searches",'J',"Scout Searches Prefs",'ScOt',
+                       fits?left:left-paneWidth-14,fits?y+214:y+156,paneWidth,fits?184:156,0,drawSaved);
+    }
+    if(wasVisible!=preview.visible){
+        wasVisible=preview.visible;
+        inspect(wasVisible&&matches?&rows[order[selected]]:NULL);
+        LabPaletteRefresh(&preview);
+    }
+    return 10;
+}
+
+static void drawResults(void)
+{
+    int w=width;
+    int type=w-340,creator=w-275,size=w-204,forks=w-100;
+    int start[]={12,type,creator,size,forks,w-12};
+    const char *titles[]={"Name","Type","Creator","Total bytes","Forks"};
+    bevel(10,topRow-22,w-20,24+pitch*page,shade,1);
+    font(10,bold,ink);
+    for(int i=0;i<5;++i){
+        bevel(start[i],topRow-20,start[i+1]-start[i],20,FamilyMist,0);
+        label(start[i]+8,topRow-6,titles[i]);
+    }
+    for(int i=0;i<page;++i){
+        int idx=first+i,y=topRow+i*pitch;
+        int active=idx<matches && idx==selected;
+        boxFill(12,y,w-40,pitch,active?labSelection(0):i%2?0xeff4fa:paper);
+        if(idx>=matches) continue;
+        Entry *e=&rows[order[idx]];
+        pageIcon(19,y+2,1,kind(e));
+        font(12,0,active?labSelection(1):ink);
+        clipped(39,y+14,type-46,e->name);
+        font(10,0,active?labSelection(1):muted);
+        label(type+8,y+14,e->type[0]?e->type:"----");
+        label(creator+8,y+14,e->creator[0]?e->creator:"----");
+        font(10,0,active?labSelection(1):ink);
+        number(forks-8,y+14,e->data+e->resource);
+        meter(forks+8,y+5,56,10,e->data,e->resource);
+    }
+    if(!matches){
+        int y=topRow+pitch*page/2;
+        font(12,bold,ink); label(w/2-61,y-5,"No matching files");
+        font(10,0,muted);
+        label(w/2-125,y+15,count?"Check the name, channel and fork setting.":"Choose a different folder or rescan this one.");
+    }
+}
+
+static void drawSelection(unsigned long fg)
+{
+    int y=topRow+pitch*page+9;
+    char buf[128];
+    bevel(10,y,width-20,49,FamilyMist,1);
+    if(matches){
+        Entry *e=&rows[order[selected]];
+        pageIcon(20,y+8,2,kind(e));
+        font(12,bold,ink); clipped(55,y+20,width-380,e->name);
+        font(10,0,muted);
+        sprintf(buf,"Selection %d of %d",selected+1,matches);
+        label(55,y+36,buf);
+        for(int i=0;i<2;++i){
+            int baseline=y+19+i*17;
+            bevel(width-315,baseline-9,11,11,i?grape:sea,1);
+            font(10,0,ink); label(width-298,baseline,i?"Res. bytes":"Data bytes");
+            number(width-156,baseline,i?e->resource:e->data);
+        }
+    }else{
+        font(12,0,muted); label(24,y+29,"No selection");
+    }
+    familyRule(0,height-29,width);
+    font(10,bold,fg); sprintf(buf,"%d of %d files",matches,count);
+    label(13,height-10,buf);
+    font(10,0,fg);
+    if(error) sprintf(buf,"Partial scan (%d)   %.60s",error,statusLine);
+    else if(*statusLine) strcpy(buf,statusLine);
+    else sprintf(buf,"Scan %lu    Use the arrow keys to select a file.",scans);
+    clipped(122,height-10,width-358,buf);
+}
+
 static void draw(void)
 {
-    int i,y,x;
-    char buf[128];
-    TextMode(srcOr);
     unsigned long fg=LabText(),bg=LabSurface();
+    TextMode(srcOr);
     boxFill(0,0,width,height,bg);
-    familyBar(132,130,"Scout","File search");
-    font(10,0,fg);clipped(12,60,117,folder);
-    for(i=0;i<4;i++){
-        x=136+i*step;
-        bevel(x,5,step-3,56,i==channel?FamilySky:bg,i==channel);
-        channelIcon(x+step/2,24,i);
-        font(10,bold,i==channel?paper:fg);
-        label(x+(step-TextWidth((Ptr)names[i],0,strlen(names[i])))/2,55,names[i]);
-    }
-    familyRule(0,66,width);
-    font(12,bold,fg);label(15,98,"Name");
-    LabFieldFrame(70,81,394-shift,23,1);
-    if (*query) {
-        circle(451-shift,92,8,0x78838e);
-        for (i=-3;i<=3;i++) {
-            boxFill(451-shift+i,92+i,1,1,paper); boxFill(451-shift+i,92-i,1,1,paper);
-        }
-    }
-    bevel(12,126,456-shift,28+pitch*page,0x999999,1);
-    bevel(14,128,250-shift,24,FamilyMist,0);
-    bevel(264-shift,128,83,24,FamilyMist,0);
-    bevel(347-shift,128,119,24,FamilyMist,0);
-    font(10,bold,ink); label(24,144,"File name"); label(275-shift,144,"Type"); label(360-shift,144,"Size in bytes");
-    for (i=0;i<page;++i) {
-        int idx=first+i;
-        Entry *e;
-        y=topRow+i*pitch;
-        boxFill(14,y,436-shift,pitch,i%2?0xeff4fa:paper);
-        if (idx>=matches) continue;
-        e=&rows[order[idx]];
-        if (idx==selected) {
-            boxFill(14,y,436-shift,pitch,labSelection(0));
-
-        }
-        pageIcon(24,y+4,1,kind(e));
-        font(12,0,idx==selected?labSelection(1):ink); clipped(46,y+16,209-shift,e->name);
-        font(10,0,idx==selected?labSelection(1):muted); label(275-shift,y+16,e->type[0]?e->type:"----");
-        font(12,0,idx==selected?labSelection(1):ink); number(439-shift,y+16,e->data+e->resource);
-    }
-    if (!matches) {
-        font(12,bold,ink); label(163-shift/2,232,"No matching files");
-        font(10,0,muted); label(126-shift/2,257,"Try a shorter name or another channel.");
-    }
-    bevel(481-shift,126,216,28+pitch*page,FamilyMist,1);
-    bevel(483-shift,128,212,24,paper,0);
-    font(10,bold,ink); label(495-shift,144,"File inspector");
-    if (matches) {
-        Entry *e=&rows[order[selected]];
-        pageIcon(566-shift,159,4,kind(e));
-        font(12,bold,ink);
-        x=TextWidth(e->name,0,strlen(e->name));
-        clipped(x>184?496-shift:589-shift-x/2,238,185,e->name);
-        font(10,0,muted);
-        sprintf(buf,"Type  %.4s     Creator  %.4s",e->type[0]?e->type:"----",e->creator[0]?e->creator:"----");
-        label(589-shift-TextWidth(buf,0,strlen(buf))/2,256,buf);
-        bevel(496-shift,266,186,2,shade,1);
-        meter(497-shift,276,184,14,e->data,e->resource);
-        for (i=0;i<2;++i) {
-            y=309+i*18;
-            boxFill(498-shift,y-9,9,9,i?grape:sea); color(ink);
-            label(513-shift,y,i?"Resource":"Data");
-            font(10,0,ink); number(680-shift,y,i?e->resource:e->data);
-        }
-        sprintf(buf,"%d of %d",selected+1,matches);
-        font(10,0,muted); label(589-shift-TextWidth(buf,0,strlen(buf))/2,topRow+pitch*page-8,buf);
-    }
-    familyRule(0,height-34,width);
-    font(10,bold,fg);sprintf(buf,"%d of %d files",matches,count);
-    label(15,height-13,buf);
-    font(10,0,fg);
-    if(error)sprintf(buf,"Partial scan (%d)",error);
-    else if(*statusLine)strcpy(buf,statusLine);
-    else sprintf(buf,"Scan %lu    /    Command-E shows the selection in Finder",scans);
-    clipped(152,height-13,width-167,buf);
+    drawSearch(fg,bg);
+    drawResults();
+    drawSelection(fg);
 }
 
 static void action(int id){
+    if(id==SaveSearch||id==ForgetSearch){
+        changeSaved(id==ForgetSearch);loadSearches();
+        LabPaletteShow(&searches);LabPaletteRefresh(&searches);repaint(first);
+    }
+    if(id==BothForks)filterRows();
+    if(id==ClearName)edit(27);
     if(id==Location)choose();
+    if(id==SearchDesktop)searchDesktop();
     if(id==Rescan)refresh();
     if(id==ExportResults)saveResults();
     if(id==ShowFile)showFile();
@@ -328,12 +527,11 @@ static void action(int id){
     if(id==ScrollResults)repaint(LabValue(id));
 }
 static void click(Point p){
-    if(p.v>=5&&p.v<61&&p.h>=136&&p.h<136+4*step&&(p.h-136)%step<step-3){
-        action(AllFiles+(p.h-136)/step);
-    }else if(p.v>=79&&p.v<106&&p.h>=68&&p.h<466-shift){
-        if(*query&&p.h>=441-shift&&p.h<=461-shift&&p.v>=82&&p.v<=102)edit(27);
-        else EditClick(p);
-    }else if(p.v>=topRow&&p.v<topRow+pitch*page&&p.h>=14&&p.h<450-shift){
+    if(p.v>=50&&p.v<94&&p.h>=10&&p.h<10+4*step&&(p.h-10)%step<step-3){
+        action(AllFiles+(p.h-10)/step);
+    }else if(p.v>=103&&p.v<126&&p.h>=117&&p.h<117+fieldWidth){
+        EditClick(p);
+    }else if(p.v>=topRow&&p.v<topRow+pitch*page&&p.h>=12&&p.h<width-28){
         int row=first+(p.v-topRow)/pitch;
         if(row<matches)reveal(row);
     }
@@ -341,19 +539,27 @@ static void click(Point p){
 int main(void){
     static const LabItem menu[]={
         {"Rescan",'R',Rescan},{"Export...",'S',ExportResults},{"Choose Folder...",'O',Location},
-        {"Show in Finder",'E',ShowFile},{"Find...",'F',FindQuery},
+        {"Search Desktop",'D',SearchDesktop},{"Show in Finder",'E',ShowFile},{"Find...",'F',FindQuery},
         {"All Files",'1',AllFiles},{"Documents",'2',Documents},
         {"Applications",'3',Applications},{"Resources",'4',Resources},
+        {"Save Search",'K',SaveSearch},{"Remove Current Search",0,ForgetSearch},{"Toggle Both Forks",'B',BothForks},
         {"Quit",'Q',LabQuit},{NULL,0,0}
     };
     if(!LabBeginSized("Scout",&width,&height,624,408,menu))return 1;
-    shift=710-width;step=(width-144)/4;page=(height-190)/pitch;
-    if(!EditBegin(75,84,360-shift,sizeof query-1)||!EditCommands(EditAvailable))return 1;
-    if(!LabButton(Location,"Folder...",478-shift,81,70)||
-       !LabButton(Rescan,"Rescan",555-shift,81,66)||
-       !LabButton(ExportResults,"Export...",628-shift,81,71)||
-       !LabScroll(ScrollResults,450-shift,topRow,page*pitch,page))return 1;
+    step=(width-17)/4;
+    page=(height-248)/pitch;
+    fieldWidth=width-353;
+    if(!EditBegin(122,106,fieldWidth-10,sizeof query-1)||!EditCommands(EditAvailable))return 1;
+    if(!LabButton(SearchDesktop,"Desktop",width-278,11,82)||
+       !LabButton(Location,"Folder...",width-188,11,86)||
+       !LabButton(Rescan,"Rescan",width-94,11,82)||
+       !LabButton(ClearName,"Clear",width-225,103,64)||
+       !LabCheck(BothForks,"Both forks > 0",width-148,105,138)||
+       !LabButton(ShowFile,"Show in Finder",width-144,topRow+pitch*page+22,123)||
+       !LabButton(SaveSearch,"Save Search",width-224,height-26,116)||
+       !LabButton(ExportResults,"Export...",width-99,height-26,87)||
+       !LabScroll(ScrollResults,width-28,topRow,page*pitch,page))return 1;
     refresh();
-    LabRun((LabActions){draw,action,click,edit,NULL});
+    LabRun((LabActions){draw,action,click,edit,idle});
     return 0;
 }

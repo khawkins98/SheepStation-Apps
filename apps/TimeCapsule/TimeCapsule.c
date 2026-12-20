@@ -5,7 +5,7 @@
 #include "Install.h"
 #include "Reveal.h"
 
-enum { Publish=1,Stage,Recover,Inspect,ShowFile,Reload,DraftOnly,Older,Newer,Limit=64 };
+enum { Publish=1,Stage,Recover,Inspect,ShowFile,Reload,DraftOnly,Older,Newer,Preview,Restore,Limit=64 };
 static short W=700,H=430;
 static const char *name="SheepMonitor";
 #include "MonitorPins.h"
@@ -19,6 +19,7 @@ static int trustedPractice(uint32_t version,const char *hex){
 }
 static Folder vault;
 static int offset,selected=1,entries,pending,versions[Limit+1],state,readyVersion;
+#include "History.h"
 static char statusLine[180];
 static Parcel work;
 static FSSpec package(int v){
@@ -71,12 +72,12 @@ static OSErr scan(void){
   FSSpec f=journal(i);e=fileInfo(&f,&pb);
   if(e==fnfErr){gap=1;continue;}
   if(e||gap)return Unmanaged;
-  e=checkedRecord(f,&r,versions+i,0,NULL);
+  e=checkedRecord(f,records+i,versions+i,0,NULL);
   if(e)return Unmanaged;
   entries=i;
  }
  if(entries){
-  e=checkedRecord(journal(entries),&r,versions+entries,1,NULL);
+  e=checkedRecord(journal(entries),records+entries,versions+entries,1,NULL);
   if(e)return e;
  }
  for(int i=1;i<=2;i++){
@@ -91,65 +92,121 @@ static OSErr scan(void){
  return 0;
 }
 static void refresh(void){
- LabEnable(Older,!state&&offset+5<entries);
- LabEnable(Newer,!state&&offset>0);
- LabEnable(Publish,!state&&!pending&&entries<Limit);
- LabEnable(Stage,!state&&!pending&&entries<Limit);
+ LabPaletteRefresh(&inspector);
+ /* Restore never shares a hit rectangle with an operation that writes.
+    Another click after committing can only page through history. */
+ LabVisible(Older,!preview);
+ LabVisible(Newer,!preview);
+ LabVisible(Restore,preview);
+ LabEnable(Reload,!preview);
+ LabEnable(Restore,preview);
+ LabEnable(Preview,!state&&!pending&&focus>0&&focus<entries&&entries<Limit);
+ LabTitle(Preview,preview?"Cancel":"Preview...");
+ LabEnable(DraftOnly,!preview&&!state&&!pending&&entries<Limit);
+ LabEnable(Older,!preview&&!state&&offset+5<entries);
+ LabEnable(Newer,!preview&&!state&&offset>0);
+ LabEnable(Publish,!preview&&!state&&!pending&&entries<Limit);
+ LabEnable(Stage,!preview&&!state&&!pending&&entries<Limit);
  LabEnable(Recover,!state&&pending&&entries<Limit);
- LabEnable(ShowFile,!state&&entries);
- LabEnable(Inspect,!state);
+ LabEnable(ShowFile,!preview&&!state&&entries);
+ LabEnable(Inspect,!preview&&!pending&&!state);
  LabRefresh();
 }
 static void reload(void){
- offset=0;state=scan();
+ offset=preview=0;state=scan();focus=state?0:entries;
  if(state)snprintf(statusLine,sizeof statusLine,"Vault unavailable or inconsistent (%d). Preserved all files.",state);
  else if(pending)sprintf(statusLine,"Interrupted at %s. Recover will commit version %d.",pending==1?"Draft":"Ready",readyVersion);
  else strcpy(statusLine,entries?"Latest installation verified. Choose another release or show it in Finder.":"Select a release to create the first journal entry.");
  refresh();
 }
-static OSErr stream(int mode,Folder dest,RecordV1 *rec){
- OSErr e=parcelStart(&work,mode,package(selected),dest,0);
+static OSErr stream(int version,int mode,Folder dest,RecordV1 *rec){
+ OSErr e=parcelStart(&work,mode,package(version),dest,0);
  if(e)return e;
  if(!appHeader(work.head)||memcmp(work.head+8,"\014SheepMonitor",13)||
-    memcmp(work.head+44,"MnL1",4)||read32(work.head+68)!=(uint32_t)selected||
+    memcmp(work.head+44,"MnL1",4)||read32(work.head+68)!=(uint32_t)version||
     (uint64_t)work.size[0]+work.size[1]>4*1024*1024)return parcelEnd(&work,BadParcel);
  while(work.active&&!e)e=parcelStep(&work);
  if(e)return e;
  char hex[65];digestHex(hex,work.hash);
- if(!trustedPractice(selected,hex))return BadDigest;
+ if(!trustedPractice(version,hex))return BadDigest;
  memcpy(rec->head,work.head,96);memcpy(rec->hash,work.hash,32);
  return 0;
 }
-static OSErr stageRelease(void){
+static OSErr stageRelease(int version,const RecordV1 *expected){
  FSSpec draft=childSpec(vault,"Draft");
  LONGINT id=0;
  OSErr e=FSpDirCreate(&draft,smSystemScript,&id);
  Folder dir={vault.vol,id};
  RecordV1 r;
- if(!e)e=stream(ExtractOne,dir,&r);
+ if(!e)e=stream(version,ExtractOne,dir,&r);
+ if(!e&&memcmp(&r,expected,sizeof r))e=SourceChanged;
  if(!e)e=validateApp(dir,name,&r);
  if(!e)e=writeReceipt(dir,&r);
  return e;
 }
-static OSErr advance(int finish){
+static OSErr advance(int finish,const RecordV1 *expected){
  RecordV1 r;int version;
  FSSpec draft=childSpec(vault,"Draft"),ready=childSpec(vault,"Ready"),next=journal(entries+1);
  OSErr e=0;
  if(pending!=2){
   e=checkedRecord(draft,&r,&version,1,NULL);
+  if(!e&&expected&&memcmp(&r,expected,sizeof r))e=SourceChanged;
   if(!e)e=FSpRename(&draft,ready.name);
  }
  if(!e&&finish){
   e=checkedRecord(ready,&r,&version,1,NULL);
+  if(!e&&expected&&memcmp(&r,expected,sizeof r))e=SourceChanged;
   if(!e)e=FSpRename(&ready,next.name);
  }
  return e;
 }
+static void chooseEntry(int i){
+ if(state||preview||i<1||i>entries)return;
+ focus=i;offset=(entries-i)/5*5;
+ snprintf(statusLine,sizeof statusLine,"Viewing entry %03d. Current entry %03d and release selection unchanged.",i,entries);
+ refresh();
+}
+
+/* Check against the displayed snapshot before preview and again before
+   writing. A different trusted build of the same version is not a match. */
+static void restoreEntry(int commit){
+ if(state||pending||focus<1||focus>=entries||entries==Limit)return;
+ int target=focus,latest=entries,v=versions[target],actual;
+ RecordV1 want=records[target],current=records[latest],copy;
+ Folder original=vault;
+ OSErr e=scan();
+ if(!e&&(pending||entries!=latest||vault.vol!=original.vol||vault.id!=original.id||
+         memcmp(records+latest,&current,sizeof current)))e=SourceChanged;
+ if(!e)e=checkedRecord(journal(target),&copy,&actual,1,NULL);
+ if(!e&&memcmp(&copy,&want,sizeof copy))e=SourceChanged;
+ if(!e)e=stream(v,CheckOne,vault,&copy);
+ if(!e&&memcmp(&copy,&want,sizeof copy))e=WrongVersion;
+ if(!e&&commit)e=stageRelease(v,&want);
+ if(!e&&commit)e=advance(1,&want);
+ if(e||commit){
+  reload();
+  if(!state&&!pending){
+   if(e)snprintf(statusLine,sizeof statusLine,"Restore stopped (%d). Check entry %03d and Monitor %d.shp.",e,target,v);
+   else snprintf(statusLine,sizeof statusLine,"Restored entry %03d as entry %03d. Earlier copies kept.",target,entries);
+  }
+ }else{
+  preview=1;
+  snprintf(statusLine,sizeof statusLine,"Restore entry %03d as entry %03d? Choose Restore or Cancel.",target,entries+1);
+ }
+ refresh();
+}
 static void command(int id){
+ if(preview){
+  if(id==Restore)restoreEntry(1);
+  else if(id==Preview){preview=0;chooseEntry(focus);}
+  return;
+ }
+ if(id==Restore||(id==Inspect&&pending))return;
+ if(id==Preview){restoreEntry(0);return;}
  if(id==Older||id==Newer){
   if(!state&&id==Older&&offset+5<entries)offset+=5;
   if(!state&&id==Newer&&offset>=5)offset-=5;
-  refresh();return;
+  chooseEntry(entries-offset);return;
  }
  reload();
  if(state||id==Reload)return;
@@ -160,15 +217,16 @@ static void command(int id){
   if(!e)e=LabReveal(here.vol,here.id,name);
   if(!e)strcpy(statusLine,"Selected in Finder. Press Command-O to launch the verified copy.");
  }else if(id==Inspect){
-  e=stream(CheckOne,vault,&r);
+  e=stream(selected,CheckOne,vault,&r);
   if(!e)sprintf(statusLine,"Version %d verified. Both forks match the trusted digest.",selected);
  }else{
+  if(id!=Recover&&id!=Stage&&id!=DraftOnly&&id!=Publish)return;
   if(entries==Limit||(id==Recover?!pending:pending))return;
   if(id!=Recover){
-   e=stream(CheckOne,vault,&r);
-   if(!e)e=stageRelease();
+   e=stream(selected,CheckOne,vault,&r);
+   if(!e)e=stageRelease(selected,&r);
   }
-  if(!e&&id!=DraftOnly)e=advance(id!=Stage);
+  if(!e&&id!=DraftOnly)e=advance(id!=Stage,id==Recover?NULL:&r);
   reload();
   if(!e&&!state&&!pending)sprintf(statusLine,"Entry %03d committed. Version %d verified in both forks.",entries,versions[entries]);
  }
@@ -184,55 +242,61 @@ static void vaultPaint(void){
  boxFill(16,70,260,271,paper);
  boxFill(284,70,W-300,271,FamilyMist);
  boxFill(16,70,260,26,FamilyNight);boxFill(284,70,W-300,26,FamilyNight);
- font(10,bold,paper);label(29,88,"RELEASES");label(300,88,"INSTALLATION JOURNAL");
+ font(10,bold,paper);label(29,88,preview?"RESTORE SOURCE":pending?"RECOVERY SOURCE":"RELEASES");label(300,88,"INSTALLATION JOURNAL");
+ int target=preview?versions[focus]:pending?readyVersion:selected;
  for(int v=1;v<=2;v++){
-  int y=96+(v-1)*43;unsigned long bg=v==selected?FamilySky:v%2?paper:0xf1f4f8;
-  boxFill(16,y,260,43,bg);font(12,bold,v==selected?paper:ink);
+  int y=96+(v-1)*43;unsigned long bg=v==target?FamilySky:v%2?paper:0xf1f4f8;
+  boxFill(16,y,260,43,bg);font(12,bold,v==target?paper:ink);
   sprintf(b,"SheepMonitor   %d",v);label(29,y+18,b);
-  font(10,0,v==selected?paper:muted);
+  font(10,0,v==target?paper:muted);
   label(29,y+34,v==1?"Original release":"Updated release");
  }
- font(10,bold,muted);label(29,246,"SELECTED ARCHIVE");
+ familyRule(26,196,240);
+ font(10,bold,muted);label(29,218,preview?"RESTORE PREVIEW":pending?"RECOVERY":"INSTALL PREVIEW");
  if(!state){
-  FSSpec file=package(selected);CInfoPBRec info;
-  if(!fileInfo(&file,&info)){
-   sprintf(b,"Monitor %d.shp",selected);font(12,bold,ink);label(29,269,b);
-   number(261,269,(uint32_t)info.hFileInfo.ioFlLgLen);
-   font(10,0,muted);label(29,292,"Accepted SHA-256 prefixes");
-   font(10,0,ink);TextFont(4);sprintf(b,"%.9s / %.9s / %.9s",pins[selected-1],priorPins[selected+1],priorPins[selected-1]);label(29,313,b);
-  }
+  font(12,bold,ink);
+  if(entries==Limit)strcpy(b,"Journal full");
+  else snprintf(b,sizeof b,"Entry %03d    /    Version %d",entries+1,target);
+  label(29,243,b);
+  font(11,0,ink);
+  if(preview)snprintf(b,sizeof b,"Matches entry %03d in both forks.",focus);
+  else if(pending)snprintf(b,sizeof b,"%s is ready for recovery.",pending==1?"Draft":"Ready");
+  else snprintf(b,sizeof b,"Source    Monitor %d.shp",selected);
+  label(29,266,b);
+  if(entries)snprintf(b,sizeof b,"Keeps entry %03d (version %d).",entries,versions[entries]);
+  else strcpy(b,"No earlier copies.");
+  label(29,288,b);
+  font(10,0,muted);snprintf(b,sizeof b,"%d of %d journal entries used",entries,Limit);
+  label(29,321,b);
  }
  if(entries&&!state){
-  RecordV1 r;int v;
-  if(!checkedRecord(journal(entries),&r,&v,0,NULL)){
-   font(16,bold,ink);sprintf(b,"SheepMonitor  %d",v);label(301,125,b);
-   font(10,bold,grape);label(W-129,124,"CURRENT");
-   unsigned long d=read32(r.head+60),s=read32(r.head+64);
-   meter(301,140,W-335,11,d,s);
-   font(10,0,muted);sprintf(b,"%lu data + %lu resource bytes",d,s);label(301,169,b);
-  }
- }else{font(12,bold,ink);label(301,133,state?"Check the Vault folder":"No installations yet");}
- boxFill(301,181,W-335,1,0xb7c7d7);
- int j=0;
- for(int i=entries-offset;i>0&&j<5;i--,j++){
-  int y=203+21*j;
-  if(j)boxFill(309,y-23,1,14,FamilySky);
-  boxFill(306,y-9,7,7,i==entries?FamilySage:FamilySky);
-  font(10,j?0:bold,ink);sprintf(b,"Entry %03d",i);label(324,y,b);
-  sprintf(b,"Version %d",versions[i]);label(416,y,b);
-  label(W-140,y,i==1?"First install":versions[i]<versions[i-1]?"Restore":versions[i]==versions[i-1]?"Reinstall":"Upgrade");
+  font(14,bold,ink);
+  snprintf(b,sizeof b,"Current    %03d    /    Version %d",entries,versions[entries]);label(298,122,b);
+  font(10,0,muted);label(298,142,preview?"Verified against the highlighted entry.":"Select an entry to inspect its receipt.");
+ }else{font(12,bold,ink);label(298,129,state?"Check the Vault folder":"No installations yet");}
+ if(!state)for(int j=0;j<5&&entries-offset>j;j++){
+  int i=entries-offset-j,y=151+j*26;
+  boxFill(293,y,W-319,26,i==focus?labSelection(0):j%2?FamilyMist:paper);
+  unsigned long color=i==focus?labSelection(1):ink;
+  font(11,i==focus?bold:0,color);
+  snprintf(b,sizeof b,"Entry %03d",i);label(301,y+18,b);
+  snprintf(b,sizeof b,"Version %d",versions[i]);label(395,y+18,b);
+  label(W-124,y+18,i==entries?"Current":changeAt(i));
  }
- font(10,bold,pending?0x8c4a12:muted);
- if(offset&&entries-offset==1)strcpy(b,"History    /    First entry");
- else if(offset)sprintf(b,"History    /    Entries %d to %d",entries-offset,entries-offset>4?entries-offset-4:1);
- else if(pending)sprintf(b,"%s    /    Version %d awaiting recovery",pending==1?"Draft":"Ready",readyVersion);
- else sprintf(b,"%d of %d entries    /    Earlier copies retained",entries,Limit);
- label(301,326,b);
+ if(!state&&entries){
+  font(10,0,ink);snprintf(b,sizeof b,"Page %d of %d",offset/5+1,(entries+4)/5);
+  label(298,296,b);
+ }
  font(12,bold,fg);clipped(16,362,W-33,statusLine);
- font(10,0,fg);label(16,376,"Stage pauses before commit. Recover finishes the installation. Earlier copies stay in Vault.");
- familyFooter(W,H,state?"Check Vault before retrying.":pending?"Recovery required. Earlier copies remain available.":"1 or 2 selects a release. Command-[ and ] browse history.",state?FamilyRust:pending?FamilyHoney:FamilySage);
+ font(10,0,fg);label(16,376,preview?"Restore creates a new entry from the matching package. Escape cancels.":
+     "Stage pauses before commit. Recover finishes the installation. Earlier copies stay in Vault.");
+ familyFooter(W,H,state?"Check Vault before retrying.":preview?"Review the highlighted source before restoring.":pending?"Recovery required. Earlier copies remain available.":"1 or 2 selects a release. Left and Right browse entries.",state?FamilyRust:pending?FamilyHoney:FamilySage);
 }
 static void key(int c){
+ if(preview){if(c==27)command(Preview);return;}
+ if(c==28){chooseEntry(focus-1);return;}
+ if(c==29){chooseEntry(focus+1);return;}
+ if(pending&&(c=='1'||c=='2'||c==30||c==31))return;
  if(c>='1'&&c<='2'){selected=c-'0';reload();}
  else if(c==30&&selected>1){selected--;reload();}
  else if(c==31&&selected<2){selected++;reload();}
@@ -245,15 +309,21 @@ static void key(int c){
  else if(c=='d')command(DraftOnly);
 }
 static void click(Point p){
- if(p.h>=16&&p.h<276&&p.v>=96&&p.v<182){selected=1+(p.v-96)/43;reload();}
+ if(preview)return;
+ if(p.h>=293&&p.h<W-26&&p.v>=151&&p.v<281){
+  chooseEntry(entries-offset-(p.v-151)/26);return;
+ }
+ if(!pending&&p.h>=16&&p.h<276&&p.v>=96&&p.v<182){selected=1+(p.v-96)/43;reload();}
 }
 int main(void){
- static const LabItem menu[]={{"Install",'I',Publish},{"Stage",'S',Stage},{"Recover",'R',Recover},{"Verify",'V',Inspect},{"Show Current",'F',ShowFile},{"Refresh",'U',Reload},{"Pause at Draft",'D',DraftOnly},{"Older entries",'[',Older},{"Newer entries",']',Newer},{"Quit",'Q',LabQuit},{NULL,0,0}};
+ static const LabItem menu[]={{"Install",'I',Publish},{"Stage",'S',Stage},{"Recover",'R',Recover},{"Verify",'V',Inspect},{"Show Current",'F',ShowFile},{"Refresh",'U',Reload},{"Pause at Draft",'D',DraftOnly},{"Older entries",'[',Older},{"Newer entries",']',Newer},{"Preview Entry...",'P',Preview},{"Restore Entry",'Y',Restore},{"Quit",'Q',LabQuit},{NULL,0,0}};
  if(!LabBeginSized("TimeCapsule",&W,&H,624,412,menu))return 1;
  const char *labels[]={"Install","Stage","Recover","Verify","Show Current"};
  int stride=(W-300)/4;
  for(int i=0;i<5;i++)if(!LabButton(i+1,labels[i],172+i*stride,12,i==4?112:stride-8))return 1;
- LabButton(Older,"Older",28,195,108);LabButton(Newer,"Newer",150,195,108);
+ if(!LabButton(Older,"Older",295,305,83)||!LabButton(Newer,"Newer",384,305,83)||
+    !LabButton(Preview,"Preview...",W-142,305,114)||!LabButton(Restore,"Restore",295,305,172))return 1;
+ openInspector();
  reload();LabRun((LabActions){vaultPaint,command,click,key,NULL});
  return 0;
 }

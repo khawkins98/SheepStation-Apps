@@ -7,8 +7,22 @@ they press the key.
 
 These eight principles are a design guide for SheepStation Apps. They
 describe the experience we want. Individual applications support different
-parts of it. For implementation examples, tests and original Apple manuals,
+parts of it. The [SheepStation design system](application-design.md) translates these principles into window and component choices. For implementation examples, tests and original Apple manuals,
 see [Building for the classic Mac](classic-practice.md).
+
+## Design for the late Mac OS 9 desktop
+
+Our reference point includes both Apple's spare utilities and the more
+elaborate applications people used for sustained work. A SimpleText-style
+page suits a quick note. For a source editor, keep frequently used
+programming tools in plain sight. A toolbar, a visible Find field
+and marks beside matching lines can all feel at home on a Platinum desktop.
+
+Judge the layout by what someone can do at a glance. Can they see the
+current search, spot the other matches and get back to editing without
+losing their place? Group related controls, give the document visual
+priority and keep familiar commands in the menus. See the
+[SheepEdit comparison](classic-practice.md#decide-which-tools-stay-visible).
 
 ## 1. Let the system dress the window
 
