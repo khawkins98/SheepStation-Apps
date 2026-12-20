@@ -55,6 +55,18 @@ text even when the palette is still in front. Try typing one character,
 cancel Save a Copy, then Undo. Check the original selection and the text
 together. Repeat after hiding Find while typing a query.
 
+Try moving Find & Line over the match on a 640 × 480 desktop. The footer
+still reports six selected characters on line 31. Can you tell which
+word typing would replace?
+
+![SheepEdit with the floating Find and Line window covering the match on line 31](https://media.allaboutken.com/n/sheepstation/apps/sheepedit-covered.png)
+
+Press Command-J for Show Selection. SheepEdit scrolls the document until
+the selected word is visible above the palette. The selection stays on
+line 31.
+
+![The word needle highlighted above the unmoved Find and Line window](https://media.allaboutken.com/n/sheepstation/apps/sheepedit-revealed.png)
+
 A correct line number and byte count missed two failures on both Platinum
 and Onyx. Updating button titles during every palette paint left the source
 partly blank. Move control changes to the code that changes the query or

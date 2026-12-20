@@ -389,10 +389,21 @@ Open the PressCheck report with Command-O. The optional viewer accepts
 Classic Mac carriage-return line endings, up to 1,000,000 bytes and
 4,096 rows including removals. Keep the SDK License with the viewer.
 
-- Command-J jumps to the next change or risk in Details, even outside
-  the current page or Favorites. Both apps flag external and unresolved
-  aliases and alias chains even if the bytes match. Removal takes priority
-  over an earlier alias warning.
+In this example, Browse opens on page 1. The heading says **2 to review**.
+You can jump straight to the first finding without scanning every row.
+
+![PressView showing the East folder selected on page 1 of a 43-item report](https://media.allaboutken.com/n/sheepstation/apps/pressview-browse.png)
+
+Press Command-J. Details opens on page 2 and identifies the added file
+as `West:revision.txt`. Check the location before deciding whether the
+addition belongs in the job.
+
+![PressView Details showing the added file revision.txt in West with 294 data bytes](https://media.allaboutken.com/n/sheepstation/apps/pressview-details.png)
+
+- Press Command-J again for the next change or risk, even outside
+  Favorites. Both apps flag external and unresolved aliases and alias
+  chains even if the bytes match. Removal takes priority over an earlier
+  alias warning.
 - Command-[ and Command-] page through 32 rows at a time. Each page keeps
   its selection and scroll position for this session. The compact window
   keeps both fork columns. Command-T toggles native and ClassicUI buttons.
