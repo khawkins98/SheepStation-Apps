@@ -344,6 +344,9 @@ disabled Verify command, including while a transfer is busy.
   ViewCheck, with Rehearsal already run. Supply SheepMonitor and
   SheepCommander for dictionary lookup. Check the button and Command-R
   cannot add a second result. Choose ViewCheck again to enable Run.
+- With fresh SheepFetch preferences, check the instructions and Status
+  column at 640 by 480. Show Transfer Info with Command-J and relaunch.
+  Check explicit visibility survives even when the inspector overlaps.
 - Verify a SheepFetch download in the default folder. Move Downloads
   aside in Finder and transfer another item. The old result and digest
   should clear. Next should offer the earlier item again.

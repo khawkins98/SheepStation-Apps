@@ -78,7 +78,7 @@ static void prepareViews(void){
  int meterH=s.bottom<520?84:MeterHeight;
  MoveWindow(LabWindow(),x,docY,false);
  LabPaletteOpen(&transfer,"Transfer Info",'J',"SheepFetch Transfer Prefs",'ShF1',
-                left,side?y:docY+86,ViewWidth,InspectorHeight,1,paintTransfer);
+                left,side?y:docY+86,ViewWidth,InspectorHeight,side,paintTransfer);
  LabPaletteOpen(&rateView,"Rate Meter",'M',"SheepFetch Rate Prefs",'ShF1',
                 side?left:x+6,side?y+InspectorHeight+24:docY+H+18,ViewWidth,meterH,0,paintRate);
 }

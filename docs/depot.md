@@ -29,6 +29,10 @@ does not create it. In SheepPkg, Command-H looks there and creates a
 separate `Documents:SheepFetch:Manual Apps` target if the inbox exists.
 Check the target before installing. The managed catalog stays in Packages.
 
+Window > Show Transfer Info (Command-J) opens the inspector. On first
+launch it opens automatically only if it fits beside the queue. An
+explicit Show or Hide choice takes precedence on subsequent launches.
+
 Save in changes the destination for this SheepFetch session, including
 after Reload. Cancel leaves it unchanged. To review a custom or older
 download, select its folder with Catalog and choose a separate Target

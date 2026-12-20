@@ -196,9 +196,9 @@ from the first idle callback after the main window appears.
 
 ```c
 static LabPalette info;
-/* In the first idle callback. Use your own creator, title and prefs file. */
+/* On first idle, compute fitsBesideQueue from the actual window widths. */
 LabPaletteOpen(&info,"Transfer Info",'J',"SheepFetch Transfer Prefs",'ShF1',
-               x,y,248,254,1,paintTransfer);
+               x,y,248,254,fitsBesideQueue,paintTransfer);
 /* When the selection or transfer state changes. */
 LabPaletteRefresh(&info);
 ```
