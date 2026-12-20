@@ -71,8 +71,7 @@ int main() {
         int n=(int)(report.current-items.data()),step=key==30?-1:1;
         for(int i=n+step;i>=0&&i<(int)(items.size());i+=step) {
             if((page==0&&i/32==report.page)||(page==1&&items[i].liked)) {
-                report.select(&items[i]);
-                report.showSelection();
+                report.chooseRow(&items[i]);
                 break;
             }
         }
