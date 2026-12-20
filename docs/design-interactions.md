@@ -9,6 +9,16 @@ See the [SheepKit palette example](design-components.md#detached-inspectors) for
 Keep the primary task usable with all palettes closed. Keep frequent commands,
 their targets and the last outcome together. Give each extra window a purpose.
 
+Close the palette and check what actually becomes visible. Hiding a floating
+playlist may expose the Finder without adding a single column to the waveform.
+Keep the measure beside the bars in SheepDisk so the ranking still makes sense
+with the inspector closed or covering the toolbar. Give exact bytes alongside
+rounded shares so readers can resolve ties.
+
+Distinguish an empty result from a missing measurement. PressCheck shows a dash
+until a scan completes. ScriptDeck suggests how to get a script when there is
+nothing to select.
+
 | When someone needs to… | Choose | What changes with the selection? |
 | --- | --- | --- |
 | Compare many items | Document list | Keep comparable values aligned. In SheepCommander, changing copy direction swaps From and To labels while both folders stay put. |

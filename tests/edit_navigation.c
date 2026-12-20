@@ -1,6 +1,30 @@
 #include <assert.h>
 #include "../apps/SheepEdit/Navigate.h"
+#include "../apps/SheepEdit/CopyName.h"
+
+static void checkCopyNames(void){
+ char name[32];
+ suggestCopyName(name,"Dispatch.txt");
+ assert(!strcmp(name,"Dispatch copy.txt"));
+ suggestCopyName(name,"Dispatch.v2.TXT");
+ assert(!strcmp(name,"Dispatch.v2 copy.TXT"));
+ suggestCopyName(name,"Caf\216.txt");
+ assert(!strcmp(name,"Caf\216 copy.txt"));
+ suggestCopyName(name,"Untitled");
+ assert(!strcmp(name,"Untitled copy"));
+ suggestCopyName(name,".notes");
+ assert(!strcmp(name,".notes copy"));
+ suggestCopyName(name,"Notes.");
+ assert(!strcmp(name,"Notes. copy"));
+ suggestCopyName(name,"abcdefghijklmnopqrstuvwxyz1.txt");
+ assert(!strcmp(name,"abcdefghijklmnopqrstuv copy.txt"));
+ suggestCopyName(name,"abcdefghijklmnopqrstuv copy.txt");
+ assert(!strcmp(name,"Source copy"));
+ suggestCopyName(name,"A.abcdefghijklmnopqrstuvwxyz");
+ assert(!strcmp(name,"A.abcdefghijklmnopqrstuvwx copy"));
+}
 int main(void){
+ checkCopyNames();
  CoveredBand bands[2]={{64,230},{0,0}};
  /* A centered right-hand match would be hidden under Find at 640x480. */
  int y=selectionY(75,355,16,30,60,bands);

@@ -1,4 +1,5 @@
 #pragma once
+#include "Selection.h"
 
 /* The body fits eight rows at 640x480 and twelve at the larger size.
    The same geometry drives drawing, scrolling and hit testing. */
@@ -99,7 +100,9 @@ static void drawOutline(void){
  int a=nameEnd(),b=graphEnd(),end=barEnd();
  int top=LabValue(Scroll);
  heading(16,a,"Name",alphabetic,0);
- heading(a,b,"Relative size",!alphabetic,0);
+ /* The right-hand summary can sit behind the inspector. Name the
+    denominator beside the bars even on a compact desktop. */
+ heading(a,b,mode==1?"Data fork":mode==2?"Resource fork":"Both forks",!alphabetic,0);
  heading(b,b+52,"Share",0,0);
  heading(b+52,b+135,"Data",0,DataInk);
  heading(b+135,end,"Resource",0,ResourceInk);
@@ -108,19 +111,19 @@ static void drawOutline(void){
  for(int k=0;k<pageRows();k++){
   int row=top+k,y=RowTop+k*Pitch;
   int chosen=row<n&&order[row]==selected;
-  unsigned long fg=chosen?paper:ink;
-  boxFill(16,y,end-16,Pitch,chosen?0x284f89:row%2?0xeff4fa:paper);
+  unsigned long fg=chosen?labSelection(1):ink;
+  boxFill(16,y,end-16,Pitch,chosen?labSelection(0):row%2?0xeff4fa:paper);
   if(row>=n)continue;
   int i=order[row];Node *v=nodes+i;
-  if(v->dir)triangle(22,y+5,0,chosen?paper:muted);
+  if(v->dir)triangle(22,y+5,0,chosen?fg:muted);
   itemMark(33,y+2,v->dir);
   font(12,0,fg);clipped(54,y+14,a-60,v->name);
   siblingBar(i,a+7,y+5,b-a-14,peak);
   char value[40];
   mapShare(i,value);font(10,0,fg);alignRight(b+45,y+14,value);
-  font(10,0,chosen?paper:mode==2?muted:DataInk);
+  font(10,0,chosen?fg:mode==2?muted:DataInk);
   rowBytes(b+128,y+14,v->d);
-  font(10,0,chosen?paper:mode==1?muted:ResourceInk);
+  font(10,0,chosen?fg:mode==1?muted:ResourceInk);
   rowBytes(end-7,y+14,v->r);
  }
  if(!n){font(12,0,ink);label(34,RowTop+34,"No items in this folder.");}
