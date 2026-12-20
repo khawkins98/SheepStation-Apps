@@ -23,4 +23,21 @@ int main(void){
  assert(!advanceTrack(1,0,2,1,40,40));
  assert(!advanceTrack(1,0,2,0,39,40));
  assert(!advanceTrack(1,1,2,0,40,40));
+
+ /* All file paths have gone offline. Free a slot while the demonstration
+    remains loaded, then remove a row before and after a decoded WAV. */
+ int count=TrackLimit,current=0;
+ for(int i=1;i<count;i++)list[i].file.parID=i;
+ assert(!removeRow(list,&count,&current,0));
+ assert(!removeRow(list,&count,&current,count));
+ assert(removeRow(list,&count,&current,1));
+ assert(count==TrackLimit-1&&current==0&&list[1].file.parID==2);
+ assert(trackIndex(list,count,&file)==count);
+ current=3;
+ assert(removeRow(list,&count,&current,1));
+ assert(current==2&&list[current].file.parID==4);
+ assert(removeRow(list,&count,&current,count-1));
+ assert(current==2&&list[current].file.parID==4);
+ assert(removeRow(list,&count,&current,current));
+ assert(current==0&&count==TrackLimit-4);
 }

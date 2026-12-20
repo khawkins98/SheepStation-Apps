@@ -45,5 +45,5 @@ static void paintForks(short w, short h, unsigned long data, unsigned long resou
 The [PressCheck target](../family.cmake) compiles LabKit with `LAB_PALETTE` and links WindowsLib. Follow [File Info](../apps/PressCheck/Inspector.h) for a read-only inspector. The document remains the owner of the selection.
 
 1. Give each view a zero-initialized, long-lived `LabPalette`, a distinct preferences filename and a Window menu shortcut. [LabKit](../kit/SheepKit/Palettes.inc) accepts up to four palettes.
-2. Call `LabPaletteOpen` after creating the main window and before `LabRun`. Keep the main task usable if creation fails.
+2. For new views, call `LabPaletteOpen` on first idle as in [SheepDisk](../apps/SheepDisk/Palette.h). Some older views open before `LabRun`, so their draw callbacks must already have valid state. Keep the main task usable if creation fails.
 3. Draw from the cached selection. Call `LabPaletteRefresh` when it changes. Check that closing, rescanning and reopening cannot show stale details.

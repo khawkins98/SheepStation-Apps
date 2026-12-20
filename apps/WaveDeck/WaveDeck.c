@@ -37,11 +37,15 @@ static char title[256],status[96];
 #include "Tracks.h"
 static LabPalette playlist,levels;
 static Track tracks[TrackLimit];
-static int current,total=1;
+static int current,selectedTrack,total=1;
 static void redraw(void){
- LabEnable(PreviousClip,current>0);
- LabEnable(NextClip,current+1<total);
- LabEnable(RemoveClip,current>0);
+ char item[40];
+ LabEnable(PreviousClip,selectedTrack>0);
+ LabEnable(NextClip,selectedTrack+1<total);
+ LabEnable(RemoveClip,selectedTrack>0);
+ if(selectedTrack)sprintf(item,"Remove Track %d from Playlist",selectedTrack+1);
+ else strcpy(item,"Remove from Playlist");
+ LabRenameCommand(RemoveClip,item);
  LabPaletteRefresh(&playlist);LabPaletteRefresh(&levels);LabRefresh();
 }
 static void transport(int next,unsigned frame,const char *message){
@@ -91,7 +95,7 @@ static void analyze(void){
  selectRange(0,frames);
 }
 static void generate(void){
- stop();rate=44100;frames=rate*4;bits=16;channels=2;
+ selectedTrack=current=0;stop();rate=44100;frames=rate*4;bits=16;channels=2;
  strcpy(title,"Counterpoint");
  for(unsigned i=0;i<frames;i++)for(unsigned c=0;c<2;c++){
   int phase=(i*(c?550:330))%rate;
@@ -143,7 +147,7 @@ static int loadFile(FSSpec *file,int index){
  memcpy(title,file->name+1,file->name[0]);title[file->name[0]]=0;
  tracks[index]=(Track){*file,frames,rate};
  if(index==total)total++;
- current=index;analyze();return 1;
+ current=selectedTrack=index;analyze();return 1;
 }
 static void openWav(void){
  LabOptions opts={0};LabReply reply={0};FSSpec file;GrafPtr port;
@@ -164,10 +168,18 @@ static void openWav(void){
  loadFile(&file,index);
 }
 static void choose(int i,int autoplay){
- if(i<0||i>=total||i==current)return;
+ if(i<0||i>=total)return;
+ if(i==current){
+  if(selectedTrack!=current){selectedTrack=current;strcpy(status,"Loaded track selected.");redraw();}
+  return;
+ }
+ selectedTrack=i;
  pauseClip();
- if(!i){current=0;generate();}
- else if(!loadFile(&tracks[i].file,i))return;
+ if(!i)generate();
+ else if(!loadFile(&tracks[i].file,i)){
+  sprintf(status,"Track %d failed. Command-D removes it. Play uses %d.",i+1,current+1);
+  redraw();return;
+ }
  if(autoplay)play();
 }
 static void pickTrack(Point p){
@@ -175,10 +187,10 @@ static void pickTrack(Point p){
  choose(trackAt(p.v,total),state==Playing);
 }
 static void removeTrack(void){
- if(!current)return;
- stop();
- memmove(tracks+current,tracks+current+1,(total-current-1)*sizeof(Track));
- total--;current=0;generate();
+ int loaded=selectedTrack==current;
+ if(!removeRow(tracks,&total,&current,selectedTrack))return;
+ selectedTrack=current;
+ if(loaded)generate();
  strcpy(status,"Removed from playlist. File unchanged.");redraw();
 }
 static void clockText(char *b,unsigned frame){
@@ -218,9 +230,9 @@ static void action(int n){
  tracking=0;
  if(n==SelectClip){stop();selectRange(0,frames);}
  if(n==OpenClip)openWav();
- if(n==MakeClip){current=0;generate();}
- if(n==PreviousClip)choose(current-1,state==Playing);
- if(n==NextClip)choose(current+1,state==Playing);
+ if(n==MakeClip)generate();
+ if(n==PreviousClip)choose(selectedTrack-1,state==Playing);
+ if(n==NextClip)choose(selectedTrack+1,state==Playing);
  if(n==RemoveClip)removeTrack();
  if(n==PlayClip)play();
  if(n==PauseClip)pauseClip();

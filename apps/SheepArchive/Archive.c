@@ -1,6 +1,7 @@
 #include "LabKit.h"
 #include "Family.h"
 #include "Selection.h"
+#define PARCEL_PREVIEW
 #include "Parcel.h"
 #include "Destination.h"
 #include <stdlib.h>
@@ -14,10 +15,11 @@ static RestoreTarget target;
 static char here[256],there[256],message[160],hex[65];
 static Parcel job;
 /* A new destination must never inherit the previous restore confirmation. */
-static int restored,badDigest;
+static int restored,badDigest,previewed;
+static unsigned char previewHash[32];
 static void forgetResult(void){
  hex[0]=message[0]=0;
- restored=badDigest=0;
+ restored=badDigest=previewed=0;
 }
 static LabPalette info;
 enum { InfoWidth=340,InfoHeight=253 };
@@ -276,7 +278,12 @@ static void complete(OSErr e){
  int found=scan(!e&&job.mode==PackOne?job.target.name:job.source.name);
  badDigest=e==BadDigest&&found;
  restored=!e&&found&&job.mode==ExtractOne;
- if(!e&&found)digestHex(hex,job.hash);
+ if(!found)previewed=0;
+ if(!e&&found){
+  digestHex(hex,job.hash);
+  memcpy(previewHash,job.hash,sizeof previewHash);
+  previewed=1;
+ }
  if(!e&&!found)strcat(message," Archive no longer listed.");
  controls();
 }
@@ -316,10 +323,14 @@ static void action(int id){
   OSErr e=inspectDestination(input,&location);
   if(e){writeError(e,1);controls();return;}
  }
- forgetResult();
+ /* Keep the expected contents across cancelled or failed restores. A
+    retry must not silently accept the parcel that just failed the check. */
+ if(id==Restore){hex[0]=message[0]=0;restored=badDigest=0;}
+ else forgetResult();
  FSSpec src={0};src.vRefNum=input.vol;src.parID=input.id;
  src.name[0]=strlen(rows[sel].name);memcpy(src.name+1,rows[sel].name,src.name[0]);
  OSErr e=parcelStart(&job,id==Pack?PackOne:id==Verify?CheckOne:ExtractOne,src,id==Restore?target.folder:input,1);
+ if(!e&&id==Restore&&previewed)job.expected=previewHash;
  if(e)complete(e);else controls();
 }
 static void key(int c){

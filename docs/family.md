@@ -26,7 +26,8 @@ The 16 December 2026 trial used disposable Mac OS 9.2.2 guests with ROM v02.28. 
   are preferences. The command list disappears at quit.
 - **List Forks**, **Volumes** and **Usage** run immediately and leave
   the current draft in place. Escape stops a running scan. Clear Display
-  clears the transcript and leaves history available.
+  clears the transcript and leaves history available. Close the Command
+  Guide or History Sheet before clearing the display.
 - Use File > Command Guide or History Sheet for a searchable reference
   inside the worksheet. Escape returns to output. Typing `history` prints
   the list into the transcript. Save Log includes the transcript even
@@ -164,7 +165,8 @@ at its Out point. Allow a gap between tracks.
 
 The playlist starts with Counterpoint. Keep WAV files in place as WaveDeck
 rereads them when switching tracks. Command-D removes the current file from
-the list and returns to Counterpoint. The file stays on disk. The playlist
+the list and returns to Counterpoint. If a track fails to load, Command-D
+removes the failed row and keeps the loaded audio. Files stay on disk. The playlist
 lasts until quit. Window positions and visibility are saved separately.
 
 

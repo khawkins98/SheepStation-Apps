@@ -251,6 +251,7 @@ static void run(void) {
   refreshDeck();
 }
 static void examples(int workflow) {
+  int selectionFailed = 0;
   const char *names[] = {"Answer.scpt", "Failure.scpt", "Loop.scpt", "FolderReport.scpt", "LongResult.scpt", "FitResult.scpt", "EdgeResult.scpt", "PageResult.scpt", "TreeReport.scpt", "Investigation.scpt", "Rehearsal.scpt", "ViewCheck.scpt"};
   const char *sources[] = {
       "return 6 * 7", "error \"Deliberate ScriptDeck fixture\" number 1234",
@@ -335,7 +336,12 @@ static void examples(int workflow) {
           e = ce;
       }
       if (e) FSpDelete(&file);
-      else if (workflow == 4 || workflow == 5) selectScript(&file);
+      else if (workflow == 4 || workflow == 5) {
+        /* Creation can succeed even when the catalog review fails. Never
+           invite Run on the previous target after creating a sample. */
+        selectionFailed = !selectScript(&file) || !ready;
+        if (selectionFailed) ready = 0;
+      }
       else remember(&file);
     }
     if (id)
@@ -350,6 +356,8 @@ static void examples(int workflow) {
     strcpy(status, "Existing script preserved. Choose it in Documents:ScriptDeck.");
   else if(e)
     snprintf(status, sizeof status, "Could not create %s (error %d).", what,e);
+  else if(selectionFailed)
+    snprintf(status,sizeof status,"Created %s. Run disabled. Choose the script again to review it.",what);
   else if(workflow==5)
     strcpy(status,"Created Documents:ScriptDeck:ViewCheck.scpt. Run reads Monitor and Commander.");
   else if(workflow==4)
