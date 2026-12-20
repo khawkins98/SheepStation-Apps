@@ -1,15 +1,22 @@
 # Contributing to SheepStation Apps
 
-Read the [Mac OS 9 design principles](docs/mac-os-9-design.md) for the behaviors
-people expect from a classic Macintosh application. Use the
-[SheepStation design system](docs/application-design.md) to choose components and review the result.
+1. [Check your checkout](docs/start-here.md#1-identify-the-source) and start
+   a feature branch from freshly fetched `origin/main`. [Choose a build](docs/start-here.md#2-choose-one-delivery-path).
+   New to SheepKit? [Build a small utility](docs/first-app.md) first.
+2. Follow [development conventions](docs/development.md). For UI changes,
+   use the [Mac OS 9 principles](docs/mac-os-9-design.md) and
+   [design system](docs/application-design.md) to choose and review controls.
+3. Run `make test`, the affected build and the relevant
+   [guest checks](docs/regression.md#guest-checks). [Record the results](docs/start-here.md#4-leave-the-next-person-a-record).
+   Keep disk images, proprietary software, builds and screenshots outside Git.
 
-Read the [development guide](docs/start-here.md) for the pinned toolchain and
-test paths. New to SheepKit? [Build a small utility](docs/first-app.md)
-before changing the suite. See the [agent checklist](AGENTS.md) for a short
-handoff. Start a feature branch from current `origin/main`. Run `make test`
-and the build and guest checks relevant to the change. Keep disk images,
-proprietary software, builds and screenshots outside Git.
+When a task changes, update the instructions where readers do it. Put first
+actions and limits in the [family guide](docs/family.md#first-use), build
+choices in the [developer guide](docs/start-here.md#2-choose-one-delivery-path)
+and acceptance checks in the [regression guide](docs/regression.md).
+Change the [README](README.md) when the way in changes. Keep earlier
+candidate results tied to the builds tested. See the [agent checklist](AGENTS.md)
+for handoffs.
 
 ## Commits, pull requests and squash merges
 
