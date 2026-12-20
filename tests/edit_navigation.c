@@ -1,6 +1,18 @@
 #include <assert.h>
 #include "../apps/SheepEdit/Navigate.h"
 int main(void){
+ CoveredBand bands[2]={{64,230},{0,0}};
+ /* A centered right-hand match would be hidden under Find at 640x480. */
+ int y=selectionY(75,355,16,30,60,bands);
+ assert(y>=230&&y+16<=355);
+ bands[0]=(CoveredBand){195,355};
+ assert(selectionY(75,355,16,30,60,bands)+16<=195);
+ bands[1]=(CoveredBand){60,150};
+ y=selectionY(75,355,16,30,60,bands);
+ assert(y>=150&&y+16<=195);
+ bands[0]=bands[1]=(CoveredBand){0,0};
+ assert(selectionY(75,355,16,0,60,bands)==75);
+ assert(selectionY(75,355,16,59,60,bands)==331);
  const char *s="-- on ignored\r  On run\rreading reading\rTO nextOne(x)\ron -- bad\ronly\rreading";
  int n=strlen(s),a=strstr(s,"On run")-s,b=strstr(s,"TO next")-s;
  assert(handlerOffset(s,n,0,1)==a);

@@ -19,16 +19,14 @@ static int count,done,registered,windowActive;
 static WindowPtr window;
 #ifdef LAB_PALETTE
 #include "Palettes.inc"
-static WindowPtr document(void){
+int LabDocumentFront(void){
+ WindowPtr front=FrontWindow();
  /* With a utility in front, FrontNonFloatingWindow can fail to identify
     our document. Repeated SelectWindow calls then swallow every click.
     Only our own registered palettes share the single document target. */
- WindowPtr front=FrontWindow();
- for(int i=0;i<viewCount;i++)if(views[i]->window==front)return window;
- return front;
+ for(int i=0;i<viewCount;i++)if(views[i]->window==front)return 1;
+ return front==window;
 }
-#else
-#define document FrontWindow
 #endif
 static MenuHandle apple,file,editCommands;
 static const LabItem *editItems;
@@ -60,7 +58,7 @@ extern pascal LONGINT DrawThemeEditTextFrame(const Rect *,unsigned long);
 extern pascal LONGINT DrawThemeFocusRect(const Rect *,Boolean);
 void LabFieldFrame(int x,int y,int width,int height,int focused){
  Rect r;SetRect(&r,x,y,x+width,y+height);
- int active=windowActive&&document()==window;
+ int active=windowActive&&LabDocumentFront();
  ForeColor(blackColor);BackColor(whiteColor);EraseRect(&r);
  if(DrawThemeEditTextFrame(&r,active?1:0))FrameRect(&r);
  if(active&&focused){InsetRect(&r,-2,-2);DrawThemeFocusRect(&r,true);}
@@ -279,7 +277,7 @@ static void mouse(Point p){
  if(part==inGoAway)done=TrackGoAway(window,p)&&LabMayClose(1);
  if(part==inDrag)DragWindow(window,p,&screen);
  if(part!=inContent)return;
- if(document()!=window){SelectWindow(window);return;}
+ if(!LabDocumentFront()){SelectWindow(window);return;}
  SetPort(window);GlobalToLocal(&p);
  ControlHandle h=NULL;
  if(FindControl(p,window,&h)){
@@ -306,7 +304,7 @@ void LabRun(LabActions actions){
 #if defined(LAB_PALETTE_FIELD) || defined(LAB_GROUP_FIELD)
   /* A front palette deactivates the document window even while keystrokes
      still target its selection. Track the whole window group for TextEdit. */
-  int active=document()==window;
+  int active=LabDocumentFront();
   if(windowActive!=active){
    windowActive=active;
 #ifdef LAB_GROUP_FIELD
@@ -319,7 +317,7 @@ void LabRun(LabActions actions){
 #endif
   unsigned delay=events.idle?events.idle():30;
 #ifndef LAB_PALETTE_FIELD
-  if(document()==window)EditIdle();
+  if(LabDocumentFront())EditIdle();
 #endif
   if(!WaitNextEvent(everyEvent,&ev,delay,NULL))continue;
   SetPort(window);modifiers=ev.modifiers;

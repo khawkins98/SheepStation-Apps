@@ -30,6 +30,12 @@ void LabEnable(int id,int enabled);
 int LabValue(int id);
 void LabSet(int id,int value);
 WindowPtr LabWindow(void);
+/* Window ordering only. Check the front process separately for global actions. */
+#ifdef LAB_PALETTE
+int LabDocumentFront(void);
+#else
+#define LabDocumentFront() (FrontWindow()==LabWindow())
+#endif
 void LabRenameCommand(int id,const char *label);
 void LabRefresh(void);
 /* Paint before TextEdit. The content rectangle excludes the frame. */

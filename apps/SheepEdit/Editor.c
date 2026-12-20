@@ -46,6 +46,7 @@ static void activateDoc(void){
 void LabDocumentActivate(int active){
  foreground=!!active;activateDoc();
  FIELD(EditActivate(active&&query));
+ LabPaletteRefresh(&finder);
 }
 void LabDocumentDispose(void){
  endDrops();FIELD(EditEnd());fieldReady=0;
@@ -176,6 +177,16 @@ static void saveText(void){
  else if(e==userCanceledErr)note("Save canceled. Changes retained.");
  else{snprintf(status,sizeof status,"Save error %d. Check the destination. Changes retained.",e);LabRefresh();}
 }
+static CoveredBand coveredBy(LabPalette *p){
+ if(!p->visible)return (CoveredBand){0,0};
+ Point origin={0,0};
+ SetPort(p->window);LocalToGlobal(&origin);
+ SetPort(LabWindow());GlobalToLocal(&origin);
+ /* Allow for the floating window title and frame outside its content. */
+ if(origin.h-4>=view.right||origin.h+p->bounds.right+4<=view.left)
+  return (CoveredBand){0,0};
+ return (CoveredBand){origin.v-20,origin.v+p->bounds.bottom+4};
+}
 static void centerSelection(int a){
  /* TESelView can leave the first row of a selection below the last
     fully visible baseline. Center its start, including soft wraps. */
@@ -191,7 +202,8 @@ static void centerSelection(int a){
    row=j;
   }
   int y=(**doc).destRect.top+row*height();
-  TEPinScroll(0,(view.top+view.bottom-height())/2-y,doc);
+  CoveredBand bands[]={coveredBy(&finder),coveredBy(&browser)};
+  TEPinScroll(0,selectionY(view.top,view.bottom,height(),row,rows,bands)-y,doc);
  }
  range();
 }

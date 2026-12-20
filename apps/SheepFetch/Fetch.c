@@ -1,10 +1,11 @@
+#include "Selection.h"
 #include "LabKit.h"
 #include "Family.h"
 #include "URLClient.h"
 #include "FetchList.h"
-#include "Queue.h"
 #include "Digest.h"
 #include "Inbox.h"
+#include "Queue.h"
 #include "Owned.h"
 #include "Rate.h"
 static Rate rate;
@@ -164,10 +165,16 @@ static void finish(LONGINT err,int closing){
 }
 static void start(int local){
  if(!count||(!local&&!online&&!depot))return;
- reveal();beginAttempt(rows+sel,local);
+ reveal();
  /* Listing and verifying must never create a workspace. A custom
     destination stays selected across reloads, even if it goes offline. */
- OSErr folderError=custom?noErr:fetchWorkspace("Downloads",!local,&directory);
+ OSErr folderError=noErr;
+ if(!custom){
+  Folder resolved={0};
+  folderError=fetchWorkspace("Downloads",!local,&resolved);
+  bindDownloads(rows,count,&directory,folderError?NULL:&resolved);
+ }
+ beginAttempt(rows+sel,local);
  if(local&&folderError==fnfErr){
   strcpy(status,"No downloads folder yet. Transfer a file or choose Save in.");
   recordAttempt(rows+sel,QMissing,status);controls();return;
@@ -389,9 +396,9 @@ static void drawQueue(void){
   int y=RowsY+(i-top)*RowHeight;
   TransferRow *r=rows+i;
   int g=groupFor(r->outcome);
-  unsigned long fg=i==sel?paper:ink;
-  boxFill(x,y,end-x,RowHeight,i==sel?0x345f9a:i%2?0xf0f5fa:paper);
-  symbol(x+7,y+4,g,i==sel?paper:signals[g]);
+  unsigned long fg=i==sel?labSelection(1):ink;
+  boxFill(x,y,end-x,RowHeight,i==sel?labSelection(0):i%2?0xf0f5fa:paper);
+  symbol(x+7,y+4,g,i==sel?fg:signals[g]);
   font(10,i==sel?bold:0,fg);clipped(x+25,y+14,size-x-31,items[i].name);
   font(10,0,fg);number(progress-8,y+14,items[i].size);
   bevel(progress+7,y+5,67,10,0xd8dce2,1);
@@ -400,7 +407,7 @@ static void drawQueue(void){
    boxFill(progress+8,y+6,width,8,signals[g]);
    boxFill(progress+8,y+7,width,2,0xb4d5e7);
   }
-  color(i==sel?paper:signals[g]);label(stateX+7,y+14,resultName(r->outcome,r->local));
+  color(i==sel?fg:signals[g]);label(stateX+7,y+14,resultName(r->outcome,r->local));
  }
  if(!count){
   font(12,bold,ink);label(x+25,130,"Open a trusted source");

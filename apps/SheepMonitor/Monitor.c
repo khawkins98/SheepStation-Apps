@@ -1,3 +1,4 @@
+#include "Selection.h"
 #include "LabKit.h"
 #include "Platinum.h"
 #include "LabSave.h"
@@ -92,12 +93,12 @@ static void draw(void){
  for(int j=0;j<Page;j++){
   int i=top+j,y=96+j*23;
   int focus=i<count&&tracked&&sameID(identity(rows+i),selected);
-  boxFill(15,y,W-54,23,focus?0x345f9a:j%2?FamilyMist:paper);
+  boxFill(15,y,W-54,23,focus?labSelection(0):j%2?FamilyMist:paper);
   if(i>=count)continue;
-  Row *r=rows+i;font(12,0,focus?paper:ink);clipped(22,y+16,W-440,r->name);
+  Row *r=rows+i;font(12,0,focus?labSelection(1):ink);clipped(22,y+16,W-440,r->name);
   boxFill(W-410,y+7,76,9,0xcbd6dc);
   if(largest&&r->size)boxFill(W-410,y+7,1+(int)(75.0*r->size/largest),9,focus?FamilyHoney:FamilySky);
-  font(10,0,focus?paper:ink);number(W-246,y+16,r->size);number(W-136,y+16,r->free);number(W-46,y+16,r->active);
+  font(10,0,focus?labSelection(1):ink);number(W-246,y+16,r->size);number(W-136,y+16,r->free);number(W-46,y+16,r->active);
  }
  sprintf(b,"Read in %lu tick%s    /    Skipped %d    /    %s    /    Error %d",duration,duration==1?"":"s",skipped,capped?"128 row limit":error||skipped?"Partial":"Complete",error);
  font(10,0,fg);label(16,H-60,b);

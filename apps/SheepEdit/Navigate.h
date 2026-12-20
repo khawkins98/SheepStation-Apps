@@ -51,3 +51,18 @@ static int insertionPoint(const char *s,int n,int start,int selectionEnd){
  while(i<n&&s[i]!=13)i++;
  return i;
 }
+
+/* Search only full rows TextEdit can reach without scrolling past either
+   end. A short document or stacked palettes may leave no clear row. */
+typedef struct {int top,bottom;} CoveredBand;
+static int selectionY(int top,int bottom,int h,int row,int rows,const CoveredBand bands[2]){
+ int center=(top+bottom-h)/2,best=center,distance=bottom-top;
+ for(int y=top;y+h<=bottom;y+=h){
+  if(y>top+row*h||y+(rows-row)*h<bottom-h+1)continue;
+  if((y<bands[0].bottom&&y+h>bands[0].top)||
+     (y<bands[1].bottom&&y+h>bands[1].top))continue;
+  int delta=y<center?center-y:y-center;
+  if(delta<distance){best=y;distance=delta;}
+ }
+ return best;
+}
