@@ -1,5 +1,7 @@
 #pragma once
+#ifndef PARCEL_FILE_MANAGER_DOUBLE
 #include "Forks.h"
+#endif
 #include "Digest.h"
 #include "Owned.h"
 #include <stdio.h>
@@ -12,6 +14,9 @@ typedef struct {
  CInfoPBRec original;
  short stream,forkRef;
  unsigned char head[ParcelHeader],hash[32];
+#ifdef PARCEL_PREVIEW
+ const unsigned char *expected;
+#endif
  Digest digest;
  uint32_t size[2],left,done;
 } Parcel;
@@ -112,6 +117,11 @@ static OSErr parcelStep(Parcel *a){
  else{
   unsigned char saved[32];e=readExact(a->stream,saved,32);
   if(!e&&memcmp(saved,a->hash,32))e=BadDigest;
+#ifdef PARCEL_PREVIEW
+  /* A replacement can carry its own valid trailer. Compare the streamed
+     result before assigning Finder metadata or publishing the temp file. */
+  if(!e&&a->mode==ExtractOne&&a->expected&&memcmp(a->expected,a->hash,32))e=SourceChanged;
+#endif
  }
  e=closeRef(&a->stream,e);
  CInfoPBRec now;

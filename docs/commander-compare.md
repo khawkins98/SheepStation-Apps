@@ -6,6 +6,16 @@ Tab changes the source pane. Command-V compares the selected pair.
 Command-K copies a file under its original name and refuses to replace
 an existing destination.
 
+Command-J shows or hides Comparison. The two columns always correspond
+to the left and right folders. From and To swap when you switch sides.
+The inspector follows the selected name, even if the other pane has a
+different row selected. Move it by its title bar if it overlaps a list.
+
+Compare the bars across one fork at a time. Each pair uses the larger
+length as its scale. A zero-byte fork has a length, while a missing
+file has none. Finder details compare the listed type, creator and
+flags. Only Verify or a verified copy can establish a byte match.
+
 | Result | Meaning |
 | --- | --- |
 | Sizes | The data and resource fork lengths match separately. The bytes are unchecked. |
@@ -15,6 +25,7 @@ an existing destination.
 | Info diff | Both forks matched but Finder details differed. |
 | Size diff | At least one fork length differed. |
 | Folder, Kind diff | Both items are folders, or only one is a folder. Contents are not scanned recursively. |
+| In use | The File Manager confirmed a name conflict. Copy stays disabled for this row until either folder is read again. |
 | Only, ? | No exact match was found in the opposite listing. A question mark means the listing was incomplete. |
 
 A check describes the last comparison. Repeat it after external edits. Selection, scrolling and Tab retain the marks.

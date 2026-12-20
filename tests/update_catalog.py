@@ -43,6 +43,22 @@ for digest in old_vault:
     assert digest.encode() in capsule
 for old in (
     *old_vault,
+    # Active packages from 500fba9 now authorize local receipt checks only.
+    'b8ca08c4e1a5958ead9290daa431b12709b04e4088e56a165ffc4c424c770b49',
+    '3b9a71b2bfbf78210f68cf3b3addcebb7058d89d73444c67eaffe72f70654d19',
+    '62b95153fa8824cb458b975fa16f1abf74542ae85f3f74ea24b5d35ac3d3f9b2',
+    'e66e5c27f613732d42a55596b0975145ffe3cbb477c440490f85f10b26b45052',
+    '84a067be9e6e5112d6d0a44088b329eeeb4c5c5176ca85204c7a13708bf34de7',
+    '801ce02d860fe9ee3aad23877669885d1d08c0756aee8f2f313bab4238f79de4',
+    '7f13812200a2f579f91247841a8779737a2f027ade0712ec9bb087d7fd798b3e',
+    '92ce5c4255f3588fd292d02d9799f7b28539a30ded0e75211f1757d262cd16ff',
+    'e1a2ad89553ca5ee5b74cf4cfe350b3f8e0c3d857be5b75c373843076167c235',
+    '2e63edeb15dcdddc8012d878e454225786be152e7e0b3a47b40f0a616c8edc8a',
+    '0d85a00555508cdc0a6aef6442f2a5c456b03cfc484043eb6b7ddaaa3ab178c0',
+    'd4fa45be3575c302d426e97403e2b83af772b116ca0387c8a863407c841f4bcb',
+    '47844d0e710a72abd634f1bea3d9eeb1bfa7812f69f362815011fa1f8985a81f',
+    '2318a6a6a48d4ad6a3029c7a73a3a611eca87a53264d417335ae48e441d8ae3c',
+
     '0791a1a77a45f212250391daef65e832c5f1ba277b017bae8e56e349e3c5957c',
     '24d101d3855258282537ffe5fd55dab722a1225ae6d41afae2c9dc995b071841',
     '14c3ce0e69aac0224a156d69aac359d0a8dab6f957fb56c2046550392ccb24fd',
@@ -114,10 +130,10 @@ for key, size in [(b'ICN#',256),(b'icl4',512),(b'icl8',1024),
 
 # Managed release versions are independent of the two practice slots.
 versions = {
-    'SheepMonitor': 6, 'SheepDisk': 6, 'SheepEdit': 4, 'SheepShell': 4,
-    'SheepCommander': 5, 'SheepArchive': 6, 'SheepFetch': 8, 'Scout': 4,
-    'ScriptDeck': 5, 'WaveDeck': 3, 'CueSheet': 5, 'PressCheck': 4,
-    'PressView': 2, 'TimeCapsule': 6,
+    'SheepMonitor': 7, 'SheepDisk': 7, 'SheepEdit': 5, 'SheepShell': 5,
+    'SheepCommander': 6, 'SheepArchive': 7, 'SheepFetch': 9, 'Scout': 5,
+    'ScriptDeck': 6, 'WaveDeck': 4, 'CueSheet': 6, 'PressCheck': 5,
+    'PressView': 3, 'TimeCapsule': 7,
 }
 assert set(versions) == (set(APPS) - {'SheepPkg'}) | {'PressView'}
 expected = {(n, v): 'MonitorLive' if n == 'SheepMonitor' else n for n, v in versions.items()}
@@ -129,7 +145,7 @@ assert [r['name'] for r in rows] == [
     'SheepMonitor', 'SheepMonitor', 'SheepMonitor', 'SheepDisk', 'SheepEdit', 'SheepShell',
     'SheepCommander', 'SheepArchive', 'SheepFetch', 'Scout', 'ScriptDeck',
     'WaveDeck', 'CueSheet', 'PressCheck', 'PressView', 'TimeCapsule']
-assert [r["version"] for r in rows[:3]] == [1, 2, 6]
+assert [r["version"] for r in rows[:3]] == [1, 2, 7]
 for i, row in enumerate(rows[2:], 130):
     app_icons = resources(base/(expected[row['name'],row['version']]+'.bin'))
     for key in (b'ICN#', b'icl4', b'icl8', b'ics#', b'ics4', b'ics8'):

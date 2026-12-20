@@ -2,7 +2,7 @@
 
 Use these defaults when designing a feature. The examples describe design studies.
 Check the [family guide](family.md) and the target checkout for available commands.
-The detached windows in the studies used experimental SheepKit support.
+See the [SheepKit palette example](design-components.md#detached-inspectors) for implementation details.
 
 ## Decide what stays in view
 
@@ -56,7 +56,7 @@ clear stale details belonging to that lookup and preserve unrelated work.
 
 1. **Before committing**, name source and destination. In TimeCapsule, preview the actual restore source, recheck it on confirmation and restore the previous selection on Cancel. Follow the [document protection rules](mac-os-9-design.md#4-protect-the-work-in-memory) when replacing unsaved work.
 2. **During work**, return regularly to the event loop. Label progress by unit and scope. In Sheep Update, the bar tracks one file and the count tracks committed installations. Keep cancellation reachable while progress stalls.
-3. **When reporting**, distinguish unchecked, verified and failed. In SheepArchive, label the parcel separately from its contents. In the [PressCheck prototype](design-gallery.md#a-document-and-its-inspector), leave current sizes blank for a missing file and show earlier values as baseline. Zero means an existing empty fork.
+3. **When reporting**, distinguish unchecked, verified and failed. In SheepArchive, label the parcel separately from its contents. In the [PressCheck example](design-gallery.md#a-document-and-its-inspector), leave current sizes blank for a missing file and show earlier values as baseline. Zero means an existing empty fork.
 4. **After interruption**, retain the affected item, completed work, skipped items and safe next step. Keep automatic refresh from erasing the explanation. Retry against current state, preserve prior successes and refuse silent replacement.
 
 For hands-on exercises see [classic application checks](classic-practice.md#design-the-window-before-drawing-it).

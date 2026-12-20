@@ -13,6 +13,12 @@ int main(void){
  Entry a=rows[1],b=a;
  assert(comparison(&a,NULL,1)==OffList);
  assert(comparison(&a,NULL,0)==OnlyHere);
+ a.check=NameTaken;
+ assert(comparison(&a,NULL,0)==NameTaken);
+ assert(!strcmp(comparisonLabel(NameTaken),"In use"));
+ assert(comparison(&a,NULL,1)==OffList);
+ assert(comparison(&a,&b,0)==Unchecked);
+ a.check=Unchecked;
  assert(comparison(&a,&b,0)==Unchecked);
  assert(!strcmp(comparisonLabel(comparison(&a,&b,0)),"Sizes"));
  for(Comparison c=CheckedEqual;c<=InfoMismatch;c++){

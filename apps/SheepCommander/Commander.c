@@ -7,6 +7,7 @@
 enum {LeftPane=1,RightPane,Parent,Refresh,CopyOne,CompareOne,CancelCopy,ScrollLeft,ScrollRight,Limit=512};
 static short W=756,H=480;
 static int Page,span;
+static LabPalette inspector;
 typedef struct {Folder dir;long parent;char title[256];Entry rows[Limit];int count,sel,top,err;} Pane;
 static Pane panes[2];static int side,copying;
 static Transfer task;static char message[180];
@@ -20,6 +21,10 @@ static void readDetails(Entry *v,CInfoPBRec *pb){
 }
 static void readPane(Pane *p){
  Str255 name;CInfoPBRec pb;
+ /* A collision is a fact about a particular destination. Opening either
+    folder invalidates it, including on the side that was not rescanned. */
+ Pane *other=p==panes?panes+1:panes;
+ for(int k=0;k<other->count;k++)other->rows[k].check=Unchecked;
  p->count=p->top=p->sel=0;p->title[0]=0;p->parent=0;
  p->err=catalog(p->dir.vol,p->dir.id,name,-1,&pb);if(p->err)return;
  p->parent=pb.dirInfo.ioDrParID;memcpy(p->title,name+1,name[0]);p->title[name[0]]=0;
@@ -50,20 +55,6 @@ static Entry *otherEntry(int side,const char *name){
 static Comparison resultFor(int side,Entry *v){
  return comparison(v,otherEntry(side,v->name),panes[1-side].err);
 }
-static const char *explanation(Comparison c){
- switch(c){
-  case CheckedEqual:return "Verified both forks, type, creator and Finder flags at last check.";
-  case DataMismatch:return "Data bytes differed at last check.";
-  case ResourceMismatch:return "Resource bytes differed at last check.";
-  case InfoMismatch:return "Both forks matched, but Finder details differed.";
-  case LengthMismatch:return "The data or resource fork lengths differ.";
-  case KindMismatch:return "A folder and a file share this name.";
-  case BothFolders:return "Return opens this folder. Contents have not been compared.";
-  case OnlyHere:return "No exact match. Copy never replaces an existing file.";
-  case OffList:return "The other list is partial. No match visible.";
-  default:return "Fork lengths match. Press Command-V to compare the bytes and Finder details.";
- }
-}
 static int sameFolder(void){
  return panes[0].dir.vol==panes[1].dir.vol&&panes[0].dir.id==panes[1].dir.id;
 }
@@ -73,59 +64,132 @@ static void syncPanes(void){
  Entry *b=a?otherEntry(side,a->name):NULL;
  int file=!task.active&&!sameFolder()&&a&&!a->dir;
  LabEnable(Parent,!task.active&&p->parent>1);
- LabEnable(CopyOne,file&&!b&&!other->err);
+ LabEnable(CopyOne,file&&comparison(a,b,other->err)==OnlyHere);
  LabEnable(CompareOne,file&&b&&!b->dir&&a->d==b->d&&a->r==b->r);
  for(int i=0;i<2;i++){
   Pane *p=panes+i;
   LabRange(ScrollLeft+i,p->top,p->count>Page?p->count-Page:0);
  }
- LabRefresh();
+ LabPaletteRefresh(&inspector);LabRefresh();
 }
+enum { RowsY=96, RowH=17, PanelH=46 };
+
+static void rightText(int x,int y,const char *s){
+ label(x-TextWidth((Ptr)s,0,strlen(s)),y,s);
+}
+
+/* Small catalog symbols, independent of the Desktop database. Never
+   open a listed file or its resource fork to paint a row. */
+static void symbol(int x,int y,int folder){
+ if(folder){
+  boxFill(x+1,y+2,7,3,FamilyGrid);
+  boxFill(x+2,y+3,5,2,FamilyBlue);
+  boxFill(x,y+4,16,11,FamilyGrid);
+  boxFill(x+1,y+5,14,9,0x6799ba);
+  boxFill(x+1,y+5,13,8,FamilyBlue);
+  boxFill(x+1,y+5,14,1,0xe4f6ff);
+  boxFill(x+1,y+6,1,8,0xc0e2f5);
+ }else{
+  boxFill(x+2,y,9,16,FamilyGrid);
+  for(int j=1;j<=3;j++)boxFill(x+10+j,y+j,1,16-j,FamilyGrid);
+  boxFill(x+3,y+1,7,14,paper);
+  boxFill(x+10,y+4,3,11,paper);
+  boxFill(x+3,y+6,8,1,shade);
+  boxFill(x+3,y+8,8,1,shade);
+  boxFill(x+3,y+10,6,1,shade);
+ }
+}
+static void drawPane(int s,Entry *peer){
+ Pane *p=panes+s;
+ int x=12+s*(span+8),w=span-16;
+ int data=x+w-126,res=x+w-60,result=x+w-52;
+ char buf[64];
+ LabFieldFrame(x,51,span,RowsY-51+Page*RowH,s==side&&!task.active);
+ boxFill(x,RowsY,w,Page*RowH,paper);
+ boxFill(x,51,span,25,s==side?FamilySky:FamilyNight);
+ font(10,bold,s==side?paper:FamilyBlue);
+ label(x+7,68,s==side?"Source":"Destination");
+ int icon=x+(s==side?55:79);
+ symbol(icon,55,1);
+ int start=icon+20;
+ font(11,bold,paper);clipped(start,68,x+span-78-start,p->title);
+ sprintf(buf,"%d%s",p->count,p->err?" partial":p->count==1?" item":" items");
+ font(10,0,paper);rightText(x+span-7,68,buf);
+ boxFill(x,76,span,20,FamilyMist);
+ font(10,bold,ink);
+ label(x+24,90,"Name");rightText(data,90,"Data");
+ rightText(res,90,"Resource");label(result,90,"Result");
+ for(int j=0;j<Page&&j+p->top<p->count;j++){
+  int i=j+p->top,y=RowsY+RowH*j;
+  Entry *v=p->rows+i;
+  int sel=i==p->sel&&side==s;
+  Comparison c=resultFor(s,v);
+  unsigned long fg=sel?labSelection(1):ink;
+  boxFill(x,y,w,RowH,sel?labSelection(0):j%2?0xf0f4f7:paper);
+  /* The peer marker follows the exact name, never the other pane's cursor. */
+  if(v==peer)boxFill(x,y,3,RowH,FamilySky);
+  symbol(x+5,y,v->dir);
+  font(10,v->dir?bold:0,fg);
+  clipped(x+24,y+12,data-x-88,v->name);
+  font(9,0,sel?fg:muted);
+  if(v->dir)rightText(data,y+12,"Folder >");
+  else{
+   sprintf(buf,"%lu",v->d);rightText(data,y+12,buf);
+   sprintf(buf,"%lu",v->r);rightText(res,y+12,buf);
+  }
+  unsigned long tint=c==CheckedEqual?FamilySage:
+    c==Unchecked||c==BothFolders?muted:FamilyRust;
+  font(10,0,sel?fg:tint);
+  label(result,y+12,comparisonLabel(c));
+ }
+ if(!p->count){font(11,0,muted);label(x+14,RowsY+26,p->err?"Folder unavailable":"Empty folder");}
+}
+
+/* Each fork has its own scale, shared by left and right. Length alone
+   cannot earn a byte match. A data failure stops before resource checks. */
+static const char *forkStatus(Comparison c,int resource,int equal){
+ switch(c){
+  case CheckedEqual:case InfoMismatch:return "Bytes match";
+  case DataMismatch:return resource?"Unchecked":"Bytes differ";
+  case ResourceMismatch:return resource?"Bytes differ":"Bytes match";
+  default:return equal?"Same size":"Size differs";
+ }
+}
+static const char *decision(Entry *a,Comparison c){
+ if(task.active)return copying?"Copying and verifying. Stop cancels the copy.":"Verifying both forks and Finder details. Stop cancels the check.";
+ if(sameFolder())return "Both panes show the same folder. Choose a different folder to copy or verify.";
+ if(!a)return "Choose a source folder with Left or Right, then select a file.";
+ if(a->dir)return "Return opens this folder. Copy and Verify work on individual files.";
+ switch(c){
+  case CheckedEqual:return "Verified at last check. Both forks, type, creator and Finder flags matched.";
+  case DataMismatch:return "Data bytes differed at last check. Resource bytes were not checked.";
+  case ResourceMismatch:return "Resource bytes differed at last check. Data bytes matched.";
+  case InfoMismatch:return "Both forks matched at last check. Finder details differed.";
+  case LengthMismatch:return "Name in use. Verify requires equal fork sizes. Copy never replaces files.";
+  case KindMismatch:return "A folder has this name at the destination. Copy never replaces it.";
+  case NameTaken:return "Name in use. Choose another destination or refresh after renaming in Finder.";
+  case OnlyHere:return "Copy (Command-K) checks the destination name first. Existing files are kept.";
+  case OffList:return "Destination list incomplete. Copy is disabled and no exact match is visible to verify.";
+  default:return "Only sizes match so far. Verify (Command-V) checks bytes and Finder details.";
+ }
+}
+
+#include "Inspector.h"
 static void drawCmd(void){
- unsigned long fg=LabText();char buf[120];
+ Pane *p=panes+side;
+ Entry *a=p->count?p->rows+p->sel:NULL;
+ Entry *b=a?otherEntry(side,a->name):NULL;
+ Comparison c=a?comparison(a,b,panes[1-side].err):Unchecked;
+ int y=H-PanelH;
  boxFill(0,0,W,H,LabSurface());
  familyBar(W,W==624?154:190,"SheepCommander",side?"Right to left":"Left to right");
- for(int s=0;s<2;s++){
-  Pane *p=panes+s;int x=12+s*(span+8),w=span-16;
-  bevel(x-1,50,span+2,53+Page*20,paper,1);
-  boxFill(x,51,span,28,s==side?FamilySky:FamilyNight);
-  font(12,bold,paper);clipped(x+9,70,span-105,p->title);
-  sprintf(buf,"%d%s",p->count,p->err?" partial":" items");
-  font(10,0,paper);label(x+span-84,69,buf);
-  boxFill(x,79,span,23,FamilyMist);font(10,bold,ink);
-  label(x+8,95,"Name");label(x+w-186,95,"Data");
-  label(x+w-119,95,"Resource");label(x+w-49,95,"Result");
-  for(int j=0;j<Page&&j+p->top<p->count;j++){
-   int i=j+p->top,y=102+20*j;Entry *v=p->rows+i;
-   int sel=i==p->sel&&side==s;
-   Comparison result=resultFor(s,v);
-   boxFill(x,y,w,20,sel?labSelection(0):j%2?0xeff4f7:paper);
-   font(10,v->dir?bold:0,sel?labSelection(1):ink);clipped(x+7,y+14,w-212,v->name);
-   font(9,0,sel?labSelection(1):muted);
-   if(v->dir)label(x+w-184,y+14,"Folder >");
-   else{number(x+w-132,y+14,v->d);number(x+w-57,y+14,v->r);}
-   unsigned long tint=result==CheckedEqual?FamilySage:
-     result==Unchecked||result==BothFolders?muted:FamilyRust;
-   font(10,0,sel?labSelection(1):tint);
-   label(x+w-49,y+14,comparisonLabel(result));
-  }
-  if(!p->count){font(11,0,muted);label(x+14,131,p->err?"Folder unavailable":"Empty folder");}
- }
- Pane *p=panes+side;
- font(11,bold,fg);clipped(14,H-63,W-28,*message?message:p->count?p->rows[p->sel].name:"Select a file.");
- font(10,0,fg);
- const char *hint=p->count?explanation(resultFor(side,p->rows+p->sel)):"Choose Left or Right to open a folder.";
- if(task.active)hint="Stop cancels the current transfer.";
- else if(sameFolder())hint="Copy and Verify need two different folders.";
- else if(p->count&&p->rows[p->sel].dir)hint="Return opens the selected folder.";
- label(14,H-41,hint);
- Pane *dest=panes+1-side;
- if(sameFolder())
-  strcpy(buf,"Same folder. Choose a different destination.");
- else snprintf(buf,sizeof buf,"Destination    %.63s",dest->title);
- familyRule(0,H-31,W);
- font(10,bold,fg);clipped(14,H-11,W-164,buf);
- font(10,0,fg);label(W-136,H-11,"Tab switches panes");
+ drawPane(0,b);drawPane(1,b);
+ font(10,bold,LabText());
+ clipped(13,y+13,W-26,(char *)decision(a,c));
+ familyRule(0,H-26,W);
+ font(10,0,LabText());
+ clipped(13,H-11,W-160,*message?message:"Select a name to compare it with the opposite folder.");
+ rightText(W-13,H-11,"Tab switches panes");
 }
 static void buttons(void){
  for(int i=1;i<=ScrollRight;i++)
@@ -170,7 +234,14 @@ static void done(OSErr e){
  }else if(e==userCanceledErr)strcpy(message,copying?"Copy canceled. No file published.":"Verification canceled.");
  else if(copying&&(e==wPrErr||e==vLckdErr))
   strcpy(message,"Destination disk is locked. Choose a writable folder.");
- else if(e==dupFNErr)strcpy(message,"Name already in use. Existing file preserved.");
+ else if(copying&&e==dupFNErr){
+  /* The File Manager can equate names that the exact-name list does not. */
+  CInfoPBRec existing;
+  if(!fileInfo(&task.target,&existing)){
+   a->check=NameTaken;
+   strcpy(message,"Copy stopped. Existing file preserved.");
+  }else strcpy(message,"Copy stopped. Refresh the folders and try again.");
+ }
  else{
   refresh();
   if(e==Different||e==eofErr)strcpy(message,"File changed or copy failed verification. Check both folders.");
@@ -180,12 +251,14 @@ static void done(OSErr e){
 }
 #include "Events.h"
 static unsigned idle(void){
+ static int prepared;
+ if(!prepared){prepared=1;prepareInspector();}
  recordIdle();
  if(!task.active)return 30;
  OSErr e=stepTransfer(&task);
  if(!task.active){done(e);return 30;}
  sprintf(message,"%s %s fork     %lu KiB processed",task.phase>=2?"Checking":"Copying",task.phase&1?"resource":"data",(unsigned long)(task.bytes/1024));
- LabInvalidate(12,H-78,W-24,20);return 1;
+ LabInvalidate(12,H-26,W-24,25);return 1;
 }
 static void command(int id){
  if(task.active){if(id==CancelCopy)done(finishTransfer(&task,userCanceledErr));return;}
@@ -208,11 +281,10 @@ static void command(int id){
   else if(p->count){
    Entry *v=&p->rows[p->sel];
    if(v->dir){strcpy(message,"Select one file to copy or verify. Return opens this folder.");LabRefresh();return;}
-   Pane *other=panes+1-side;
    if(sameFolder()){
     strcpy(message,"Both panes show the same folder. Choose a different folder first.");LabRefresh();return;
    }
-   if(id==CopyOne&&(other->err||otherEntry(side,v->name)))return;
+   if(id==CopyOne&&resultFor(side,v)!=OnlyHere)return;
    if(id==CompareOne){
     Entry *b=otherEntry(side,v->name);
     if(!b||b->dir||resultFor(side,v)==LengthMismatch){
@@ -223,6 +295,7 @@ static void command(int id){
    FSSpec f={0};f.vRefNum=p->dir.vol;f.parID=p->dir.id;f.name[0]=strlen(v->name);memcpy(f.name+1,v->name,strlen(v->name));
    copying=id==CopyOne;OSErr e=startTransfer(&task,f,panes[1-side].dir,copying);
    if(e){done(e);return;}
+   strcpy(message,copying?"Starting copy...":"Starting verification...");
    buttons();
   }
  }
@@ -245,13 +318,13 @@ static void key(int c){
  message[0]=0;syncPanes();
 }
 static void click(Point pt){
- if(task.active||pt.v<51||pt.v>=102+Page*20)return;
+ if(task.active||pt.v<51||pt.v>=RowsY+Page*RowH)return;
  int s=pt.h>=12+span+8,x=12+s*(span+8);
  if(pt.h<x||pt.h>=x+span)return;
  Pane *p=panes+s;
- if(pt.v<102){paneCommand(s?'rght':'left',NULL);return;}
- if(pt.v>=102){
-  int i=(pt.v-102)/20+p->top;
+ if(pt.v<RowsY){paneCommand(s?'rght':'left',NULL);return;}
+ if(pt.v>=RowsY){
+  int i=(pt.v-RowsY)/RowH+p->top;
   if(i>=p->count)return;
   p->sel=i;
  }
@@ -260,8 +333,8 @@ static void click(Point pt){
 int main(void){
  static const LabItem menu[]={{"Left Folder...",'L',LeftPane},{"Right Folder...",'R',RightPane},{"Copy File",'K',CopyOne},{"Verify File",'V',CompareOne},{"Refresh",'U',Refresh},{"Stop",'.',CancelCopy},{"Quit",'Q',LabQuit},{NULL,0,0}};
  if(!LabBeginSized("SheepCommander",&W,&H,624,408,menu))return 1;
- Page=(H-184)/20;span=(W-32)/2;
- for(int i=0;i<2;i++)if(!LabScroll(ScrollLeft+i,12+i*(span+8)+span-16,102,Page*20,Page))return 1;
+ Page=(H-PanelH-RowsY-6)/RowH;span=(W-32)/2;
+ for(int i=0;i<2;i++)if(!LabScroll(ScrollLeft+i,12+i*(span+8)+span-16,RowsY,Page*RowH,Page))return 1;
  Folder base;if(appFolder(&base))return 1;
  for(int s=0;s<2;s++){
   Str255 name;CInfoPBRec pb;LabPString(name,s?"Right":"Left");panes[s].dir=base;
@@ -269,7 +342,7 @@ int main(void){
  }
  const char *titles[]={"Left...","Right...","Up","Refresh","Copy","Verify","Stop"};
  for(int i=0;i<7;i++)if(!LabButton(i+1,titles[i],W==624?154+i*66:190+i*80,12,W==624?62:74))return 1;
- refresh();buttons();strcpy(message,"Choose the left and right folders, then select a file.");
+ refresh();buttons();strcpy(message,"Command-J shows or hides the comparison.");
  if(recordBegin('CmD1',verbs,sizeof verbs/sizeof verbs[0],paneEvent))
   strcpy(message,"Apple Events unavailable. Recording disabled.");
  LabRun((LabActions){drawCmd,command,click,key,idle});recordEnd();

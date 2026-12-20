@@ -5,7 +5,7 @@
    follows a row index through a folder change or a new catalog scan. */
 typedef enum {
  Unchecked,CheckedEqual,DataMismatch,ResourceMismatch,InfoMismatch,
- LengthMismatch,KindMismatch,BothFolders,OnlyHere,OffList
+ LengthMismatch,KindMismatch,BothFolders,OnlyHere,OffList,NameTaken
 } Comparison;
 
 typedef struct {
@@ -27,7 +27,7 @@ static Entry *findEntry(Entry *rows,int count,const char *name){
  return NULL;
 }
 static Comparison comparison(const Entry *a,const Entry *b,int partial){
- if(!b)return partial?OffList:OnlyHere;
+ if(!b)return partial?OffList:a->check==NameTaken?NameTaken:OnlyHere;
  if(a->dir||b->dir)return a->dir&&b->dir?BothFolders:KindMismatch;
  if(a->d!=b->d||a->r!=b->r)return LengthMismatch;
  return a->check==b->check?a->check:Unchecked;
@@ -50,6 +50,7 @@ static const char *comparisonLabel(Comparison c){
   case LengthMismatch:return "Size diff";
   case KindMismatch:return "Kind diff";
   case BothFolders:return "Folder";
+  case NameTaken:return "In use";
   case OnlyHere:return "Only";
   case OffList:return "?";
   default:return "Sizes";
