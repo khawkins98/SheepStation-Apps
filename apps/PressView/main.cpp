@@ -42,14 +42,15 @@ int main() {
     };
     WindowInfo info = LoadWindowInfoFromResource(128);
     ClassicWindow window(info.title, info.width, info.height, content);
+    report.window=window.nativeWindow();
     selectBackend();
     if(!appearance.ready) report.message("Appearance unavailable. Using ClassicUI.");
     auto menuBar = MenuBarFromResource(128, 128, {
         {"quit", [&]() { quitRequested = true; }},
         {"review",[&](){report.nextReview();window.invalidate();}},
-        {"open",[&](){report.openApp();}},
-        {"export",[&](){report.exportList();}},
-        {"rescan", [&]() {report.rescan();}},
+        {"open",[&](){report.move(1);window.invalidate();}},
+        {"export",[&](){report.move(-1);window.invalidate();}},
+        {"rescan", [&]() {report.rescan();window.invalidate();}},
         {"toggle",[&](){
             requestNative=appearance.ready && !requestNative;
             report.message(selectBackend());
@@ -71,6 +72,7 @@ int main() {
         for(int i=n+step;i>=0&&i<(int)(items.size());i+=step) {
             if((page==0&&i/32==report.page)||(page==1&&items[i].liked)) {
                 report.select(&items[i]);
+                report.showSelection();
                 break;
             }
         }

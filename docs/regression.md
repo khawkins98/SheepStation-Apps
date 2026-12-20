@@ -319,6 +319,22 @@ disabled Verify command, including while a transfer is busy.
    destination. Confirm it stays empty until you verify the new parcel
    and restore again. Compare both forks with the replacement.
 
+### PressView report identity and paging
+
+1. Open a PressCheck report of more than 32 entries with a change near
+   the end. On the first page, scroll and select a row. Visit page two
+   and select a different row. Return twice and check both selections
+   and scroll positions against the earlier frames.
+2. Check both page buttons and File menu commands at the boundaries.
+   Try Command-T and repeat with the other button style. In Favorites
+   neither page command should run.
+3. Favorite a row. Try opening a plain text proof. Confirm the warning,
+   title, selection and favorite still identify the first report.
+   Use Command-J and return to Browse. The reviewed row should be visible.
+4. Open a different, single-page report. Check the new title, first row
+   and empty Favorites. A header-only report has no rows and no active
+   favorite or page buttons.
+
 ### From SheepEdit to Scout
 
 Save a changed copy on the startup disk's Desktop. In Scout, type part of
