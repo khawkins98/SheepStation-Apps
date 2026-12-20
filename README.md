@@ -13,6 +13,12 @@ or [investigate disk usage](docs/investigations.md) across three apps.
 - **Change an app.** [Try a small CueSheet edit](docs/start-here.md#try-a-cuesheet-edit)
   and follow the [contribution workflow](CONTRIBUTING.md).
 
+[SheepDisk](docs/family.md#sheepdisk) shows how much space each file uses.
+Select PressView and compare the two bars in the inspector. It accounts
+for 27% of the folder’s data bytes and 11% of its resource bytes.
+
+![SheepDisk sorted by resource fork with PressView selected and both shares in the inspector](https://media.allaboutken.com/n/sheepstation/apps/sheepdisk-forks.png)
+
 ## Build and test
 
 On macOS install Git, Make, host C and C++ compilers, Python 3.10 or later,
