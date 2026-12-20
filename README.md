@@ -35,25 +35,27 @@ failure. An older image can survive a failed build.
 
 ### Insert a disc in SheepStation
 
-Start your disposable Mac OS 9.2.2 installation. Wait for Finder and eject
+Need a guest? [Install SheepStation](https://github.com/khawkins98/SheepStation#install)
+and [create a disposable Mac](https://github.com/khawkins98/SheepStation/blob/main/SheepStation/README.md#create-your-first-vm)
+with your own Mac OS 9.2.2 media.
+
+Start the Mac. Wait for Finder and eject
 any previous disc inside the guest. In SheepStation choose **Devices →
 Optical Drive → Insert Disc…** and select the verified `.dsk` as read-only
-media. Use the optical drive, not **Attach Writable Disk Image**. Keep
+media. Keep
 guest networking and shared folders off. Never mount guest disks on the
 host or share a writable image.
 
 ## Install the suite
 
 After the [host checks](#build-and-test), build the standard installer.
-Supply your own installed Mac OS 9.2.2 guest and private writable disk.
-See [how to insert a disc](#insert-a-disc-in-sheepstation).
 
 ```sh
 make setup
 python3 tests/suite.py out/setup --negative
 ```
 
-1. Attach `out/setup/Suite.dsk` as read-only optical media.
+1. [Insert](#insert-a-disc-in-sheepstation) `out/setup/Suite.dsk`.
    Open **Sheep Apps → Install Sheep Apps**.
 2. **Choose** a writable parent folder. **Install** creates **Sheep
    Applications** there. Choose **Verify**, then **Show in Finder**.
@@ -72,7 +74,7 @@ To skip the installer, run `make suite` after the [host checks](#build-and-test)
 Use `out/suite/Suite.dsk`. To include [PressView](docs/family.md#pressview),
 follow the [extended build](docs/start-here.md#add-pressview) instead.
 
-Attach the disc as read-only optical media. Copy **Applications** from
+[Insert the disc](#insert-a-disc-in-sheepstation). Copy **Applications** from
 **Sheep Apps** into an empty location on a disposable writable disk.
 Never replace a system Applications folder. Eject the disc. Keep **Player**
 beside **Cues** and **TimeCapsule** beside **Vault**.
@@ -102,12 +104,11 @@ classic app through a filesystem that drops its resource fork.
 
 ## Verify and develop
 
-For a transferred build, use Python 3.10+ and a trusted Apps checkout
-matching the build. No compiler, Docker or SDK is needed. Ask the builder
-for the whole output directory and obtain the SHA-256 of **manifest.json**
-independently. A disc alone is insufficient. Run from the checkout root,
-substituting the directory you received and the trusted digest for `DIGEST`.
-Stop on any error before attaching media.
+Ask for the complete output directory, the Apps commit and an independent
+SHA-256 of **manifest.json** from a trusted builder. A disc alone is
+insufficient. Use Python 3.10+ in a trusted checkout at that commit
+(`git rev-parse HEAD`). No Docker or SDK is needed. Substitute the received
+path and trusted digest below. Stop on any error.
 
 | Build | Command |
 | --- | --- |
@@ -123,7 +124,11 @@ standard suite. For PressView require **15 verified apps** and keep
 If the inventory differs, get a clean copy. An unpinned check alone
 cannot authenticate a download.
 
-After verification, look in `manifest.json`. A suite with an `installer`
+Check `revision` in the verified manifest against the builder's commit.
+The verifier does not compare your checkout. If they differ or `dirty`
+is true, request a clean matching build before relying on it.
+
+A suite with an `installer`
 entry uses [Install Sheep Apps](docs/setup.md#in-mac-os-9). Otherwise
 [copy Applications](#build-the-drag-copy-suite) from the received
 `Suite.dsk`. Skip the build commands. With PressView, try
