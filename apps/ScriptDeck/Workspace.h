@@ -191,7 +191,7 @@ static void draw(void) {
     clipped(299,66,310,b);
     if (ready)
       snprintf(b,sizeof b,"Folder     %s",folder);
-    else strcpy(b,"File changed or unavailable. Select it again.");
+    else strcpy(b,"Run is disabled. Choose a script to review it.");
   } else {
     label(299,66,"None selected");
     strcpy(b,"Use Up and Down to select a script in the library.");
