@@ -1,3 +1,4 @@
+#include "Selection.h"
 #pragma once
 enum { PaletteWidth=240, FindHeight=142, BrowserHeight=152, ResultRows=4 };
 static ControlHandle backButton,goButton,insertButton;
@@ -58,9 +59,9 @@ static void drawFind(void){
   while(a>0&&text[a-1]!=13&&a>m.offset-9)a--;
   while(b<n&&text[b]!=13&&b<a+60)b++;
   char snippet[64];memcpy(snippet,text+a,b-a);snippet[b-a]=0;
-  boxFill(7,y,226,18,m.line==line?0x345f9a:i%2?FamilyMist:paper);
-  font(10,bold,m.line==line?paper:FamilySky);number(37,y+13,m.line);
-  font(10,0,m.line==line?paper:ink);clipped(44,y+13,183,snippet);
+  boxFill(7,y,226,18,m.line==line?labSelection(0):i%2?FamilyMist:paper);
+  font(10,bold,m.line==line?labSelection(1):FamilySky);number(37,y+13,m.line);
+  font(10,0,m.line==line?labSelection(1):ink);clipped(44,y+13,183,snippet);
  }
 }
 static void clickFind(Point p){
@@ -83,8 +84,8 @@ static void drawBrowser(void){
  boxFill(0,0,PaletteWidth,BrowserHeight,LabSurface());
  for(int i=0;i<CommandCount;i++){
   int x=6+114*(i%2),y=5+20*(i/2);
-  boxFill(x,y,114,20,i==commandIndex?0x345f9a:i%2?FamilyMist:paper);
-  font(10,0,i==commandIndex?paper:ink);clipped(x+5,y+14,105,(char*)commands[i].name);
+  boxFill(x,y,114,20,i==commandIndex?labSelection(0):i%2?FamilyMist:paper);
+  font(10,0,i==commandIndex?labSelection(1):ink);clipped(x+5,y+14,105,(char*)commands[i].name);
  }
  boxFill(6,68,228,49,FamilyNight);
  font(10,0,FamilyMint);

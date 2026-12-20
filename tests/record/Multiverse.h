@@ -69,7 +69,9 @@ static Size GetHandleSize(Handle handle){(void)handle;abort();}
 #define HLock(...) ((void)0)
 #define DisposeHandle(...) ((void)0)
 static int TickCount(void){return ticks;}
-#define FrontWindow() LabWindow()
+static int paletteWindow,otherWindow;
+static WindowPtr frontWindow=&qd;
+#define FrontWindow() frontWindow
 #define SameProcess(me,front,same) (*(same)=frontmost,noErr)
 #define SetCursor(cursor) ((void)(cursor),++arrow)
 static int sendToSelf(void);

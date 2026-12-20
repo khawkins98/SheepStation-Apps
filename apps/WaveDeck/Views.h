@@ -1,3 +1,4 @@
+#include "Selection.h"
 #pragma once
 enum { SideWidth=216, ListHeight=206, MeterHeight=98 };
 static void drawList(void){
@@ -7,9 +8,9 @@ static void drawList(void){
  font(10,bold,ink);label(9,15,"Track");label(173,15,"Time");
  for(int i=0;i<TrackLimit;i++){
   int y=22+i*20;
-  boxFill(0,y,SideWidth,20,i==current?0x345f9a:i==selectedTrack?FamilyHoney:i%2?FamilyMist:paper);
+  boxFill(0,y,SideWidth,20,i==current?labSelection(0):i==selectedTrack?FamilyHoney:i%2?FamilyMist:paper);
   if(i>=total)continue;
-  unsigned long fg=i==current?paper:ink;
+  unsigned long fg=i==current?labSelection(1):ink;
   font(10,0,fg);number(19,y+14,i+1);
   if(i){
    unsigned char *name=tracks[i].file.name;

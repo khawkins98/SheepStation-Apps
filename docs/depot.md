@@ -33,7 +33,8 @@ Save in changes the destination for this SheepFetch session, including
 after Reload. Cancel leaves it unchanged. To review a custom or older
 download, select its folder with Catalog and choose a separate Target
 in Advanced. Command-H always returns SheepPkg to the default inbox.
-Relaunch SheepFetch to return to its default. Files from earlier versions
+Relaunch SheepFetch to return to its default. If Finder moves or replaces
+Downloads, the next attempt clears results tied to the old folder. Files from earlier versions
 stay in place, including in Previous or Retained after an upgrade.
 
 Work on a disposable installed Mac OS 9.2.2 volume. Eject the apps disc in Finder.

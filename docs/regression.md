@@ -240,6 +240,9 @@ disabled Verify command, including while a transfer is busy.
 4. Try a truncated WAV. Confirm the previous track remains playable.
    Remove a file from the list and check the original file is untouched.
    Repeat on Platinum and another appearance.
+5. Switch to Counterpoint. In Finder, move the added WAV to another folder.
+   Select its old row. Pause Counterpoint and use Command-D to remove the
+   failed row. Check the playhead stays put and the moved file is intact.
 
 ### SheepEdit palette focus and source identity
 
@@ -258,6 +261,11 @@ disabled Verify command, including while a transfer is busy.
 4. Type in the Find field and close the palette. Type one character and
    verify it reaches the source. Undo. Save to a fresh name on a private
    disk and reopen. Compare the saved bytes offline after shutdown.
+5. At 640 by 480, search a 61-line file for a word starting at column
+   55 on line 31. With Find over the document, check the selected word
+   is visible. Move Find over it, then use Command-J. Check again with
+   Find beside the document. For a short file with no scrolling room,
+   move or hide the overlapping palette to inspect the match.
 
 ### SheepCommander comparison palette
 
@@ -289,6 +297,10 @@ disabled Verify command, including while a transfer is busy.
    metadata and folder inventory independently.
 4. Cancel a large pack, retry and verify. Hide the palette. Relaunch on a
    wider screen and reopen it alongside the list.
+5. Verify an intact parcel, then use Finder to replace it with a different
+   valid parcel under the same name. Try Restore twice into an empty
+   destination. Confirm it stays empty until you verify the new parcel
+   and restore again. Compare both forks with the replacement.
 
 ### Scout palettes and saved searches
 
@@ -321,6 +333,23 @@ disabled Verify command, including while a transfer is busy.
 4. Relaunch on a wider desktop. Confirm the palettes remember visibility
    while the command history starts empty. Check that the prompt and Stop
    are reachable with both palettes open at 640 by 480.
+5. With a nonempty transcript, use Command-K in Command Guide and File >
+   History Sheet. Escape must restore the transcript both times. Check
+   Command-K still clears visible output. The floating History palette
+   leaves the worksheet active and is a different test.
+
+### Selection and destination changes
+
+- In a private ScriptDeck build fail selection once after creating
+  ViewCheck, with Rehearsal already run. Supply SheepMonitor and
+  SheepCommander for dictionary lookup. Check the button and Command-R
+  cannot add a second result. Choose ViewCheck again to enable Run.
+- Verify a SheepFetch download in the default folder. Move Downloads
+  aside in Finder and transfer another item. The old result and digest
+  should clear. Next should offer the earlier item again.
+- Send a status query with an inspector in front. Check cursor recovery
+  once the app is idle. Repeat with another process in front and verify
+  the receiver leaves that process's cursor alone.
 
 ### Managed batch recovery
 

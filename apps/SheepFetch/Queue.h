@@ -11,6 +11,14 @@ typedef struct {
  char actual[65],message[180];
 } TransferRow;
 
+/* Finder can replace Downloads without changing the displayed path.
+   Forget prior attempts before recording a failure or starting a new job. */
+static void bindDownloads(TransferRow *rows,int count,Folder *current,const Folder *resolved){
+ if(!resolved||current->vol!=resolved->vol||current->id!=resolved->id)
+  memset(rows,0,count*sizeof *rows);
+ *current=resolved?*resolved:(Folder){0};
+}
+
 static void beginAttempt(TransferRow *row,int local){
  row->previous=row->outcome;
  row->previousLocal=row->local;

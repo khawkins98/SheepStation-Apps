@@ -64,7 +64,7 @@ static void recordIdle(void){
  cursorPending=0;
  ProcessSerialNumber me={0,kCurrentProcess},front;
  Boolean same=false;
- if(FrontWindow()==LabWindow()&&!GetFrontProcess(&front)&&!SameProcess(&me,&front,&same)&&same)
+ if(LabDocumentFront()&&!GetFrontProcess(&front)&&!SameProcess(&me,&front,&same)&&same)
   SetCursor(&qd.arrow);
 }
 
