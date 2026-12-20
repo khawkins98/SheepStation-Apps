@@ -6,11 +6,11 @@
   checkout. Preserve other people's edits and active worktrees.
 - For a first app, follow [SheepCount](docs/first-app.md). For an existing
   app, read [development conventions](docs/development.md) and its entry
-  in [the family guide](docs/family.md). Keep changes local until two
+  in [the family guide](docs/family.md#first-use). Keep changes local until two
   callers need a shared API.
 - For a UI change, read the [Mac OS 9 design principles](docs/mac-os-9-design.md)
-  and
-  [SheepStation design system](docs/application-design.md). Use the [classic Mac design and theme checks](docs/classic-practice.md#design-the-window-before-drawing-it)
+  and [SheepStation design system](docs/application-design.md). Use the
+  [classic Mac design and theme checks](docs/classic-practice.md#design-the-window-before-drawing-it)
   before laying out controls and again when reviewing the working app.
 - For recordable commands, Apple Event replies or host doubles, start
   with [the recording exercise](docs/recordable-first.md).
