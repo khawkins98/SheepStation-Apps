@@ -26,6 +26,14 @@ The launcher verifies the sibling's type and creator, finds its exact running co
 - Sources (Command-S) shows the local catalog and lets you choose another folder for manual work. Only the [host tool](update-feed.md) retrieves a remote feed.
 - Advanced (Command-K) lets you verify, install and roll back local packages. Escape returns to Discover when idle. A custom manual destination stays separate from the managed Installed folder.
 
+## Read the progress list
+
+Checking walks the entire local catalog, including the two practice packages. Installing walks only the checked applications in list order across all pages. The bar measures the current package. The count advances after a complete check or successful installation. The bold row follows the work.
+
+Cancel or Escape stops the current operation. Cancelling a check installs nothing. Cancelling an installation leaves completed installations in place. The lower box names the package where work stopped. Use Previous and Next or the Up and Down keys to inspect the batch. The lower box stays on the stopping point even when looking at another page. Scheduled checks wait while the stop or failure is displayed. Follow any staging warning before retrying.
+
+Check Again verifies the catalog and rebuilds the offers from installed receipts. Review the checkboxes again. When an install leaves no offers, the final batch stays visible. Choose Installed to see every installed application, including earlier batches.
+
 ## Try it on a disposable Mac
 
 Before replacing any app, copy documents, generated scripts and downloads out of its installation folder. A rollback or upgrade can move those files into a Previous or Retained folder even when all receipt checks pass. See the [family review](family-review.md).

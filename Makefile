@@ -16,6 +16,16 @@ test:
 	@mkdir -p build
 	cc -std=c11 -Wall -Wextra -Werror -Ikit/SheepKit tests/manual_verify.c -o build/manual_verify
 	build/manual_verify
+	cc -std=c11 -Wall -Wextra -Werror tests/fetch_queue.c -o build/fetch_queue
+	build/fetch_queue
+	cc -std=c11 -Wall -Wextra -Werror tests/fetch_rate.c -o build/fetch_rate
+	build/fetch_rate
+	cc -std=c11 -Wall -Wextra -Werror tests/monitor_history.c -o build/monitor_history
+	build/monitor_history
+	cc -std=c11 -Wall -Wextra -Werror tests/wave_tracks.c -o build/wave_tracks
+	build/wave_tracks
+	cc -std=c11 -Wall -Wextra -Werror -Wno-unused-function -Ikit/SheepKit tests/edit_navigation.c -o build/edit_navigation
+	build/edit_navigation
 	python3 tests/setup_plan.py
 	python3 tests/record_dictionary.py
 	cc -std=c11 -Wall -Wextra -Werror -Wno-unused-variable -Wno-unused-parameter -Wno-multichar -Itests/record -Ikit/SheepKit tests/record.c -o build/record
@@ -25,6 +35,10 @@ test:
 	build/archive_destination
 	cc -std=c11 -Wall -Wextra -Werror tests/commander_compare.c -o build/commander_compare
 	build/commander_compare
+	cc -std=c11 -Wall -Wextra -Werror tests/scout_search.c -o build/scout_search
+	build/scout_search
+	cc -std=c11 -Wall -Wextra -Werror tests/script_terms.c -o build/script_terms
+	python3 tests/script_terms.py
 	cc -std=c11 -Wall -Wextra -Werror tests/cue_links.c -o build/cue_links
 	build/cue_links
 	cc -std=c11 -Wall -Wextra -Werror tests/monitor_changes.c -o build/monitor_changes

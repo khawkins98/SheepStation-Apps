@@ -44,6 +44,15 @@
           "title" : "Next Page"
         },
         {
+          "actionId" : "review",
+          "enabled" : true,
+          "hasCheckMark" : false,
+          "id" : "review",
+          "isSeparator" : false,
+          "shortcut" : "J",
+          "title" : "Next Change or Risk"
+        },
+        {
           "actionId" : "rescan",
           "enabled" : true,
           "hasCheckMark" : false,
@@ -154,7 +163,7 @@
                   "properties" : {
                     "bold" : false,
                     "fontSize" : 12,
-                    "title" : "ClassicUI buttons"
+                    "title" : "File review"
                   },
                   "type" : "text"
                 },
@@ -503,7 +512,7 @@
                               "properties" : {
                                 "bold" : false,
                                 "fontSize" : 12,
-                                "title" : "Resource"
+                                "title" : "Type / Creator"
                               },
                               "type" : "text"
                             },

@@ -34,7 +34,7 @@ static pascal OSErr investigation(const AppleEvent *event,AppleEvent *reply,long
   changeSummary(text,sizeof text);
  }else if(id=='bigg'){
   if(running||offline||!completeUsage(&scan)||!scan.largest)return paramErr;
-  showing=0;scope=nodes[scan.largest].parent;list();selected=scan.largest;
+  showing=0;scope=nodes[scan.largest].parent;list();selectNode(scan.largest);
   /* A slow Finder can select the file but time out confirming it. Preserve
      the Apple Event error instead of inferring success from translated UI. */
   e=revealSelected();if(e)return e;

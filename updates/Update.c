@@ -47,6 +47,7 @@ static const LabItem menu[]={
 };
 
 static int busy(void){return phase==Checking||phase==Installing;}
+#include "Progress.h"
 /* Install consumes the checked set across every page. Rollback consumes
    the focused row itself, so its confirmation must lock focus as well. */
 static int canBrowseRows(void){return phase==Ready&&!reading&&!(confirm&&history);}
@@ -125,6 +126,7 @@ static void fail(OSErr e){
     if(job.active)parcelEnd(&job,e);
     if(e==Interrupted)staged=written=extracted=0;
     else cleanup();
+    if(batchCount)batchFirst=pageStart(managedPage,checkingFiles?indexNext:completed);
     phase=Failed;count=confirm=reading=0;
     strcpy(status,e==userCanceledErr?"Cancelled.":e==BadDigest?"Package check failed.":
            e==Unmanaged?"Unknown or changed installation.":e==fnfErr?"Package missing.":"Update stopped.");
@@ -133,12 +135,13 @@ static void fail(OSErr e){
     if(e==Interrupted||job.cleanup)strcpy(detail,"Check staging and retained folders in Finder.");
     else if(e==userCanceledErr){
         phase=Cancelled;
-        sprintf(detail,"%d installed this run.",completed);
+        strcpy(detail,checkingFiles?"Package check cancelled.":"Installation cancelled.");
     }
     else sprintf(detail,"%d installed this run. Check again. (%d)",completed,(int)e);
     refresh();
 }
 static void review(const char *message){
+    batchCount=0;
     Folder found;
     OSErr e=depotFolder("Installed",0,&found);
     if(e&&e!=fnfErr){fail(e);return;}
@@ -196,11 +199,12 @@ static void check(int scheduled){
         p.origin=lastCheck;
         savePrefs(p);
     }
+    batchCount=0;
     completed=count=indexNext=total=0;history=openHistory;openHistory=0;
     job.cleanup=0;
     OSErr e=depotFolder("Packages",0,&source);
     if(e){fail(e);return;}
-    phase=Checking;
+    checkingFiles=1;batchCount=Count;phase=Checking;
     start(releases);
 }
 static OSErr unchanged(Row *p,RecordV1 *backup){
@@ -212,12 +216,17 @@ static OSErr unchanged(Row *p,RecordV1 *backup){
     return now==p->current&&old==p->previous?0:SourceChanged;
 }
 static void nextInstall(void){
-    while(indexNext<count&&!list[indexNext]->selected)indexNext++;
-    if(indexNext==count){
+    if(completed==batchCount){
         char msg[60];sprintf(msg,"%d installed. No restart needed.",completed);
-        review(msg);return;
+        review(msg);
+        /* When offers remain, keep the actionable list. Otherwise show
+           the completed batch until a new check or view replaces it. */
+        if(phase==Ready&&!count){
+            batchCount=completed;batchFirst=0;refresh();
+        }
+        return;
     }
-    active=list[indexNext++];
+    active=batch[completed];
     char leaf[32];sprintf(leaf,"Staging %08lx",TickCount());
     pending=childSpec(root,leaf);
     LONGINT id=0;
@@ -234,7 +243,7 @@ static unsigned idle(void){
         return 30;
     }
     if(!busy()){
-        if(!scheduling&&!reading&&!confirm&&(panel||!history)&&due())check(1);
+        if(!scheduling&&!reading&&!confirm&&(panel||(phase==Ready&&!history))&&due())check(1);
         return busy()?1:30;
     }
     OSErr e=parcelStep(&job);
@@ -299,7 +308,9 @@ static void rollback(void){
 static void installSelected(void){
     OSErr e=depotFolder("Installed",1,&root);
     if(e){fail(e);return;}
-    phase=Installing;indexNext=0;nextInstall();
+    checkingFiles=batchCount=0;
+    for(int i=0;i<count;i++)if(list[i]->selected)batch[batchCount++]=list[i];
+    phase=Installing;nextInstall();
 }
 static void command(int id){
     if(busy()){if(id==Switch)fail(userCanceledErr);return;}
@@ -385,6 +396,7 @@ static void key(int c){
         return;
     }
     if(c==27){if(reading)command(Notes);else if(confirm||busy())command(Switch);return;}
+    if((c==30||c==31)&&turnBatch(c==30?-1:1))return;
     if(!canBrowseRows())return;
     if(c==32&&count&&!history&&!confirm){command(Box+row%managedPage.rows);return;}
     if(c==30&&row)row--;
@@ -400,6 +412,11 @@ static void click(Point p){
         return;
     }
     if(p.h>=10&&p.h<54&&p.v>=8&&p.v<52){command(Notes);return;}
+    if(batchCount&&!busy()&&p.v>=managedPage.barY){
+        int next=pageHit(managedPage,p.h,p.v,batchFirst,batchCount);
+        if(next>=0)turnBatch(next<batchFirst?-1:1);
+        return;
+    }
     if(canBrowseRows()){
         int i=pageHit(managedPage,p.h,p.v,firstRow(),count);
         if(i>=0){row=i;refresh();}
@@ -441,6 +458,7 @@ static void paintPanel(void){
         sprintf(s,"%lu bytes in package. No restart required.",r->bytes);
         font(11,0,ink);label(22,335,s);return;
     }
+    if(batchCount){paintProgress();return;}
     if(phase==Ready){
         if(history)strcpy(s,"In the Installed folder");
         else{
@@ -460,10 +478,7 @@ static void paintPanel(void){
         const Release *r=shown(i);
         /* Historical receipts need not belong to the releases array. Only
            managed identities get an application icon, never a package file. */
-        short icon=128;
-        for(int j=0;j<Apps;j++)
-            if(!strcmp(releases[FirstOffer+j].name,r->name)){icon=130+j;break;}
-        packageIcon(45,y+4,icon);
+        packageIcon(45,y+4,applicationIcon(r->name));
         font(12,0,ink);
         clipped(68,y+17,150,(char *)r->name);
         sprintf(s,"%lu",r->version);label(230,y+17,s);
@@ -484,11 +499,9 @@ static void paintPanel(void){
         else strcpy(s,"New install in the adjacent Installed folder.");
         label(22,326,s);
     }else{
-        label(22,280,phase==Cancelled?"Completed installs are kept.":phase==Failed?"Check the local files":busy()?"Checking both forks":"Local applications");
+        label(22,280,phase==Failed?"Check the local files":"Local applications");
         font(11,0,ink);
-        label(22,305,phase==Cancelled?"Choose Check Again to see remaining updates.":
-              phase==Failed?"Use a writable copy of the complete folder.":
-              busy()?"Cancel leaves completed installs in place.":
+        label(22,305,phase==Failed?"Use a writable copy of the complete folder.":
               history?"No applications installed here.":"No updates available in this catalog.");
     }
 }

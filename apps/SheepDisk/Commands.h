@@ -30,16 +30,16 @@ static OSErr perform(OSType verb,FSSpec *folder){
  }
  /* Scripts may set the view while the new catalog is still arriving. The
     final list is computed once in finish(), regardless of the scan speed. */
- int keep=selected;
+ int keep=showing?scope:selected;
  if(verb=='name'||verb=='size')alphabetic=verb=='name';
  else{
   int next=0;
   while(next<3&&forks[next]!=verb)next++;
   if(next==3)return errAEEventNotHandled;
-  mode=next;keep=scope;
+  mode=next;
  }
  showing=0;
- if(!running){list();selected=keep;}
+ if(!running){list();selectNode(keep);}
  LabRefresh();return noErr;
 }
 static OSErr commitView(OSType verb,FSSpec *folder){

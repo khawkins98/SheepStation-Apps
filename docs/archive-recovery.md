@@ -5,6 +5,18 @@ Open **Source** (Command-O) and select a folder containing a trusted
 digest against the header and both forks. A valid digest cannot tell
 you who made the archive.
 
+**File Information** (Command-J) follows the selection. Move it by its
+title bar or close it to see the full list on small screens. The folder
+columns always show the file on disk. A parcel stores its header, both
+forks and the digest in one data fork. Its own resource column can read
+zero even when it contains an application with a large resource fork.
+
+After Pack, the inspector shows what was written. Verify reads the parcel
+back and compares the digest. A successful check shows the enclosed file,
+its two lengths and its Finder details. A mismatch hides those contents.
+Obtain a fresh copy from a trusted source. Selecting another item or
+refreshing clears the selection's result. The preview reserves no name.
+
 **Restore** (Command-R) asks for a destination the first time, even
 when a folder called Restored sits beside SheepArchive. Choose a writable
 folder outside Installed, such as a folder you create under Documents.

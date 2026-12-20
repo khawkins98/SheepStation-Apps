@@ -1,17 +1,26 @@
 #include "LabKit.h"
 #include "Family.h"
+#include "Selection.h"
 #include "Parcel.h"
 #include "Destination.h"
 #include <stdlib.h>
-enum { From=1,To,Pack,Verify,Restore,Stop,Refresh,Max=512,Page=11 };
-typedef struct {char name[32];uint32_t d,r;int archive;} Row;
-static short W=680,H=414;
+enum { From=1,To,Pack,Verify,Restore,Stop,Refresh,Scroll,Max=512,Page=11,Pitch=19,ListY=122 };
+typedef struct {char name[32];uint32_t d,r,type,creator;unsigned short flags;int archive;} Row;
+static short W=640,H=414;
 static Row rows[Max];
 static int count,top,sel,partial;
 static Folder input;
 static RestoreTarget target;
-static char here[256],there[256],message[160],hex[65],detail[100];
+static char here[256],there[256],message[160],hex[65];
 static Parcel job;
+/* A new destination must never inherit the previous restore confirmation. */
+static int restored,badDigest;
+static void forgetResult(void){
+ hex[0]=message[0]=0;
+ restored=badDigest=0;
+}
+static LabPalette info;
+enum { InfoWidth=340,InfoHeight=253 };
 static void locate(Folder dir,char *s){
  CInfoPBRec pb;Str255 n;
  if(catalog(dir.vol,dir.id,n,-1,&pb)){strcpy(s,"Unavailable");return;}
@@ -27,7 +36,7 @@ static void position(void){
  if(sel<top)top=sel;
  if(sel>=top+Page)top=sel-Page+1;
 }
-static void scan(StringPtr keep){
+static int scan(StringPtr keep){
  locate(input,here);count=sel=top=partial=0;
  for(int i=1;i<=Max+1;i++){
   Str255 n;CInfoPBRec pb;OSErr e=catalog(input.vol,input.id,n,i,&pb);
@@ -37,53 +46,195 @@ static void scan(StringPtr keep){
   if(!validLeaf(n)){partial=1;continue;}
   Row *v=&rows[count++];memcpy(v->name,n+1,n[0]);v->name[n[0]]=0;
   v->d=pb.hFileInfo.ioFlLgLen;v->r=pb.hFileInfo.ioFlRLgLen;
+  v->type=pb.hFileInfo.ioFlFndrInfo.fdType;
+  v->creator=pb.hFileInfo.ioFlFndrInfo.fdCreator;
+  v->flags=pb.hFileInfo.ioFlFndrInfo.fdFlags;
   v->archive=pb.hFileInfo.ioFlFndrInfo.fdType=='Shp1'||(n[0]>=4&&!memcmp(n+n[0]-3,".shp",4));
  }
  qsort(rows,count,sizeof(Row),byName);
- if(keep)for(int j=0;j<count;j++)if(keep[0]==strlen(rows[j].name)&&!memcmp(keep+1,rows[j].name,keep[0]))sel=j;
- position();
+ if(keep)for(int j=0;j<count;j++)if(keep[0]==strlen(rows[j].name)&&!memcmp(keep+1,rows[j].name,keep[0])){sel=j;position();return 1;}
+ return 0;
 }
 static void controls(void){
+ LabRange(Scroll,top,count>Page?count-Page:0);
+ LabEnable(Scroll,!job.active&&count>Page);LabEnable(Refresh,!job.active);
  int ar=count&&rows[sel].archive;
  LabEnable(From,!job.active);LabEnable(To,!job.active);LabEnable(Stop,job.active);
  LabEnable(Pack,!job.active&&count&&!ar);LabEnable(Verify,!job.active&&ar);LabEnable(Restore,!job.active&&ar);
- LabRefresh();
+ LabPaletteRefresh(&info);LabRefresh();
 }
-static void drawPage(void){
- unsigned long fg=LabText();char text[120];
- boxFill(0,0,W,H,LabSurface());familyBar(W,151,"SheepArchive","Fork inspector");
- font(10,bold,fg);label(15,61,"Files in");clipped(63,61,195,here);
- label(340,61,"Restore to");clipped(408,61,W-423,there);
- boxFill(14,75,316,246,paper);boxFill(14,75,316,25,FamilyNight);
- font(10,bold,paper);sprintf(text,"%d file%s%s",count,count==1?"":"s",partial?"  (partial)":"");label(22,92,text);label(249,92,"Format");
- for(int i=top;i<count&&i<top+Page;i++){
-  Row *v=rows+i;int y=100+20*(i-top);
-  boxFill(14,y,316,20,i==sel?FamilySky:i%2?FamilyMist:paper);
-  font(10,0,i==sel?paper:ink);clipped(23,y+14,214,v->name);label(249,y+14,v->archive?"Archive":"Original");
- }
- boxFill(340,75,W-354,246,FamilyMist);
- font(12,bold,ink);if(count)clipped(355,102,W-385,rows[sel].name);else label(355,102,"Choose a folder with files");
- uint32_t d=count?rows[sel].d:0,r=count?rows[sel].r:0;
- /* An unopened .shp has its own data fork. Only show the contents
-    after a successful operation on the current selection. */
- if(hex[0]){d=job.size[0];r=job.size[1];}
- font(10,0,muted);label(355,130,hex[0]?"Archive contents, logical bytes":"Selected file, logical bytes");
- meter(355,141,W-385,15,d,r);font(12,bold,sea);label(355,181,"Data");number(W-30,181,d);
- font(12,bold,grape);label(355,204,"Resource");number(W-30,204,r);
- boxFill(355,221,W-385,1,0xb4c1cc);font(10,bold,ink);label(355,245,"SHA-256  /  header and both forks");
- TextFont(4);TextSize(10);TextFace(0);
- if(hex[0]){MoveTo(355,268);DrawText(hex,0,32);label(355,284,hex+32);}
- else label(355,268,"Verify an archive to see its digest.");
- font(10,0,muted);clipped(355,306,W-380,detail);
- font(12,bold,fg);clipped(15,347,W-30,message);
- if(job.active){
-  unsigned long total=job.size[0]+job.size[1];meter(15,360,W-30,12,job.done,total-job.done);
- }else{font(10,0,fg);label(15,371,"Pack saves beside the original. Restore asks for a folder. Use Target to change it.");}
- familyFooter(W,H,"Use trusted archives. A digest checks integrity, not authorship.",hex[0]?FamilySage:FamilySky);
+/* A leaf may differ only at the end, especially after Pack adds .shp. */
+static void leaf(int x,int y,int width,char *name){
+ int n=strlen(name);
+ if(n>8&&TextWidth(name,0,n)>width){
+  int tail=TextWidth(name,n-6,6);
+  clipped(x,y,width-tail,name);
+  label(x+width-tail,y,name+n-6);
+ }else label(x,y,name);
+}
 
+/* Folded sheet for an original, bound packet for an archive. The Kind
+   column remains readable even with a monochrome selection. */
+static void fileMark(int x,int y,int archive){
+ boxFill(x,y,13,15,FamilyGrid);
+ boxFill(x+1,y+1,11,13,archive?FamilyHoney:paper);
+ if(archive){
+  boxFill(x+5,y+1,3,13,FamilyRust);
+  boxFill(x+1,y+6,11,3,FamilyRust);
+ }else{
+  boxFill(x+8,y,5,5,FamilyGrid);
+  boxFill(x+9,y+1,3,3,FamilyBlue);
+  boxFill(x+3,y+7,7,2,sea);
+  boxFill(x+3,y+10,5,2,grape);
+ }
+}
+
+/* Keep the folder columns tied to the catalog, even while the inspector
+   is showing a verified payload with quite different fork lengths. */
+static void browser(void){
+ char text[64];
+ int end=W-28;
+ LabFieldFrame(12,100,W-24,22+Page*Pitch,0);
+ bevel(12,100,W-24,22,platinum,0);
+ sprintf(text,"%d file%s%s",count,count==1?"":"s",partial?" (partial)":"");
+ font(10,bold,ink);label(20,115,text);label(215,115,"Kind");
+ label(302,115,"Data bytes");label(398,115,"Resource bytes");label(507,115,"Last action");
+ familyRule(12,120,W-24);
+ for(int i=top;i<count&&i<top+Page;i++){
+  Row *v=rows+i;
+  int y=ListY+Pitch*(i-top),selected=i==sel;
+  boxFill(12,y,end-12,Pitch,selected?labSelection(0):i%2?FamilyMist:paper);
+  fileMark(17,y+2,v->archive);
+  font(10,0,selected?labSelection(1):ink);
+  leaf(35,y+13,170,v->name);
+  label(215,y+13,v->archive?"Archive":"Original");
+  number(359,y+13,v->d);number(480,y+13,v->r);
+  if(selected&&badDigest)label(507,y+13,"Mismatch");
+  else if(selected&&hex[0])label(507,y+13,restored?"Restored":job.mode==PackOne?"Packed":"Verified");
+ }
+ if(!count){
+  font(10,0,ink);label(22,147,"Choose a folder with files.");
+ }
+ font(10,bold,LabText());
+ label(12,350,hex[0]?(restored?"Restored file":"Stored file"):"Selection");
+ font(10,0,LabText());
+ if(hex[0]){
+  char name[32];memcpy(name,job.head+9,job.head[8]);name[job.head[8]]=0;
+  leaf(12,367,262,name);
+ }else if(count)leaf(12,367,262,rows[sel].name);
+}
+
+/* Preserve all four bytes, including spaces. Control codes and non-ASCII
+   values are unambiguous in hexadecimal even with a different script. */
+static void finderCode(int x,int y,uint32_t code){
+ char s[12];
+ for(int i=0;i<4;i++){
+  unsigned b=(code>>(24-i*8))&255;
+  if(b<32||b>126){sprintf(s,"$%08lX",(unsigned long)code);label(x,y,s);return;}
+  s[i+1]=b;
+ }
+ s[0]=s[5]='\'';s[6]=0;label(x,y,s);
+}
+
+static void inspector(void){
+ int x=0,w=InfoWidth,left=10,right=w-10;
+ int result=hex[0]!=0,packed=result&&job.mode==PackOne;
+ Row *v=rows+sel;
+ char output[32],flags[12];
+ boxFill(0,0,w,InfoHeight,paper);
+ boxFill(x,0,w,22,FamilyNight);
+ font(10,bold,paper);
+ label(left,15,result?"Archive contents":count&&v->archive?"Archive on disk":"File on disk");
+ font(10,0,FamilyBlue);label(right-79,15,"Logical bytes");
+ if(!count){
+  font(12,bold,ink);label(left,51,"Inspect a file");
+  font(10,0,muted);label(left,71,"Select an original to see its two forks.");
+  label(left,88,"Verify an archive to preview its contents.");
+  return;
+ }
+
+ /* Never interpret the header of an unchecked input as file metadata.
+    Parcel masks the Finder's initialized bit when publishing a restore. */
+ uint32_t d=result?job.size[0]:v->d,r=result?job.size[1]:v->r;
+ meter(left,32,w-20,14,d,r);
+ int mid=x+w/2;
+ font(10,bold,sea);label(left,63,"Data");number(mid-9,63,d);
+ font(10,bold,FamilySage);label(mid,63,"Resource");number(right,63,r);
+ boxFill(x,74,w,42,FamilyMist);
+ font(10,0,muted);label(left,88,"Type");label(left+110,88,"Creator");label(left+222,88,"Finder flags");
+ font(10,0,ink);TextFont(4);
+ finderCode(left,106,result?read32(job.head+40):v->type);
+ finderCode(left+110,106,result?read32(job.head+44):v->creator);
+ sprintf(flags,"$%04X",(unsigned)(result?read32(job.head+48)&0xfeff:v->flags));
+ label(left+222,106,flags);
+
+ font(10,bold,ink);label(left,134,"SHA-256");
+ font(10,bold,badDigest?FamilyRust:result&&!packed?FamilySage:muted);
+ label(left+70,134,badDigest?"Checksum mismatch":job.active?"In progress":packed?"Written, verify to compare":
+       result?"Matched header and both forks":v->archive?"Unchecked":"Available after packing");
+ font(10,0,ink);
+ if(result){
+  TextFont(4);
+  for(int i=0;i<2;i++){
+   char line[40],*s=hex+32*i;
+   sprintf(line,"%.8s %.8s %.8s %.8s",s,s+8,s+16,s+24);
+   label(left,152+i*15,line);
+  }
+ }else if(badDigest){
+  label(left,154,"Get a fresh copy from a trusted source.");
+ }else if(!job.active){
+  label(left,154,v->archive?"Verify to check the contents without writing.":"Pack saves both forks beside the original.");
+ }
+ familyRule(x,179,w);
+ boxFill(x,181,w,InfoHeight-181,0xf6f5eb);
+ if(badDigest){
+  font(10,bold,ink);label(left,198,"Contents unavailable");
+  font(10,0,ink);label(left,218,"The stored name and fork sizes could be wrong.");
+  label(left,236,"No file restored.");return;
+ }
+ font(10,bold,ink);label(left,198,result&&restored?"File restored":v->archive?"Restore preview":"Pack preview");
+ font(10,0,muted);label(left,214,"Name");label(left,229,v->archive?"To":"Beside");
+ font(10,bold,ink);
+ if(result){
+  memcpy(output,job.head+9,job.head[8]);output[job.head[8]]=0;
+ }else if(!v->archive)sprintf(output,"%.27s.shp",v->name);
+ else strcpy(output,job.active?"Reading archive...":"Verify to see the file name");
+ leaf(left+52,214,w-72,output);
+ leaf(left+52,229,w-72,v->archive?there:v->name);
+ font(10,0,muted);label(left,245,result&&restored?"Both forks saved. Target changes the folder.":"Existing files are never replaced.");
+}
+
+static void prepareInfo(void){
+ Rect screen=qd.screenBits.bounds;
+ int fits=screen.right>=W+InfoWidth+32;
+ int x=fits?(screen.right-W-InfoWidth-16)/2:8;
+ int y=(screen.bottom-H+36)/2;
+ MoveWindow(LabWindow(),x,y,false);
+ LabPaletteOpen(&info,"File Information",'J',"SheepArchive Info Prefs",'ShA1',
+                fits?x+W+16:screen.right-InfoWidth-9,
+                fits?y:y+116,InfoWidth,InfoHeight,1,inspector);
+}
+
+static void drawPage(void){
+ unsigned long fg=LabText();
+ boxFill(0,0,W,H,LabSurface());familyBar(W,151,"SheepArchive","Fork inspector");
+ boxFill(12,51,W-24,23,FamilyNight);
+ font(10,bold,paper);
+ if(job.active){
+  unsigned long total=job.size[0]+job.size[1];
+  clipped(21,67,255,message);
+  meter(284,57,W-305,11,job.done,total-job.done);
+ }else clipped(21,67,W-42,message[0]?message:!count?"Use Source to choose a folder.":
+       rows[sel].archive?"Verify to preview the file. Restore checks it again before saving.":
+       "Pack creates a .shp archive in the source folder.");
+ font(10,bold,fg);label(12,91,"Source");label(286,91,"Restore to");
+ font(10,0,fg);leaf(66,91,200,here);
+ leaf(359,91,W-371,there);
+ browser();
+ familyFooter(W,H,"Command-J toggles File Information. Use trusted archives.",hex[0]&&job.mode!=PackOne?FamilySage:FamilySky);
 }
 static void clearTarget(void){
- target.folder.id=0;
+ restored=0;target.folder.id=0;
  strcpy(there,"Choose on first restore");
 }
 static void writeError(OSErr e,int packing){
@@ -103,42 +254,53 @@ static int chooseTarget(void){
  RestoreTarget next={0};
  if(!e)e=inspectDestination(folder,&next);
  if(e){clearTarget();writeError(e,0);return 0;}
- target=next;
+ restored=0;target=next;
  memcpy(there,target.name+1,target.name[0]);there[target.name[0]]=0;
  strcpy(message,"New restore target selected.");
  return 1;
 }
 static void complete(OSErr e){
- hex[0]=detail[0]=0;
+ hex[0]=0;
  if(job.cleanup)sprintf(message,"Cleanup error %d. Check for a temporary file.",job.cleanup);
- else if(e==BadDigest)strcpy(message,"Checksum mismatch. Nothing restored.");
- else if(e==BadParcel||e==eofErr)strcpy(message,"Invalid name, size or archive header. No output.");
- else if(e==dupFNErr)strcpy(message,"Name already in use. Existing file preserved.");
- else if(e==userCanceledErr)strcpy(message,"Stopped. No output published.");
+ else if(e==BadDigest)strcpy(message,"Checksum mismatch. Nothing restored. Get a fresh copy.");
+ else if(e==BadParcel||e==eofErr)strcpy(message,"Invalid archive name, size or header. Check the original file.");
+ else if(e==dupFNErr)strcpy(message,job.mode==PackOne?"Name in use. Move the old archive before packing again.":"Name in use. Nothing replaced. Choose a different Target.");
+ else if(e==userCanceledErr)strcpy(message,"Stopped. Nothing saved. Repeat the command to start over.");
  else if(e==SourceChanged)strcpy(message,"Source changed. Refresh and retry. No output published.");
  else if(e)writeError(e,job.mode==PackOne);
  else{
   strcpy(message,job.mode==PackOne?"Packed both forks. Choose Verify to read the archive back.":job.mode==CheckOne?"Verified. The stored SHA-256 matches.":"Restored both forks. The stored SHA-256 matches.");
-  digestHex(hex,job.hash);sprintf(detail,"%lu data + %lu resource bytes",(unsigned long)job.size[0],(unsigned long)job.size[1]);
  }
- scan(!e&&job.mode==PackOne?job.target.name:job.source.name);controls();
+ /* A partial rescan can miss the archive. Never attach the completed
+    operation to whichever row happens to sort first. */
+ int found=scan(!e&&job.mode==PackOne?job.target.name:job.source.name);
+ badDigest=e==BadDigest&&found;
+ restored=!e&&found&&job.mode==ExtractOne;
+ if(!e&&found)digestHex(hex,job.hash);
+ if(!e&&!found)strcat(message," Archive no longer listed.");
+ controls();
 }
 static unsigned idle(void){
+ static int prepared;
+ if(!prepared){prepared=1;prepareInfo();}
  if(!job.active)return 30;
  OSErr e=parcelStep(&job);
  if(!job.active){complete(e);return 30;}
- sprintf(message,"%s   /   %lu KiB processed",job.mode==PackOne?"Packing":job.mode==CheckOne?"Checking":"Restoring",(unsigned long)job.done/1024);
- LabInvalidate(13,326,W-26,50);return 1;
+ sprintf(message,"%s %s fork   %lu KiB done",
+         job.mode==PackOne?"Packing":job.mode==CheckOne?"Checking":"Restoring",
+         job.phase?"resource":"data",(unsigned long)job.done/1024);
+ LabInvalidate(12,51,W-24,23);return 1;
 }
 static void action(int id){
  if(job.active){if(id==Stop)complete(parcelEnd(&job,userCanceledErr));return;}
  if(id==Stop)return;
+ if(id==Scroll){top=LabValue(Scroll);LabRefresh();return;}
  if(id==To){chooseTarget();controls();return;}
  if(id==From||id==Refresh){
   OSErr e=0;
   if(id==From)e=chooseFolder(&input,"Choose source folder");
   if(e)strcpy(message,"Folder unchanged.");
-  else{hex[0]=detail[0]=message[0]=0;scan(NULL);}
+  else{forgetResult();scan(NULL);}
   controls();return;
  }
  if(!count||((id==Pack)==rows[sel].archive)){strcpy(message,"Choose an original to pack or a .shp to verify or restore.");LabRefresh();return;}
@@ -154,7 +316,7 @@ static void action(int id){
   OSErr e=inspectDestination(input,&location);
   if(e){writeError(e,1);controls();return;}
  }
- hex[0]=detail[0]=message[0]=0;
+ forgetResult();
  FSSpec src={0};src.vRefNum=input.vol;src.parID=input.id;
  src.name[0]=strlen(rows[sel].name);memcpy(src.name+1,rows[sel].name,src.name[0]);
  OSErr e=parcelStart(&job,id==Pack?PackOne:id==Verify?CheckOne:ExtractOne,src,id==Restore?target.folder:input,1);
@@ -166,12 +328,12 @@ static void key(int c){
  if(c==30&&sel)sel--;
  else if(c==31&&sel+1<count)sel++;
  else return;
- hex[0]=detail[0]=message[0]=0;position();controls();
+ forgetResult();position();controls();
 }
 static void click(Point pt){
- if(job.active||pt.h<14||pt.h>=330||pt.v<100||pt.v>=320)return;
- int i=top+(pt.v-100)/20;
- if(i<count){sel=i;hex[0]=detail[0]=message[0]=0;controls();}
+ if(job.active||pt.h<12||pt.h>=W-28||pt.v<ListY||pt.v>=ListY+Page*Pitch)return;
+ int i=top+(pt.v-ListY)/Pitch;
+ if(i<count&&sel!=i){sel=i;forgetResult();controls();}
 }
 int main(void){
  static const LabItem menu[]={{"Source Folder...",'O',From},{"Destination...",'D',To},{"Pack",'P',Pack},{"Verify",'V',Verify},{"Restore",'R',Restore},{"Stop",'.',Stop},{"Refresh",'U',Refresh},{"Quit",'Q',LabQuit},{NULL,0,0}};
@@ -181,7 +343,8 @@ int main(void){
  const char *names[]={"Source...","Target...","Pack","Verify","Restore","Stop"};
  int stride=(W-158)/6;
  for(int i=0;i<6;i++)if(!LabButton(i+1,names[i],151+stride*i,12,stride-5))return 1;
- scan(NULL);controls();strcpy(message,"Choose an original to pack or a .shp archive to verify.");
+ if(!LabScroll(Scroll,W-28,ListY,Page*Pitch,Page))return 1;
+ scan(NULL);controls();
  LabRun((LabActions){drawPage,action,click,key,idle});
  if(job.active)parcelEnd(&job,userCanceledErr);
  return 0;

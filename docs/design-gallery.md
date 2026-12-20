@@ -4,7 +4,7 @@ These sketches isolate decisions from private Mac OS 9 studies. They show the in
 
 ## A document and its inspector
 
-The **PressCheck prototype** adds a missing row and a [detached inspector](design-components.md#detached-inspectors-in-the-prototype). [PressCheck 2 in this checkout](family.md#print-handoff) lists removals only in its export.
+[PressCheck](family.md#print-handoff) keeps removed rows in the list. Its [detached inspector](design-components.md#detached-inspectors) compares the baseline with the current scan.
 
 ```text
  PressCheck       [Rescan]  [Save…]      File Info • Proof

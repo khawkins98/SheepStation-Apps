@@ -19,90 +19,18 @@ extern pascal long OSAStore(ComponentInstance, long, DescType, long, AEDesc *);
 extern pascal long OSASetActiveProc(ComponentInstance, UniversalProcPtr, long);
 extern pascal long OSAScriptError(ComponentInstance, OSType, DescType,
                                   AEDesc *);
-static FSSpec chosen;
-static int selected, absent, completed, resultAbsent;
-static unsigned long runs;
-static unsigned long resultBytes;
-static int resultTruncated;
-static unsigned int resultPage;
-static AEEventHandlerUPP openHandler;
-static char filename[64] = "No script selected", result[1024] = "",
-            status[180] = "Choose a compiled script. Run is a separate action.";
-static unsigned long began, calls;
-static long error, scriptError;
-static unsigned long elapsed;
-static int reason;
-static short W=690,H=358;
-/* MacRoman output uses one byte per cell in Monaco. Prefer a short
-   break at a field boundary, then a word. Long tokens still advance. */
-static size_t lineEnd(size_t off,size_t n){
-  size_t end=off+90;
-  if(end>=n)return n;
-  for(size_t i=end;i>off+63;i--)
-    if(result[i-1]==' '&&result[i-2]==' ')return i;
-  for(size_t i=end;i>off+63;i--)
-    if(result[i-1]==' ')return i;
-  return end;
-}
-static size_t pageStart(unsigned page){
-  size_t n=strlen(result),off=0;
-  for(unsigned i=0;i<page*4&&off<n;i++)off=lineEnd(off,n);
-  return off;
-}
-static void refreshDeck(void){
-  LabEnable(2,selected);
-  LabEnable(3,completed);
-  LabEnable(6,resultPage>0);
-  LabEnable(7,pageStart(resultPage+1)<strlen(result));
-  LabRefresh();
-}
-static void draw(void) {
-  char b[140];
-  unsigned long fg=LabText();
-  boxFill(0,0,W,H,LabSurface());
-  familyBar(W,W-449,"ScriptDeck",absent?"Simulated absence":"AppleScript");
-  font(14,bold,fg);clipped(16,71,W-196,filename);
-  font(10,bold,fg);
-  snprintf(b,sizeof b,"Run %lu    /    %lu ticks",runs,elapsed);
-  label(W-167,70,b);
-  font(10,0,fg);clipped(16,94,W-32,status);
-  boxFill(15,107,W-30,132,FamilyNight);
-  font(10,bold,completed&&error?FamilyHoney:FamilyMint);
-  label(28,127,completed?(error?"DIAGNOSTIC":"RESULT"):"READY");
-  unsigned int pages=0;
-  while(pageStart(pages)<strlen(result))pages++;
-  if(pages){
-    snprintf(b,sizeof b,"Page %u of %u",resultPage+1,pages);
-    label(W-114,127,b);
-  }
-  boxFill(28,136,W-56,1,FamilyGrid);
-  font(10,0,paper);TextFont(4);
-  if(!result[0])label(28,159,completed?"No text returned.":selected?"Review the script before running it.":"Choose a compiled script or create a rehearsal sample.");
-  size_t off=pageStart(resultPage),n=strlen(result);
-  for(unsigned i=0;i<4&&off<n;i++){
-    size_t end=lineEnd(off,n);
-    MoveTo(28,159+20*i);DrawText(result,off,end-off);
-    off=end;
-  }
-  font(10,bold,fg);
-  if(resultTruncated)snprintf(b,sizeof b,"%lu source bytes. First 1023 retained.",resultBytes);
-  else if(completed)snprintf(b,sizeof b,"%lu callback%s    /    %lu retained byte%s",calls,calls==1?"":"s",(unsigned long)strlen(result),strlen(result)==1?"":"s");
-  else strcpy(b,"Run is always a separate action.");
-  clipped(17,266,W-240,b);
-  font(10,0,fg);label(17,301,"Command-period requests cancellation. The cooperative deadline is 600 guest ticks.");
-  familyFooter(W,H,absent?"Component absence test enabled.":"Only run trusted scripts. They use your guest permissions.",absent||error||resultTruncated?FamilyHoney:FamilySage);
-}
+#include "Workspace.h"
 static pascal OSErr active(long ref) {
   EventRecord ev;
   (void)ref;
-  calls++;
+  history.rows[0].calls++;
   if (WaitNextEvent(keyDownMask | autoKeyMask, &ev, 1, NULL) &&
       (ev.modifiers & cmdKey) && (ev.message & charCodeMask) == '.') {
-    reason = 1;
+    history.rows[0].reason = 1;
     return userCanceledErr;
   }
   if (TickCount() - began >= 600) {
-    reason = 2;
+    history.rows[0].reason = 2;
     return userCanceledErr;
   }
   return 0;
@@ -111,8 +39,8 @@ static void textOf(AEDesc *d, char *out, size_t cap) {
   size_t n = d->dataHandle ? GetHandleSize(d->dataHandle) : 0;
   /* Preserve the source length: a clipped result must not look complete in
      an exported report. This bounds display only, not script allocation. */
-  resultBytes = n;
-  resultTruncated = n >= cap;
+  history.rows[0].bytes = n;
+  history.rows[0].truncated = n >= cap;
   if (n >= cap)
     n = cap - 1;
   if (n) {
@@ -124,24 +52,6 @@ static void textOf(AEDesc *d, char *out, size_t cap) {
   for (size_t i = 0; i < n; i++)
     if (out[i] == '\r' || out[i] == '\n' || out[i] == '\t')
       out[i] = ' ';
-}
-/* A new selection invalidates the old run, even when the name is unchanged.
-   Never export stale diagnostics under a newly selected file identity. */
-static void selectScript(const FSSpec *file) {
-  chosen = *file;
-  selected = 1;
-  completed = 0;
-  memcpy(filename, chosen.name + 1, chosen.name[0]);
-  filename[chosen.name[0]] = 0;
-  result[0] = 0;
-  resultBytes = 0;
-  resultTruncated = 0;
-  resultPage = 0;
-  error = scriptError = 0;
-  elapsed = calls = 0;
-  reason = 0;
-  strcpy(status, "Selected, not run. Press Command-R to execute.");
-  refreshDeck();
 }
 static pascal OSErr openDocuments(const AppleEvent *event, AppleEvent *reply,
                                   long ref) {
@@ -161,14 +71,16 @@ static pascal OSErr openDocuments(const AppleEvent *event, AppleEvent *reply,
                            sizeof file, &size);
   if (!e && (type != typeFSS || size != sizeof file)) e = paramErr;
   AEDisposeDesc(&list);
-  if (!e) selectScript(&file);
+  if (!e && (!file.name[0] || file.name[0] >= sizeof file.name)) e = paramErr;
+  if (!e) return selectScript(&file) ? noErr : paramErr;
   else {
     snprintf(status, sizeof status, "Open error %d; previous script retained.", e);
     refreshDeck();
   }
   return e;
 }
-static void choose(void) {
+#include "Dictionary.h"
+static void choose(int dictionary) {
   LabOptions opts;
   LabReply reply;
   GrafPtr port;
@@ -178,7 +90,7 @@ static void choose(void) {
   OSErr e = NavGetDefaultDialogOptions(&opts.api);
   if (!e) {
     opts.api.dialogOptionFlags &= ~(1UL << 7);
-    LabPString(opts.api.windowTitle, "Choose a compiled AppleScript");
+    LabPString(opts.api.windowTitle, dictionary ? "Read a trusted application dictionary" : "Choose a compiled AppleScript");
     GetPort(&port);
     e = NavChooseFile(NULL, &reply.api, &opts.api, NULL, NULL, NULL, NULL,
                       NULL);
@@ -188,14 +100,18 @@ static void choose(void) {
       NavDisposeReply(&reply.api);
     }
   }
-  if (!e) {
+  if (!e && (!file.name[0] || file.name[0]>=sizeof file.name)) e=paramErr;
+  if (dictionary) {
+    if (!e) loadDictionary(&file);
+    else if (e!=userCanceledErr) strcpy(status,"Cannot choose a dictionary. Previous selection retained.");
+  } else if (!e) {
     selectScript(&file);
   } else
     snprintf(status, sizeof status,
              "Choose error %d; previous script retained.", e);
   refreshDeck();
 }
-static OSErr loadBytes(AEDesc *data) {
+static OSErr loadBytes(FSSpec chosen, AEDesc *data) {
   short f = FSpOpenResFile(&chosen, fsRdPerm);
   Handle h = NULL;
   OSErr e = 0;
@@ -243,73 +159,78 @@ static OSErr loadBytes(AEDesc *data) {
   return e ? e : c;
 }
 static void run(void) {
-  if (!selected) {
+  if (target < 0) {
     strcpy(status, "Choose a compiled script first.");
     refreshDeck();
     return;
   }
-  completed = 0;
-  runs++;
-  resultAbsent = absent;
+  FSSpec chosen = library[target];
+  /* Detect ordinary changes since selection. Catalog metadata cannot
+     authenticate a script or prevent a concurrent replacement. */
+  Review now;
+  if (!ready || !reviewFile(&chosen,&now) || now.node != reviewed.node ||
+      now.modified != reviewed.modified || now.data != reviewed.data ||
+      now.resource != reviewed.resource) {
+    ready = 0;
+    strcpy(status,"File changed or unavailable. Select it again before running.");
+    refreshDeck();
+    return;
+  }
+  char filename[64];
+  nameOf(&chosen, filename);
+  Report *r = beginReport(&history, filename, chosen.vRefNum, chosen.parID, absent);
   ComponentInstance c = absent ? NULL : OpenDefaultComponent('osa ', 'ascr');
   long script = 0, value = 0;
   AEDesc data = {typeNull, NULL}, text = {typeNull, NULL};
   UniversalProcPtr cb = NULL;
   began = TickCount();
-  calls = 0;
-  reason = 0;
-  scriptError = 0;
-  result[0] = 0;
-  resultBytes = 0;
-  resultTruncated = 0;
-  resultPage = 0;
-  error = c ? 0 : -1;
+  r->error = c ? 0 : -1;
   if (!c)
-    strcpy(result,
+    strcpy(r->text,
            absent
                ? "Simulated absent component. No OSA execution attempted."
                : "AppleScript component unavailable. No execution attempted.");
-  if (!error)
-    error = loadBytes(&data);
-  if (!error)
-    error = OSALoad(c, &data, 0, &script);
-  if (!error) {
+  if (!r->error)
+    r->error = loadBytes(chosen, &data);
+  if (!r->error)
+    r->error = OSALoad(c, &data, 0, &script);
+  if (!r->error) {
     cb = NewRoutineDescriptor((ProcPtr)active, 0x000000E0,
                               GetCurrentArchitecture());
     if (!cb)
-      error = memFullErr;
+      r->error = memFullErr;
     else
-      error = OSASetActiveProc(c, cb, 0);
+      r->error = OSASetActiveProc(c, cb, 0);
   }
-  if (!error) {
+  if (!r->error) {
     strcpy(status,
            "Running. Command-period stops cooperative script execution.");
     refreshDeck();
-    error = OSAExecute(c, script, 0, 0, &value);
+    r->error = OSAExecute(c, script, 0, 0, &value);
   }
-  if (!error)
-    error = OSADisplay(c, value, typeChar, 0, &text);
-  if (!error)
-    textOf(&text, result, sizeof result);
-  else if (c && error == -1753) {
+  if (!r->error)
+    r->error = OSADisplay(c, value, typeChar, 0, &text);
+  if (!r->error)
+    textOf(&text, r->text, sizeof r->text);
+  else if (c && r->error == -1753) {
     AEDesc number = {typeNull, NULL};
     if (!OSAScriptError(c, 'errn', typeSInt32, &number) && number.dataHandle &&
         GetHandleSize(number.dataHandle) == 4) {
       HLock(number.dataHandle);
-      memcpy(&scriptError, *number.dataHandle, 4);
+      memcpy(&r->scriptError, *number.dataHandle, 4);
       HUnlock(number.dataHandle);
     }
     AEDisposeDesc(&number);
     if (!OSAScriptError(c, 'errs', typeChar, &text))
-      textOf(&text, result, sizeof result);
+      textOf(&text, r->text, sizeof r->text);
   }
   /* Only errOSAScriptError has a valid script diagnostic. Other errors can
      expose a stale component message from an unrelated previous operation. */
-  if (c && error && error != -1753)
-    snprintf(result, sizeof result,
-             "Compiled input or OSA operation refused (error %ld).", error);
-  elapsed = TickCount() - began;
-  completed = 1;
+  if (c && r->error && r->error != -1753)
+    snprintf(r->text, sizeof r->text,
+             "Compiled input or OSA operation refused (error %ld).", r->error);
+  r->elapsed = TickCount() - began;
+  history.view = r;
   if (c) {
     OSASetActiveProc(c, NULL, 0);
     if (value)
@@ -324,9 +245,9 @@ static void run(void) {
   AEDisposeDesc(&data);
   snprintf(status, sizeof status,
            "OSA %ld / script %ld | %lu ticks | %lu callbacks | stop %d%s",
-           error, scriptError, elapsed, calls, reason,
+           r->error, r->scriptError, r->elapsed, r->calls, r->reason,
            absent ? " | simulated absence" :
-           resultTruncated ? " | result clipped; see export" : "");
+           r->truncated ? " | result truncated" : "");
   refreshDeck();
 }
 static void examples(int workflow) {
@@ -414,7 +335,8 @@ static void examples(int workflow) {
           e = ce;
       }
       if (e) FSpDelete(&file);
-      else if(workflow==4||workflow==5)selectScript(&file);
+      else if (workflow == 4 || workflow == 5) selectScript(&file);
+      else remember(&file);
     }
     if (id)
       OSADispose(c, id);
@@ -437,20 +359,32 @@ static void examples(int workflow) {
   refreshDeck();
 }
 static void command(int id) {
-  /* Paging is bounded by the retained text, never the unretained descriptor.
-     Browsing cannot execute a script or change the completed export. */
-  if (id == 6 || id == 7) {
-    size_t n = strlen(result);
-    if (id == 6 && resultPage) resultPage--;
-    if (id == 7 && pageStart(resultPage+1) < n) resultPage++;
+  Report *r = history.view;
+  if (canCopy(id)) {
+    OSErr e = ZeroScrap();
+    if (!e) e = PutScrap(strlen(r->text),'TEXT',r->text);
+    if (e) strcpy(status,"Could not copy. Try Save Result.");
+    else snprintf(status,sizeof status,r->truncated ?
+                  "Copied only the first 1023 bytes of run #%lu." :
+                  "Copied text from all pages of run #%lu.",r->serial);
+    refreshDeck();
+  }
+  if (id == shelfScroll) {
+    first = LabValue(shelfScroll);
+    refreshDeck();
+  }
+  if (r && (id == 6 || id == 7)) {
+    if (id == 6 && r->page) r->page--;
+    if (id == 7 && pageStart(r, r->page + 1) < strlen(r->text)) r->page++;
     refreshDeck();
   }
   if (id == 1)
-    choose();
+    choose(0);
+  if (id == 15) choose(1);
   if (id == 2)
     run();
   if (id == 3) {
-    if (!completed) {
+    if (!r) {
       strcpy(status, "No result for this selection. Run before saving.");
       refreshDeck();
       return;
@@ -460,8 +394,9 @@ static void command(int id) {
              "ScriptDeck "
              "v2\rrun=%lu\rfile=%s\rvolume=%d\rparent=%ld\rerror=%ld\rscript_error=%ld\rticks=%lu\rcallbacks=%"
              "lu\rstop=%d\rsimulated_absence=%d\rresult_bytes=%lu\rresult_truncated=%d\rresult=%s\r",
-             runs, filename, chosen.vRefNum, (long)chosen.parID, error, scriptError, elapsed, calls, reason, resultAbsent, resultBytes, resultTruncated,
-             result);
+             r->serial, r->name, r->volume, r->parent, r->error, r->scriptError,
+             r->elapsed, r->calls, r->reason, r->simulated, r->bytes, r->truncated,
+             r->text);
     OSErr e = LabSaveText("ScriptResult", b);
     if(!e)strcpy(status,"Result saved.");
     else if(e==userCanceledErr)strcpy(status,"Save canceled. Result retained.");
@@ -485,6 +420,7 @@ static void command(int id) {
 }
 int main(void) {
   const LabItem menu[] = {{"Choose compiled script...", 'O', 1},
+                          {"Read Dictionary...", 'D', 15},
                           {"Run selected script", 'R', 2},
                           {"Save Result...", 'S', 3},
                           {"Create Monitor and Commander check", 'V', 12},
@@ -498,19 +434,22 @@ int main(void) {
                           {"Next result page", ']', 7},
                           {"Quit", 'Q', LabQuit},
                           {NULL, 0, 0}};
-  if (!LabBeginSized("ScriptDeck",&W,&H,624,358,menu))return 1;
+  const LabItem edit[] = {{"Copy Result",'C',copyResult},{NULL,0,0}};
+  if (!LabBeginSized("ScriptDeck",&W,&H,624,390,menu) || !LabEditCommands(edit,canCopy))return 1;
   if(!LabButton(1,"Choose...",W-449,12,100)||
      !LabButton(11,"New Sample",W-341,12,111)||
      !LabButton(2,"Run",W-222,12,72)||
      !LabButton(3,"Save Result...",W-142,12,126)||
-     !LabButton(6,"Previous",W-218,250,98)||
-     !LabButton(7,"Next",W-111,250,95))return 1;
+     !LabScroll(shelfScroll,192,73,162,visibleScripts)||
+     !LabButton(copyResult,"Copy Result",W-321,327,112)||
+     !LabButton(6,"Previous",W-201,327,95)||
+     !LabButton(7,"Next",W-98,327,82))return 1;
   refreshDeck();
   openHandler = NewAEEventHandlerUPP(openDocuments);
   if (!openHandler || AEInstallEventHandler(kCoreEventClass, kAEOpenDocuments,
                                             openHandler, 0, false))
     strcpy(status, "Document opening unavailable; use Choose.");
-  LabRun((LabActions){draw, command, NULL, NULL, NULL});
+  LabRun((LabActions){draw, command, click, key, preparePalette});
   if (openHandler) {
     AERemoveEventHandler(kCoreEventClass, kAEOpenDocuments, openHandler, false);
     DisposeAEEventHandlerUPP(openHandler);
