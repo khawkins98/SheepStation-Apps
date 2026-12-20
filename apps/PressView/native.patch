@@ -1,16 +1,16 @@
 diff --git a/Apps/ClassicUI/Button.cpp b/Apps/ClassicUI/Button.cpp
-index dbe63ea..2250f19 100644
+index dbe63ea..b51a4bf 100644
 --- a/Apps/ClassicUI/Button.cpp
 +++ b/Apps/ClassicUI/Button.cpp
-@@ -216,11 +216,79 @@ ButtonView::ButtonView(const std::string& title, ActionCallback action)
+@@ -216,11 +216,89 @@ ButtonView::ButtonView(const std::string& title, ActionCallback action)
  }
  
  ButtonView::~ButtonView() {
 +#if defined(CLASSICUI_NATIVE_BUTTONS) && !defined(CLASSIC_PREVIEW)
 +    destroyControls();
 +#endif
- }
- 
++}
++
 +#if defined(CLASSICUI_NATIVE_BUTTONS) && !defined(CLASSIC_PREVIEW)
 +void ButtonView::copyTitle(Str255 name) const {
 +    name[0] = static_cast<unsigned char>(mTitle.size());
@@ -30,6 +30,7 @@ index dbe63ea..2250f19 100644
 +    copyTitle(name);
 +    mNative = NewControl(mOwner, &mNativeFrame, name, mVisible, 0, 0, 1,
 +                         kAppearancePushButton, 0);
++    if (mNative && !mEnabled) HiliteControl(mNative, 255);
 +}
 +
 +void ButtonView::useNativeButton(bool enabled) {
@@ -73,6 +74,15 @@ index dbe63ea..2250f19 100644
 +}
 +#endif
 +
++void ButtonView::setEnabled(bool enabled) {
++    if (enabled == mEnabled) return;
++    mEnabled = enabled;
++#if defined(CLASSICUI_NATIVE_BUTTONS) && !defined(CLASSIC_PREVIEW)
++    if (mNative) HiliteControl(mNative, enabled ? 0 : 255);
++#endif
++    setNeedsRedraw();
+ }
+ 
  void ButtonView::setDefault(bool isDefault) {
      if (isDefault == mIsDefault) return;
      mIsDefault = isDefault;
@@ -82,7 +92,7 @@ index dbe63ea..2250f19 100644
      // Grow the frame around the button rather than shrinking the button
      // inside its ring, so a default button matches the others beside it.
      float delta = (isDefault ? 2 : -2) * kDefaultRingInset;
-@@ -232,6 +300,13 @@ void ButtonView::setDefault(bool isDefault) {
+@@ -232,6 +310,13 @@ void ButtonView::setDefault(bool isDefault) {
  }
  
  void ButtonView::draw(const Rect& parentBounds) {
@@ -96,10 +106,23 @@ index dbe63ea..2250f19 100644
      Rect bounds = absoluteFrame();
  
      PenNormal();
-@@ -293,6 +368,15 @@ bool ButtonView::handleClick(Point localPt) {
+@@ -274,7 +359,8 @@ void ButtonView::drawButtonTitle(const Rect& frame) {
+     TextFont(0);
+     TextSize(12);
+     TextFace(0);
+-    if (mHilited) ForeColor(whiteColor);
++    if (!mEnabled) grey('8');
++    else if (mHilited) ForeColor(whiteColor);
+     else ForeColor(blackColor);
+     short textWidth = TextWidth(mTitle.c_str(), 0, mTitle.length());
+     MoveTo(frame.left + (frame.right - frame.left - textWidth) / 2, frame.top + 14);
+@@ -292,7 +378,17 @@ void ButtonView::drawButtonTitle(const Rect& frame) {
+ bool ButtonView::handleClick(Point localPt) {
      Rect bounds = absoluteFrame();
      if (!PtInRect(localPt, &bounds)) return false;
- 
+-
++    if (!mEnabled) return true;
++
 +#if defined(CLASSICUI_NATIVE_BUTTONS) && !defined(CLASSIC_PREVIEW)
 +    if (mNative) {
 +        // TrackControl handles drag-out cancellation. Fire the same callback
@@ -112,10 +135,11 @@ index dbe63ea..2250f19 100644
      // Show pressed state
      mHilited = true;
      setNeedsRedraw();
-@@ -332,6 +416,17 @@ bool ButtonView::handleClick(Point localPt) {
+@@ -332,6 +428,18 @@ bool ButtonView::handleClick(Point localPt) {
  }
  
  void ButtonView::press() {
++    if (!mEnabled) return;
 +#if defined(CLASSICUI_NATIVE_BUTTONS) && !defined(CLASSIC_PREVIEW)
 +    if (mNative) {
 +        if (!mVisible) return;
@@ -131,7 +155,7 @@ index dbe63ea..2250f19 100644
      mHilited = true;
      draw(bounds);
 diff --git a/Apps/ClassicUI/Button.h b/Apps/ClassicUI/Button.h
-index 7b10001..8261153 100644
+index 7b10001..8f521e4 100644
 --- a/Apps/ClassicUI/Button.h
 +++ b/Apps/ClassicUI/Button.h
 @@ -9,6 +9,9 @@
@@ -144,10 +168,12 @@ index 7b10001..8261153 100644
  
  #include <string>
  
-@@ -24,10 +27,31 @@ public:
+@@ -24,10 +27,33 @@ public:
  
      const char* viewTypeName() const override { return "Button"; }
  
++    void setEnabled(bool enabled);
++
 +    // Opt in per ordinary push button. Default rings keep ClassicUI's exact layout.
 +#if defined(CLASSICUI_NATIVE_BUTTONS) && !defined(CLASSIC_PREVIEW)
 +    void useNativeButton(bool enabled);
@@ -176,7 +202,7 @@ index 7b10001..8261153 100644
          setNeedsRedraw();
      }
      const std::string& title() const { return mTitle; }
-@@ -44,6 +68,15 @@ public:
+@@ -44,9 +70,19 @@ public:
      void press();
  
  private:
@@ -192,6 +218,10 @@ index 7b10001..8261153 100644
      std::string mTitle;
      ActionCallback mAction;
      bool mIsDefault = false;
++    bool mEnabled = true;
+     bool mHilited = false;
+ 
+     void drawButtonTitle(const Rect& frame);
 diff --git a/Apps/ClassicUI/ClassicWindow.cpp b/Apps/ClassicUI/ClassicWindow.cpp
 index 27f176f..21fa475 100644
 --- a/Apps/ClassicUI/ClassicWindow.cpp
@@ -230,7 +260,7 @@ index 30bd56c..c717c1d 100644
      // Force redraw
      void invalidate();
 diff --git a/Apps/ClassicUI/ColumnListView.cpp b/Apps/ClassicUI/ColumnListView.cpp
-index c575e3c..9d63115 100644
+index c575e3c..ce043d3 100644
 --- a/Apps/ClassicUI/ColumnListView.cpp
 +++ b/Apps/ClassicUI/ColumnListView.cpp
 @@ -287,6 +287,10 @@ void ColumnListViewImpl::addVisibleRows(const std::vector<ColumnListRow>& rows,
@@ -289,6 +319,38 @@ index c575e3c..9d63115 100644
  }
  
  void ColumnListViewImpl::drawCell(const CellContent& cell, const ListColumn& col,
+@@ -780,6 +793,17 @@ void ColumnListViewImpl::updateScrollbar() {
+   mBar.setValue(static_cast<short>(mScrollOffset > 32767 ? 32767 : mScrollOffset));
+ }
+ 
++void ColumnListViewImpl::revealRow(int row) {
++  Rect bounds = absoluteFrame();
++  int height = bounds.bottom - bounds.top - (mShowsBorder ? 2 : 0)
++               - (mShowsHeaders ? kHeaderHeight : 0);
++  if (height <= 0) return;
++  int y = row * mRowHeight;
++  if (y < mScrollOffset) scrollToOffset(y);
++  else if (y + mRowHeight > mScrollOffset + height)
++    scrollToOffset(y + mRowHeight - height);
++}
++
+ void ColumnListViewImpl::scrollToOffset(int offset) {
+   int contentHeight = static_cast<int>(mVisibleRows.size()) * mRowHeight;
+   int headerH = mShowsHeaders ? kHeaderHeight : 0;
+diff --git a/Apps/ClassicUI/ColumnListView.h b/Apps/ClassicUI/ColumnListView.h
+index a267621..3980387 100644
+--- a/Apps/ClassicUI/ColumnListView.h
++++ b/Apps/ClassicUI/ColumnListView.h
+@@ -183,6 +183,9 @@ public:
+   // Selection
+   std::string selectedRowId() const { return mSelectedRowId; }
+   void setSelectedRowId(const std::string& id);
++  int scrollOffset() const { return mScrollOffset; }
++  void restoreScroll(int offset) { scrollToOffset(offset); }
++  void revealRow(int row);
+   ColumnListViewImpl& onSelection(RowCallback callback);
+ 
+   // Icons the app draws itself, for every row, in place of iconID or
 diff --git a/Apps/ClassicUI/ProgressBar.cpp b/Apps/ClassicUI/ProgressBar.cpp
 index 715cb82..5a6e7b5 100644
 --- a/Apps/ClassicUI/ProgressBar.cpp

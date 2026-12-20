@@ -68,7 +68,7 @@
           "id" : "export",
           "isSeparator" : false,
           "shortcut" : "[",
-          "title" : "Previous"
+          "title" : "Previous Page"
         },
         {
           "actionId" : "toggle",
@@ -190,31 +190,13 @@
                   "id" : "refresh",
                   "layout" : {
                     "width" : {
-                      "points" : 82
+                      "points" : 92
                     }
                   },
                   "name" : "refresh",
                   "properties" : {
                     "buttonStyle" : "pushButton",
                     "title" : "Open..."
-                  },
-                  "type" : "button"
-                },
-                {
-                  "actionId" : "save",
-                  "children" : [
-
-                  ],
-                  "id" : "save",
-                  "layout" : {
-                    "width" : {
-                      "points" : 90
-                    }
-                  },
-                  "name" : "save",
-                  "properties" : {
-                    "buttonStyle" : "pushButton",
-                    "title" : "Previous"
                   },
                   "type" : "button"
                 }
@@ -808,6 +790,24 @@
                   "type" : "button"
                 },
                 {
+                  "actionId" : "save",
+                  "children" : [
+
+                  ],
+                  "id" : "save",
+                  "layout" : {
+                    "width" : {
+                      "points" : 114
+                    }
+                  },
+                  "name" : "save",
+                  "properties" : {
+                    "buttonStyle" : "pushButton",
+                    "title" : "Previous Page"
+                  },
+                  "type" : "button"
+                },
+                {
                   "actionId" : "launch",
                   "children" : [
 
@@ -815,7 +815,7 @@
                   "id" : "launch",
                   "layout" : {
                     "width" : {
-                      "points" : 82
+                      "points" : 92
                     }
                   },
                   "name" : "launch",
