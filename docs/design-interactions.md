@@ -69,4 +69,11 @@ clear stale details belonging to that lookup and preserve unrelated work.
 3. **When reporting**, distinguish unchecked, verified and failed. In SheepArchive, label the parcel separately from its contents. In the [PressCheck example](design-gallery.md#a-document-and-its-inspector), leave current sizes blank for a missing file and show earlier values as baseline. Zero means an existing empty fork.
 4. **After interruption**, retain the affected item, completed work, skipped items and safe next step. Keep automatic refresh from erasing the explanation. Retry against current state, preserve prior successes and refuse silent replacement.
 
+When [PressView](family.md#pressview) cannot open a new report, the
+status line names the report still on screen. The reader can see that
+`Proof13.txt` belongs to the previous report, `printreport`, and continue
+on page 2 without reopening it.
+
+![PressView retaining the selected row with the message Cannot read report. Still viewing printreport.](https://media.allaboutken.com/n/sheepstation/apps/pressview-open-error.png)
+
 For hands-on exercises see [classic application checks](classic-practice.md#design-the-window-before-drawing-it).

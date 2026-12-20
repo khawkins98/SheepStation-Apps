@@ -1,34 +1,28 @@
 # Start here for classic application development
 
-Read the [Mac OS 9 design principles](mac-os-9-design.md) for the behaviors
-people expect from a classic Macintosh application.
-
-See the [SheepStation design system](application-design.md) for family conventions and inspector choices.
-
-New to the Toolbox? [Build a first SheepKit application](first-app.md).
-For hands-on checks and original Apple manuals, see [Building for the classic Mac](classic-practice.md).
-Use this page to pick a build, check a change and leave a reproducible handoff.
-The [original consolidation](consolidation.md) and [family review](family-review.md)
-are snapshots. Their earlier version numbers and open experiments describe
-those builds.
-
-Building an interactive view? Start with [native command state](classic-practice.md#make-the-next-action-obvious)
-and [gesture and redraw checks](classic-practice.md#locate-the-failure-in-a-moving-view).
-For guidance on [when to use a skill](classic-practice.md#when-to-use-a-skill),
-start with the problem you want it to catch.
+For a first utility, [build SheepCount](first-app.md). For an existing
+app, try its [first task](family.md#first-use) before changing it.
+[Identify your checkout](#1-identify-the-source), [choose the build](#2-choose-one-delivery-path),
+then [test the change](#3-change-one-thing-and-prove-it) and
+[record the result](#4-leave-the-next-person-a-record).
 
 ## 1. Identify the source
 
-Start new work on a branch from freshly fetched `origin/main` in the
-private [Apps repository](https://github.com/khawkins98/SheepStation-Apps).
-For a release, start from the approved revision in a fresh clone. Check
-`git worktree list`, `git status -sb` and `git rev-parse HEAD`. A checkout
-named Apps may be on a different branch. Never switch somebody else's worktree.
-Use a fresh branch or detached checkout at the reviewed commit for verification.
+Check each candidate directory before building. A checkout named Apps
+may point at a different branch or repository.
 
-Identify a checkout with `git remote get-url origin` and
-`git rev-parse --show-toplevel`. Run these in each candidate directory
-before building. A sibling layout is optional.
+```sh
+git remote get-url origin
+git rev-parse --show-toplevel
+git worktree list
+git status -sb
+git rev-parse HEAD
+```
+
+For new work in the private [Apps repository](https://github.com/khawkins98/SheepStation-Apps),
+fetch `origin/main` and branch from it in your own checkout. Never switch
+somebody else's worktree. Verify a reviewed commit in a fresh branch or
+detached checkout. For a release, use a fresh clone at the approved revision.
 
 | Repository | What belongs there |
 | --- | --- |
@@ -41,31 +35,56 @@ for library choices and optional tools.
 
 ## 2. Choose one delivery path
 
-Run the [prerequisite checks](../README.md#build-and-test) first. Use a fresh
-output tree before making release claims. Preserve earlier candidates separately.
+Run the [host checks](../README.md#build-and-test) from the Apps root.
+Use a fresh output tree for release claims and preserve earlier candidates
+separately. The [standard suite](../tools/suite.py) includes the manual SheepPkg utility.
 
-| Need | From the Apps root | What it exercises |
+| Goal | Build | Output and next step |
 | --- | --- | --- |
-| First utility | [`make first-app`](first-app.md) | SheepKit, one MacBinary and one verified optical image |
-| CueSheet | `make doctor`, `make test`, `make package`, `make verify`, then `python3 tests/corruption.py` | Host checks, CueSheet, generated clips and negative packaging tests |
-| Standalone tools | `make suite` or `make setup` | 14 applications including the manual SheepPkg, with or without a whole-suite installer |
-| Standalone with PressView | `make extended` or `make setup-extended` | 15 applications. Supply Swift and CLASSIC_SDK |
-| Managed updates | Follow the commands below | 14 managed titles, 16 packages including two practice versions, SheepPkg and its Sheep Update launcher |
-| Two clean builds | `make regression` from a clean commit | Default CueSheet, suite, setup, comparisons and corruption checks. Run the SDK and managed paths separately |
+| First utility | `make first-app` | [Inspect SheepCount and both forks](first-app.md#get-a-working-build) |
+| CueSheet with rehearsal clips | `make package` | [Verify and copy Rehearsal](../README.md#install-cuesheet-alone) from `out/CueSheet.dsk` |
+| Install the suite | `make setup` | [Install and verify](setup.md) from `out/setup/Suite.dsk` |
+| Copy the suite in Finder | `make suite` | [Copy Applications](../README.md#build-the-drag-copy-suite) from `out/suite/Suite.dsk` |
+| Include PressView | [Supply Swift and Classic SDK](#add-pressview) | Choose the [installer](setup.md#on-the-host) or [drag-copy disc](#add-pressview) |
+| Managed updates | [Supply the SDK and artwork](#managed-updates) | [Try Discover and Sheep Update](updates.md#try-it-on-a-disposable-mac) |
+| Compare two clean builds | `make regression` on a clean commit | [Check CueSheet, suite and installer](regression.md#host-checks). Test SDK and managed builds separately |
 
-For a managed build, use a checkout of the Classic SDK containing the
-[locked revision](../tools/classic-sdk.lock). The build extracts that commit
-and applies the tracked patch privately. The checkout can live anywhere.
-Point SHEEP_PREVIEWS at the materialized previews directory specified in
-[the update guide](updates.md). An empty build directory and explicit SDK
-prevent accidental reuse of an old PressView binary.
+For a private Mac with locally supplied Apple archives, [Sheep Workshop](system-profile.md#one-private-disc-for-apps-and-system-updates)
+combines application setup and optional runtime tools on one disc.
+
+### Add PressView
+
+Install Swift and use a local Git checkout of [Classic SDK](https://github.com/mathieutozer/classic-sdk)
+containing the [locked revision](../tools/classic-sdk.lock). The
+[build script](../tools/pressview.sh) extracts that commit, patches a
+temporary copy and generates the interface with Swift.
+
+For the installer use [setup-extended](setup.md#on-the-host). For a
+drag-copy disc, run these commands and [copy the suite](../README.md#build-the-drag-copy-suite)
+from `out/extended/Suite.dsk`.
+
+```sh
+CLASSIC_SDK=/path/to/classic-sdk make extended
+python3 tests/suite.py out/extended
+```
+
+Export a report from PressCheck. In [PressView](family.md#pressview),
+choose Open and use Next Page for rows beyond 32. Favorites last until
+you open another valid report or quit.
+
+### Managed updates
+
+The [update disc](updates.md) adds the Sheep Update launcher beside SheepPkg.
+Start with the [PressView prerequisites](#add-pressview) and an empty
+build directory. Set `CLASSIC_SDK` explicitly to avoid reusing an old binary.
+Point `SHEEP_PREVIEWS` at the materialized previews from the
+[specified Assets revision](updates.md#try-it-on-a-disposable-mac).
+Use that Assets checkout for the [icon check](artwork.md#reproduce-the-local-lfs-trial) too.
 
 ```sh
 export CLASSIC_SDK=/path/to/classic-sdk
 export SHEEP_PREVIEWS=/path/to/SheepStation-Assets/previews
 git -C "$CLASSIC_SDK" cat-file -e "$(cat tools/classic-sdk.lock)^{commit}"
-make doctor
-make test
 make update-disc
 python3 -B tests/update_feed.py
 shasum -a 256 "build/update-trial/Sheep Updates.dsk" build/update-trial/updates/catalog.json
@@ -73,18 +92,46 @@ shasum -a 256 "build/update-trial/Sheep Updates.dsk" build/update-trial/updates/
 
 Record the image digest and the catalog digest separately. The catalog hash
 in a delivery filename identifies the catalog. It cannot verify the disc.
-Use the same pinned checkout for the [icon check](artwork.md#reproduce-the-local-lfs-trial) and previews. The basic
-build uses checked-in Rez resources and generated audio.
 
 ## 3. Change one thing and prove it
 
-Use the [QEMU acceptance run](qemu.md) for a second emulator check of local features and optional host fallbacks.
+### Try a CueSheet edit
 
+1. On your [own branch](#1-identify-the-source), [package and try the
+   rehearsal](../README.md#install-cuesheet-alone) once before editing.
+   Bell starts with “House lights to half.” Keep this copy for comparison.
+2. In [CueSheet.c](../apps/CueSheet/CueSheet.c), find `House lights to half.`
+   in `initial` and change just those words to `Dim the house lights.`
+   Leave the WAV path and `\t` separator intact.
+3. Run `make test`. The [score fixtures](../tests/fixtures.c) exercise
+   parsing with separate data. They cannot prove your text appeared.
+   Run `make package && make verify && python3 tests/corruption.py`.
+   Record the new manifest digest. Verification alone can check an old disc.
+4. Quit CueSheet and copy the new Rehearsal folder into a different empty
+   folder in the guest. Eject the disc and open the new copy directly.
+   Check Bell's note before pressing Return. During playback, open Stage
+   Monitor with Command-M if hidden. It should still show the new Bell
+   note while the editor advances to Crossfade with Hold off.
+   Opening an old score will load its saved notes instead.
+
+For this rehearsal you can stop after the visual check. [Audio capture](guest-test.md)
+is a separate test. Undo your practice edit before preparing a contribution.
+
+### Choose checks for a contribution
+
+| Change | Start here |
+| --- | --- |
+| New app or shared behavior | [Development conventions](development.md#boundaries) and [migration checklist](regression.md#application-migration) |
+| Window or control | [Mac OS 9 principles](mac-os-9-design.md), [design system](application-design.md) and [classic Mac checks and manuals](classic-practice.md) |
+| Interactive view | [Native command state](classic-practice.md#make-the-next-action-obvious) and [gesture and redraw checks](classic-practice.md#locate-the-failure-in-a-moving-view) |
+| Local Apple Events | [Record view changes](recordable-views.md) or [replay a disk investigation](recordable-disk.md). Neither needs a host bridge |
+| Optional host features | [SheepStation disk information](native-station.md) and [QEMU fallback checks](qemu.md) |
+
+Choose [review skills](classic-practice.md#when-to-use-a-skill) for the
+failure you want to catch.
 
 1. Write down the user action, expected result and the failure to reproduce.
-   Use [the migration checklist](regression.md#application-migration) and
-   [development guide](development.md) for new apps. Prefer a shared fix only
-   when a second caller demonstrates the same need.
+   Prefer a shared fix only when a second caller demonstrates the same need.
 2. Run the narrow host test, then `make test`. For a managed change, compare
    the generated catalog with the prior trusted candidate. Preserve the old
    package digest for receipt checks, bump modified releases and account for
@@ -116,6 +163,11 @@ or upload media as a side effect of review.
 [Apps #1](https://github.com/khawkins98/SheepStation-Apps/issues/1) tracks
 the first standalone candidate. [SheepStation #111](https://github.com/khawkins98/SheepStation/issues/111)
 tracks distribution and integration. A source PR need not close either.
+
+For historical context, the [consolidation](consolidation.md) and
+[family review](family-review.md) record earlier decisions. The
+[first](candidate-01.md) and [second](candidate-02.md) candidate results
+describe only the builds tested then.
 
 ## Write safety regression checks
 

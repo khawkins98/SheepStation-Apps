@@ -7,7 +7,7 @@ System Folder, choose a startup disk or restart the computer.
 
 ## On the host
 
-Start with the [build prerequisites](../README.md). From a clean checkout run
+Start with the [build prerequisites](../README.md#build-and-test). From a clean checkout run
 
 ```sh
 make setup
@@ -16,8 +16,7 @@ python3 tests/suite.py out/setup --negative
 
 The standard image is `out/setup/Suite.dsk`. It includes 14 apps, three
 rehearsal clips and two practice releases of SheepMonitor. For PressView
-and the SDK license, use a checkout containing the [pinned Classic SDK
-commit](../tools/classic-sdk.lock).
+and the SDK license, [install Swift and prepare the pinned Classic SDK](start-here.md#add-pressview).
 
 ```sh
 CLASSIC_SDK=/path/to/classic-sdk make setup-extended
@@ -29,10 +28,9 @@ output directories separate. The original drag-copy discs from `make suite`
 and `make extended` remain available. No Apple installer or OS image is
 included.
 
-For a transferred build, obtain the manifest SHA-256 independently from
-the builder. Pass it to `python3 tests/suite.py out/setup --pin "$SHA256"`.
-Checking an untrusted disc against its own hashes cannot establish who
-made it. Never run an untrusted installer.
+Already have an installer? [Verify the standard or PressView edition](../README.md#verify-and-develop)
+before [inserting the disc](../README.md#insert-a-disc-in-sheepstation).
+Never run an untrusted installer.
 
 ## In Mac OS 9
 
@@ -59,7 +57,7 @@ made it. Never run an untrusted installer.
    and press Command-B to try rollback. The standalone SheepMonitor in
    Sheep Applications stays separate. Once a **Packages** download
    catalog exists, it takes precedence. See [Depot](depot.md).
-7. Open **Player → CueSheet** or start with the [family guide](family.md).
+7. Open **Player → CueSheet** or start with the [family guide](family.md#first-use).
    Keep Player with Cues and keep TimeCapsule with Vault.
 
 ## Small desktops

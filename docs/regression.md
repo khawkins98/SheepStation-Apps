@@ -2,11 +2,29 @@
 
 ## Host checks
 
-Use a clean local commit, the [build prerequisites](../README.md) and a cached pinned compiler. Run `make regression` from Apps. It creates two temporary local clones under build, checks out the same commit, runs the fixture and stream tests, packages CueSheet, the default 14 applications and their native installer, and checks all packaged application and document icons. It mutates disposable copies of the disc, application and manifest. Each change must fail for the expected reason. The final comparison checks both forks, Finder metadata, versions of the build tools recorded in the manifests and the generated clips. The temporary builds are discarded. Existing out directories stay untouched.
+From a clean local commit, complete the [host checks](../README.md#build-and-test)
+and cache the pinned compiler. Run `make regression` from Apps. It creates
+two temporary local clones under build at the same commit, then discards
+them. Existing out directories stay untouched.
+
+- Both builds run the fixture and stream tests, package CueSheet, the default
+  14 applications and their native installer, and check all packaged
+  application and document icons.
+- The [CueSheet packager](../tools/package.py) starts in a fresh staging
+  directory. It reads back both forks, file type, creator, flags and three
+  generated clips from HFS before [adding a driver-free partition map](../tools/disc.py).
+- Changes to disposable copies of the disc, application and manifest must
+  fail for the expected reason. The final comparison checks both forks,
+  Finder metadata, build tool versions in the manifests and generated clips.
+
+To compare CueSheet alone, run `make package` in two clean checkouts of
+the same commit. Run `python3 tests/compare.py FIRST/out SECOND/out`
+with the two output paths. HFS dates can change the disc hash even when
+the application and audio match.
 
 The compiler probe prints an expected invalid initializer diagnostic for the unmodified PowerPC declaration. It also requires successful compilation with SheepKit on PPC and the stock scalar declaration on 68K. Investigate any change before updating the toolchain. This probe cannot establish runtime compatibility.
 
-For PressView use two independent clean checkouts of the same commit. In each, run `CLASSIC_SDK=/path/to/classic-sdk make extended`. In the first checkout run the following command using its trusted manifest digest.
+For PressView use two independent clean checkouts of the same commit. In each, run `CLASSIC_SDK=/path/to/classic-sdk make extended`. In the first checkout set `second` to the other checkout path and `digest` to the first build’s trusted manifest SHA-256.
 
 ```sh
 python3 tests/suite.py out/extended --negative --pin "${digest:?Set the trusted manifest digest}" --compare "$second/out/extended"

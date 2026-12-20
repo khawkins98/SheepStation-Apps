@@ -69,12 +69,15 @@ The 14 current packages advance one version from the catalog built at `500fba9`.
 
 ## Native family update
 
-SheepShell, SheepDisk, WaveDeck, SheepCommander, SheepEdit, Scout, SheepArchive, SheepFetch, ScriptDeck, CueSheet, TimeCapsule, PressCheck and PressView have [second releases](family.md). The manager recognizes exactly the thirteen corresponding version 1 package digests from the earlier illustrated catalog after checking the receipt, Finder identity and both installed forks. These old digests never authorize downloads. The [recovery tools](family.md#phase-c-recovery-tools) update four applications. SheepMonitor 3, ScriptDeck 2, SheepFetch 2 and 3, SheepArchive 2, SheepCommander 2 and CueSheet 2 are also recognized by exact receipt digest for rollback. SheepMonitor versions 1 and 2 remain in the catalog for the Vault exercises and receipt checks. Discover skips both practice entries. Arbitrary earlier development builds remain outside this path.
+For the current upgrade count, see [Desktop window update](#desktop-window-update). The older releases below explain which receipts the manager can recognize.
+
+SheepShell, SheepDisk, WaveDeck, SheepCommander, SheepEdit, Scout, SheepArchive, SheepFetch, ScriptDeck, CueSheet, TimeCapsule, PressCheck and PressView received [second releases](family.md). The manager recognizes exactly the thirteen corresponding version 1 package digests from the earlier illustrated catalog after checking the receipt, Finder identity and both installed forks. These old digests never authorize downloads. The [recovery tools](family.md#phase-c-recovery-tools) update four applications. SheepMonitor 3, ScriptDeck 2, SheepFetch 2 and 3, SheepArchive 2, SheepCommander 2 and CueSheet 2 are also recognized by exact receipt digest for rollback. SheepMonitor versions 1 and 2 remain in the catalog for the Vault exercises and receipt checks. Discover skips both practice entries. Arbitrary earlier development builds remain outside this path.
 
 To repeat on a disposable clone of the prior illustrated installation, quit SheepPkg and the applications being updated and back up the entire Sheep Updates folder. In Finder copy SheepPkg, Sheep Update, Packages and Previews from the new disc over those four items together. Keep the existing Installed folder, its support files and any preferences. Launch the writable SheepPkg and choose Updates. Expect fourteen checked rows across four pages from the full illustrated release with SheepMonitor 2. A new copy in a different folder has separate receipts.
 
-From a complete `707f468` installation, expect thirteen upgrades. Only
-PressView is unchanged. The shared SheepKit build changes application
+For the earlier upgrade from `707f468` to `500fba9`, a complete installation
+had thirteen upgrades. PressView stayed at version 2. The current catalog
+includes PressView 3. The shared SheepKit build changes application
 forks even for utilities without new commands. Check each release against
 the [catalog](../updates/catalog.py). Historical digests authorize local
 inspection and rollback only.
@@ -90,7 +93,9 @@ After guest shutdown, run the [offline checker](../tests/qemu_acceptance.py) wit
 python3 tests/qemu_acceptance.py system.dsk new/updates/catalog.json --upgrade-from old/updates/catalog.json
 ```
 
-On a disposable 640 by 480 Onyx guest with Mac OS 9.2.2, replacing SheepPkg and Packages (the launcher forks and previews were unchanged) offered precisely these two upgrades. Install both, roll ScriptDeck back to 2, check for one offer and reinstall 3. Command-N preserved an existing sample. Command-O reopened it from Documents:ScriptDeck with zero runs. Command-R returned 573 bytes. A stopped-disk comparison found all eight scripts unchanged and verified both forks and receipts for all fourteen active apps and both newly displaced versions. Each rollback can add another Retained folder.
+### Earlier guest trials
+
+On a disposable 640 by 480 Onyx guest with Mac OS 9.2.2, replacing SheepPkg and Packages (the launcher forks and previews were unchanged) offered two upgrades in the ScriptDeck 3 trial. After installing both, rolling ScriptDeck back to 2 left a single offer to reinstall 3. Command-N preserved an existing sample. Command-O reopened it from Documents:ScriptDeck with zero runs. Command-R returned 573 bytes. A stopped-disk comparison found all eight scripts unchanged and verified both forks and receipts for all fourteen active apps and both newly displaced versions. Each rollback can add another Retained folder.
 
 The Onyx trial on 16 December 2026 installed all three upgrades, rolled SheepDisk back, saw a single offer, installed it again and checked for updates. Independent reads after Finder shutdown matched both forks and exact receipts for the 14 active copies, three previous versions and one displaced SheepDisk 2. Power loss during manual replacement of the manager and its media remains untested.
 
