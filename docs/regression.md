@@ -40,6 +40,23 @@ For each appearance use a separate writable Mac OS 9.2.2 clone. Record guest ver
 
 Check keyboard navigation, disabled controls, long names, narrow layouts and custom content under each appearance. Quit normally, confirm guest shutdown and review error transitions. Recheck the input image digest.
 
+### Compact desktop checks
+
+At 640 by 480 in Platinum and Onyx, repeat these with floating windows open
+and closed. Record what the document itself tells you.
+
+- In SheepDisk cycle through both forks, data and resource. Compare two
+  different byte counts that round to the same share. Check the column
+  heading, sort order and selected row contrast.
+- Open Dispatch.txt in SheepEdit. Save a Copy should suggest Dispatch copy.txt.
+  Cancel and check the document title and edits. Try an existing destination.
+- In WaveDeck compare a 16-bit mono square wave at +/-2048 with silence and
+  stereo. Expect one M lane with visible height for the wave and separate L
+  and R for stereo. Pause, hide the playlist and resume from the same place.
+- Open PressCheck before choosing a folder. Check for dashes, then scan an
+  alias-free folder and check for zero risks. Start ScriptDeck without a
+  library and check that its suggestion works without selecting a row.
+
 ## Per-run record
 
 Copy this table to the private evidence directory. Use one row per attempt.

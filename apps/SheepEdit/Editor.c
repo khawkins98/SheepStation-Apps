@@ -5,6 +5,7 @@
 #include "Family.h"
 #include "Search.h"
 #include "Navigate.h"
+#include "CopyName.h"
 #include <stdio.h>
 enum {Load=1,SaveCopy,FindMode,NextHit,LineMode,Go,UndoEdit,Discard,NewFile,ScrollDoc,Share,PreviousHit,CutText,CopyText,PasteText,AllText,ClearText,UseSelection,ShowSelection,PrevHandler,NextHandler,Browse};
 static int edit(int item);
@@ -154,7 +155,8 @@ static void saveText(void){
  OSErr e=NavGetDefaultDialogOptions(&opt.api);
  if(e){note("Save dialog unavailable.");return;}
  int length=snapshot();
- LabPString(opt.api.windowTitle,"Save a copy of the source");LabPString(opt.api.savedFileName,"Source copy");
+ char suggestion[32];suggestCopyName(suggestion,title);
+ LabPString(opt.api.windowTitle,"Save a copy of the source");LabPString(opt.api.savedFileName,suggestion);
  GetPort(&port);e=NavPutFile(NULL,&rep.api,&opt.api,NULL,'TEXT','ttxt',NULL);SetPort(port);
  if(!e){
   e=!rep.api.validRecord?userCanceledErr:rep.api.replacing?dupFNErr:LabSelection(&rep,&f);

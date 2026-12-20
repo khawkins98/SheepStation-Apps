@@ -30,10 +30,10 @@ static void drawLevels(void){
  boxFill(0,0,SideWidth,MeterHeight,FamilyNight);
  font(10,bold,FamilyMist);
  label(9,16,state==Playing?"Playback peaks":state==Paused?"Paused peaks":"Selection peaks");
- for(int c=0;c<2;c++){
+ for(unsigned c=0;c<channels;c++){
   unsigned value=state==Idle?peak[c]:live[c];
-  int y=25+c*24;
-  font(10,bold,FamilyMist);label(9,y+12,c?"R":"L");
+  int y=channels==1?37:25+c*24;
+  font(10,bold,FamilyMist);label(9,y+12,channels==1?"M":c?"R":"L");
   for(int i=0;i<24;i++){
    unsigned long fg=i<17?FamilyMint:i<22?FamilyHoney:0xe98e6a;
    boxFill(24+i*6,y,5,14,value*24>i*32768u?fg:0x435969);
@@ -76,15 +76,18 @@ static void draw(void){
  if(out<columns&&boundary(out)!=last)out++;
  boxFill(leftEdge+in,80,out-in,64,0x354e60);
  for(int i=0;i<=8;i++)boxFill(leftEdge+40*i,80,1,64,0x486076);
- for(int c=0;c<2;c++){
-  int y=96+c*32;
+ for(unsigned c=0;c<channels;c++){
+  /* Mono samples are duplicated for playback. Draw the source once
+     and use the full height so low peaks survive pixel rounding. */
+  int y=channels==1?112:96+c*32;
+  int radius=channels==1?30:14;
   unsigned long rgb=c?FamilyHoney:FamilyMint;
-  font(10,bold,rgb);label(20,y+4,c?"R":"L");
+  font(10,bold,rgb);label(20,y+4,channels==1?"M":c?"R":"L");
   boxFill(leftEdge,y,columns,1,0x627784);
   for(int x=0;x<columns;x++){
    Span s=wave[c][x];
    if(!s.high&&!s.low)continue;
-   int t=y-s.high*14/32768,bottom=y-s.low*14/32768;
+   int t=y-s.high*radius/32768,bottom=y-s.low*radius/32768;
    boxFill(leftEdge+x,t,1,bottom-t+1,x>=in&&x<out?rgb:0x78838c);
   }
  }

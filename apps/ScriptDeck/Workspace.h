@@ -194,7 +194,8 @@ static void draw(void) {
     else strcpy(b,"Run is disabled. Choose a script to review it.");
   } else {
     label(299,66,"None selected");
-    strcpy(b,"Use Up and Down to select a script in the library.");
+    strcpy(b,libraryCount?"Use Up and Down to select a script in the library."
+                         :"Choose a compiled script or create a rehearsal schedule.");
   }
   font(10,0,fg);
   clipped(222,85,388,b);

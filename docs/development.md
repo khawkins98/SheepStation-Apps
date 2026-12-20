@@ -160,6 +160,11 @@ covers one application, two different build configurations and an emulator.
 
 ## Building an editable window
 
+For Save a Copy, see [SheepEdit's name suggestion](../apps/SheepEdit/CopyName.h).
+Budget 31 MacRoman bytes including the copy marker and final extension when it
+fits. A suggestion cannot reserve a name. Let the File Manager check the
+destination. Run `make test` for the [host cases](../tests/edit_navigation.c).
+
 1. Draw `LabFieldFrame` around the text area before drawing the text.
    Leave room for the ring outside the frame. Pass logical focus. The
    helper also checks whether the window is frontmost. Keep artwork such

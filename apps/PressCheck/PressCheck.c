@@ -260,11 +260,14 @@ static void draw(void){
  int first=Width==624?225:280,second=Width==624?374:443;
  boxFill(14,51,Width-28,60,FamilyNight);
  font(12,bold,paper);clipped(26,74,first-36,rootName);
- decimal(totals[0],d);decimal(totals[1],r);
+ if(complete){decimal(totals[0],d);decimal(totals[1],r);}
+ else{strcpy(d,"-");strcpy(r,"-");}
  font(10,0,0xd3e1f4);label(26,96,"LOGICAL BYTES");
  label(first,74,"DATA FORK");label(second,74,"RESOURCE FORK");label(change,74,"ALIAS RISKS");
  font(12,bold,paper);label(first,96,d);label(second,96,r);
- sprintf(line,"%d",warnings);font(12,bold,warnings?FamilyHoney:FamilyMint);label(change,96,line);
+ /* A partial catalog cannot clear a delivery for handoff. */
+ if(complete)sprintf(line,"%d",warnings);else strcpy(line,"-");
+ font(12,bold,!complete?paper:warnings?FamilyHoney:FamilyMint);label(change,96,line);
  boxFill(14,122,Width-28,Page*21+28,shade);boxFill(15,123,Width-30,26,0xd9e1eb);
  font(10,bold,ink);label(26,140,"Name");label(kind,140,"Kind");label(data,140,"Data");label(resource,140,"Resource");label(change,140,"Change");
  boxFill(15,149,Width-46,Page*21,paper);
