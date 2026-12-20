@@ -31,7 +31,7 @@ test:
 	cc -std=c11 -Wall -Wextra -Werror -Wno-unused-variable -Wno-unused-parameter -Wno-multichar -Itests/record -Ikit/SheepKit tests/record.c -o build/record
 	build/record
 	python3 tests/warm.py
-	cc -std=c11 -Wall -Wextra -Werror tests/archive_destination.c -o build/archive_destination
+	cc -std=c11 -Wall -Wextra -Werror -Wno-multichar tests/archive_destination.c -o build/archive_destination
 	build/archive_destination
 	cc -std=c11 -Wall -Wextra -Werror tests/commander_compare.c -o build/commander_compare
 	build/commander_compare
