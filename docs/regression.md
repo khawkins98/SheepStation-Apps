@@ -319,6 +319,15 @@ disabled Verify command, including while a transfer is busy.
    destination. Confirm it stays empty until you verify the new parcel
    and restore again. Compare both forks with the replacement.
 
+### From SheepEdit to Scout
+
+Save a changed copy on the startup disk's Desktop. In Scout, type part of
+the new name in a different folder. Click Desktop or press Command-D.
+Check the scope, unchanged criteria, text preview and Command-E selection
+in Finder. In Scout, cancel a folder change and rescan. The Desktop scope
+should remain. Choose a different folder and verify that the label and
+results change together. Check the saved bytes after shutdown.
+
 ### Scout palettes and saved searches
 
 1. Use a private folder with a TEXT file, an application, a resource-only
