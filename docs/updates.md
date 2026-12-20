@@ -26,6 +26,14 @@ The launcher verifies the sibling's type and creator, finds its exact running co
 - Sources (Command-S) shows the local catalog and lets you choose another folder for manual work. Only the [host tool](update-feed.md) retrieves a remote feed.
 - Advanced (Command-K) lets you verify, install and roll back local packages. Escape returns to Discover when idle. A custom manual destination stays separate from the managed Installed folder.
 
+## Read the progress list
+
+Checking walks the entire local catalog, including the two practice packages. Installing walks only the checked applications in list order across all pages. The bar measures the current package. The count advances after a complete check or successful installation. The bold row follows the work.
+
+Cancel or Escape stops the current operation. Cancelling a check installs nothing. Cancelling an installation leaves completed installations in place. The lower box names the package where work stopped. Use Previous and Next or the Up and Down keys to inspect the batch. The lower box stays on the stopping point even when looking at another page. Scheduled checks wait while the stop or failure is displayed. Follow any staging warning before retrying.
+
+Check Again verifies the catalog and rebuilds the offers from installed receipts. Review the checkboxes again. When an install leaves no offers, the final batch stays visible. Choose Installed to see every installed application, including earlier batches.
+
 ## Try it on a disposable Mac
 
 Before replacing any app, copy documents, generated scripts and downloads out of its installation folder. A rollback or upgrade can move those files into a Previous or Retained folder even when all receipt checks pass. See the [family review](family-review.md).
@@ -37,7 +45,7 @@ Use the Assets checkout at `55a0175df40aaaedac48144a20374377062f75a6` with Git L
 1. Attach `build/update-trial/Sheep Updates.dsk` as read-only media. Copy the entire Sheep Updates folder to a writable test disk. Keep Packages beside Sheep Update.
 2. Open Sheep Update and click the sheep or Update Now. New apps start unchecked. A newer release of an installed app is checked. Select a row and click the sheep or Release Notes (Command-L). Arrows change rows and Space toggles a checkbox.
 3. Choose Install (Command-I). Open Installed (Command-U) to see active versions. In Finder each application and its SheepPkg Receipt live together under Installed in the copied folder. Close applications before replacing them.
-4. For an upgrade trial, use a separate guest with `Upgrade.dsk` instead. It starts with SheepMonitor 1. Install version 6, check again, then choose Installed, Roll Back and Confirm. Escape cancels the prompt. After restoring version 1, Updates offers version 6 again.
+4. For an upgrade trial, use a separate guest with `Upgrade.dsk` instead. It starts with SheepMonitor 1. Install version 7, check again, then choose Installed, Roll Back and Confirm. Escape cancels the prompt. After restoring version 1, Updates offers version 7 again.
 
 Command-R rechecks the local catalog. Escape during a transfer requests cancellation. Completed packages stay installed. Each package has its own staging folder. Final readback and rename are synchronous. If rename recovery fails, inspect the staging and retained folders before retrying. Backups and displaced releases consume space until manually removed.
 
@@ -54,6 +62,10 @@ A clean disc contains support files in Installed and no active receipts. Returni
 The updater expects a complete local set of 16 packages. These are development releases. Numbers identify package revisions. The Size column shows package bytes rounded up to KiB. The build generates notes and pins from the same local catalog. Installed copies must match a known receipt and both forks. A missing package or unknown installation blocks the catalog. Restore the matching folder or use SheepPkg for diagnosis. Test missing media by temporarily renaming Monitor 2.shp in the disposable copy.
 
 Trust starts with the updater binary. SHA-256 pins detect substitutions but do not authenticate the publisher. The updater leaves Apple's preferences, control panel and system software alone. Existing suite folders elsewhere are outside this catalog. A future installer should register one managed destination and preserve prior release pins across builds. Never infer ownership from a Finder name alone.
+
+## Desktop window update
+
+The 14 current packages advance one version from the catalog built at `500fba9`. The two SheepMonitor practice packages remain unchanged. The earlier hashes identify local installations only. Keep the matching Installed folder for the upgrade trial below. Check all 14 offers on a disposable copy before approving delivery. A clean catalog build does not exercise replacement or rollback in the guest.
 
 ## Native family update
 
@@ -124,7 +136,7 @@ Two isolated SheepStation guests ran Mac OS 9.2.2 with ROM v02.28. Platinum exer
 
 ### Single-update regression check
 
-In the Platinum upgrade fixture, select all offers, uncheck SheepMonitor and install the other applications. Choose Check Again. SheepMonitor 6 should be the only row, with its checkbox visible and checked. Clear it and click the row name. The highlight and description should remain, with zero selected and Install disabled. Command-I should do nothing. Open Release Notes and return with Escape. The box should still be clear. Press Space to select the upgrade, then install it.
+In the Platinum upgrade fixture, select all offers, uncheck SheepMonitor and install the other applications. Choose Check Again. SheepMonitor 7 should be the only row, with its checkbox visible and checked. Clear it and click the row name. The highlight and description should remain, with zero selected and Install disabled. Command-I should do nothing. Open Release Notes and return with Escape. The box should still be clear. Press Space to select the upgrade, then install it.
 
 Passed on 16 December 2026 in an isolated 9.2.2 guest. After Finder shutdown, independent reads matched both forks and the receipt of each installed app and the SheepMonitor 1 backup.
 

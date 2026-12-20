@@ -1,0 +1,57 @@
+#include <assert.h>
+typedef struct {short vol;long id;} Folder;
+#include "../apps/SheepFetch/Queue.h"
+
+int main(void){
+ TransferRow rows[32]={0};
+ assert(nextWaiting(rows,0,0)==-1);
+ assert(nextWaiting(rows,1,0)==-1);
+ assert(nextWaiting(rows,32,31)==0);
+ beginAttempt(rows,0);
+ rows->bytes=17;
+ recordAttempt(rows,QStopped,"Canceled");
+ assert(retryAction(rows,0)&&!retryAction(rows,1));
+ assert(nextWaiting(rows,32,31)==1);
+ assert(nextWaiting(rows,2,1)==-1);
+ beginAttempt(rows,0);
+ assert(rows->bytes==0&&!rows->message[0]&&rows->previous==QStopped);
+ strcpy(rows->actual,"matching digest");
+ recordAttempt(rows,QFailed,"Rename failed");
+ assert(rows->outcome==QFailed&&!retryAction(rows,0));
+ beginAttempt(rows,1);
+ assert(!rows->actual[0]&&!retryAction(rows,0));
+ recordAttempt(rows,QVerified,"Verified");
+ assert(rows->outcome==QVerified&&rows->attempts==3);
+ assert(rows->previous==QFailed&&!rows->previousLocal);
+ beginAttempt(rows+1,0);
+ recordAttempt(rows+1,QSaved,"Saved");
+ assert(rows[1].outcome==QSaved&&!strcmp(rows->message,"Verified"));
+ beginAttempt(rows+1,0);
+ recordAttempt(rows+1,QExists,"Verify the existing copy");
+ assert(rows[1].previous==QSaved&&!retryAction(rows+1,0));
+ beginAttempt(rows+1,1);
+ recordAttempt(rows+1,QVerified,"Verified");
+ assert(rows[1].previous==QExists&&rows[1].local);
+ Outcome errors[]={QMissing,QLength,QDigest,QTimeout};
+ for(int i=0;i<4;i++){
+  beginAttempt(rows,0);
+  recordAttempt(rows,errors[i],"Failed");
+  assert(retryAction(rows,0)==(errors[i]==QTimeout));
+ }
+ Folder current={1,10},same={1,10},replacement={1,11},otherVolume={2,11};
+ bindDownloads(rows,2,&current,&same);
+ assert(rows[1].outcome==QVerified&&rows[0].outcome==QTimeout);
+ strcpy(rows[1].actual,"old digest");
+ bindDownloads(rows,2,&current,&replacement);
+ beginAttempt(rows,0);
+ assert(current.id==11&&rows[0].attempts==1&&rows[0].previous==QWaiting);
+ assert(nextWaiting(rows,2,0)==1&&!rows[1].actual[0]&&!rows[1].message[0]);
+ recordAttempt(rows,QSaved,"Saved");
+ bindDownloads(rows,2,&current,&otherVolume);
+ assert(current.vol==2&&rows[0].outcome==QWaiting);
+ beginAttempt(rows+1,1);
+ recordAttempt(rows+1,QVerified,"Verified");
+ bindDownloads(rows,2,&current,NULL);
+ assert(!current.id&&rows[1].outcome==QWaiting);
+ return 0;
+}

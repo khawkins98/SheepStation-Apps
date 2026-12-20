@@ -2,12 +2,14 @@
    get only a Process Manager switch, never a speculative Apple Event. */
 #include "Overview.h"
 #include "Family.h"
+#include "Selection.h"
 #include <stdio.h>
 extern pascal LONGINT GetIconRefFromFile(const FSSpec*,void**,short*);
 extern pascal LONGINT ReleaseIconRef(void*);
 extern pascal LONGINT PlotIconRef(const Rect*,short,short,UInt32,void*);
 
 enum {Refresh=1,Previous,Next,Switch,Page=6,MaxApps=128,Providers=2,Width=584,Height=351};
+enum {Columns=3,Left=16,Top=55,PitchX=186,PitchY=108,CardW=178,CardH=99};
 typedef struct {
  ProcessSerialNumber psn;
  OSType signature;
@@ -18,7 +20,7 @@ static App apps[MaxApps];
 static int count,appCount,selected,clicked=-1;
 static unsigned long clickTick;
 static char status[160];
-static int warning;
+static int warning,lastSwitch=-1;
 
 static int valid(App *app){
  ProcessInfoRec pi={0};pi.processInfoLength=sizeof pi;
@@ -73,7 +75,7 @@ static void refresh(int initial){
  int hadSelection=selected>=0&&selected<count;
  ProcessSerialNumber prior={0,kNoProcess};uint32_t token=0;
  if(hadSelection){prior=tiles[selected].app->psn;token=tiles[selected].doc.id;}
- releaseIcons();count=appCount=warning=0;selected=clicked=-1;
+ releaseIcons();count=appCount=warning=0;selected=clicked=lastSwitch=-1;
  ProcessSerialNumber psn={0,kNoProcess},me;
  int partial=1;App *providers[Providers]={0};
  static const OSType signatures[Providers]={'Pd91','ShE1'};
@@ -95,7 +97,7 @@ static void refresh(int initial){
  }
  warning|=partial;
  strcpy(status,warning?"Some applications were skipped. Refresh to try again.":
-  count?"Select a card and press Return. Use the arrow keys to move.":"No other applications found.");
+  count?"Choose with 1 to 6 or the arrow keys. Press Return to switch, or double-click a card.":"No other applications found.");
  for(int j=0;j<Providers;j++)if(providers[j]){
   App *provider=providers[j];
   OverviewDoc docs[OverviewMax];int total=0;
@@ -118,7 +120,7 @@ static void refresh(int initial){
 }
 static void activate(void){
  if(!canSwitch())return;
- clicked=-1;warning=1;
+ clicked=-1;warning=1;lastSwitch=selected;
  OSErr e=switchCard(&tiles[selected]);
  if(e==-1728)strcpy(status,"That document is no longer available. Refresh to update the list.");
  else if(e==procNotFound)strcpy(status,"That application has quit. Refresh to update the list.");
@@ -126,31 +128,38 @@ static void activate(void){
  else{warning=0;strcpy(status,"Switch requested. Refresh to check for changes.");}
  controls();
 }
+static char *targetName(Tile *t){
+ return t->doc.id?t->doc.title:t->app->name;
+}
 static void card(int slot,int x,int y){
  Tile *t=&tiles[slot];int active=slot==selected;
- unsigned long fg=active?paper:FamilyNight;
- boxFill(x+2,y+2,178,106,shade);
- boxFill(x,y,178,106,active?FamilyNight:FamilyGrid);
- boxFill(x+1,y+1,176,104,active?FamilySky:paper);
- char key[2]={'1'+slot%Page,0};font(10,bold,fg);label(x+9,y+16,key);
- Rect r={y+12,x+73,y+44,x+105};
+ unsigned long fg=active?labSelection(1):ink;
+ /* Keep the heavier outline even for a highlight close to paper white. */
+ int edge=active?3:1;
+ boxFill(x,y,CardW,CardH,active?FamilyNight:shade);
+ boxFill(x+edge,y+edge,CardW-2*edge,CardH-2*edge,active?labSelection(0):paper);
+ char key[2]={'1'+slot%Page,0};font(12,bold,fg);label(x+10,y+20,key);
+ font(10,0,fg);label(x+27,y+19,t->doc.id?"Document":"Application");
+ if(t->blocked){font(10,bold,fg);clipped(x+103,y+19,CardW-110,"Unavailable");}
+ Rect r={y+26,x+73,y+58,x+105};
  if(t->doc.id){
-  boxFill(x+77,y+12,24,32,FamilyNight);
-  boxFill(x+78,y+13,22,30,paper);
-  for(int j=0;j<4;j++)boxFill(x+81,y+19+j*5,j==3?11:16,1,FamilySky);
+  boxFill(x+77,y+26,24,32,FamilyNight);
+  boxFill(x+78,y+27,22,30,paper);
+  for(int j=0;j<4;j++)boxFill(x+81,y+33+j*5,j==3?11:16,1,FamilySky);
  }else if(!t->app->icon||PlotIconRef(&r,0,0,0,t->app->icon)){
-  bevel(x+70,y+14,38,28,platinum,0);
-  boxFill(x+73,y+17,32,5,FamilySky);boxFill(x+73,y+23,32,16,paper);
+  bevel(x+70,y+28,38,28,platinum,0);
+  boxFill(x+73,y+31,32,5,FamilySky);boxFill(x+73,y+37,32,16,paper);
  }
- char *name=t->doc.id?t->doc.title:t->app->name;
- font(12,bold,fg);clipped(x+10,y+65,158,name);
- font(10,0,fg);clipped(x+10,y+88,158,t->doc.id?t->app->name:"Application");
+ font(12,bold,fg);clipped(x+10,y+74,CardW-20,targetName(t));
+ if(t->doc.id){font(10,0,fg);clipped(x+10,y+89,CardW-20,t->app->name);}
 }
 static void draw(void){
- char b[80];
+ char b[220];
  boxFill(0,0,Width,Height,LabSurface());
  snprintf(b,sizeof b,"%d application%s    %d document%s",appCount,appCount==1?"":"s",
   count-appCount,count-appCount==1?"":"s");
+ /* This lab target has no icon family 128. PlotIconID can resolve an
+    unrelated system resource, so draw the two windows locally. */
  for(int i=0;i<2;i++){
   int x=11+i*9,y=7+i*10;
   boxFill(x,y,24,19,FamilyNight);boxFill(x+1,y+1,22,17,paper);
@@ -159,17 +168,31 @@ static void draw(void){
  }
  font(14,bold,LabText());label(52,20,"SheepOverview");
  font(10,0,LabText());label(52,35,b);familyRule(0,44,Width);
- for(int i=0;i<Page;i++){
-  int row=selected/Page*Page+i,x=16+(i%3)*186,y=58+(i/3)*117;
-  if(row<count)card(row,x,y);
- }
- font(10,0,LabText());
- label(16,302,"1 to 6   Select a card       Return   Switch       Command-R   Refresh");
  snprintf(b,sizeof b,"Page %d of %d",count?selected/Page+1:0,(count+Page-1)/Page);
- label(496,302,b);
+ font(10,0,LabText());clipped(334,26,90,b);
+ for(int i=0;i<Page;i++){
+  int row=selected/Page*Page+i;
+  if(row<count)card(row,Left+(i%Columns)*PitchX,Top+(i/Columns)*PitchY);
+ }
+ familyRule(0,271,Width);
+ if(selected>=0){
+  Tile *t=&tiles[selected];
+  snprintf(b,sizeof b,"Selected %d",selected%Page+1);
+  font(10,bold,LabText());label(16,292,b);
+  font(12,bold,LabText());clipped(90,292,380,targetName(t));
+  font(10,0,LabText());
+  if(t->blocked)label(90,309,"Unavailable. Refresh before trying again.");
+  else if(t->doc.id){label(90,309,"Document in");clipped(161,309,309,t->app->name);}
+  else label(90,309,"Application");
+ }else{
+  font(12,bold,LabText());label(16,300,count?"Select a card to switch.":"No applications to switch to.");
+ }
+ /* An earlier failure may belong to another card or even another page. */
+ if(lastSwitch>=0)snprintf(b,sizeof b,"Page %d, card %d: %s",lastSwitch/Page+1,lastSwitch%Page+1,status);
+ else strcpy(b,status);
  familyRule(0,Height-31,Width);
  bevel(13,Height-20,10,10,warning?FamilyRust:FamilySage,1);
- font(10,0,LabText());clipped(30,Height-11,Width-42,status);
+ font(10,0,LabText());clipped(30,Height-11,Width-42,b);
 }
 static void moveTo(int row){
  clicked=-1;
@@ -185,12 +208,12 @@ static void key(int c){
  if(c==13||c==3)activate();
  if(c>='1'&&c<='6')moveTo(selected/Page*Page+c-'1');
  if(c==28||c==29)moveTo(selected+(c==28?-1:1));
- if(c==30||c==31)moveTo(selected+(c==30?-3:3));
+ if(c==30||c==31)moveTo(selected+(c==30?-Columns:Columns));
 }
 static void click(Point p){
- int x=p.h-16,y=p.v-58;
- if(x<0||y<0||x>=3*186||y>=2*117||x%186>=178||y%117>=106)return;
- int i=selected/Page*Page+y/117*3+x/186;
+ int x=p.h-Left,y=p.v-Top;
+ if(x<0||y<0||x>=Columns*PitchX||y>=Page/Columns*PitchY||x%PitchX>=CardW||y%PitchY>=CardH)return;
+ int i=selected/Page*Page+y/PitchY*Columns+x/PitchX;
  if(i>=count)return;
  if(clicked==i&&TickCount()-clickTick<=(unsigned long)GetDblTime())activate();
  else{moveTo(i);clicked=i;clickTick=TickCount();}
@@ -199,7 +222,7 @@ int main(void){
  static const LabItem menu[]={{"Refresh",'R',Refresh},{"Previous page",'[',Previous},
   {"Next page",']',Next},{"Switch",'S',Switch},{"Quit",'Q',LabQuit},{NULL,0,0}};
  if(!LabBegin("SheepOverview",Width,Height,menu)||
-    !LabButton(Refresh,"Refresh",225,11,88)||!LabButton(Previous,"Previous",321,11,85)||
-    !LabButton(Next,"Next",414,11,62)||!LabButton(Switch,"Switch",484,11,86))return 1;
+    !LabButton(Refresh,"Refresh",233,11,88)||!LabButton(Previous,"Previous",425,11,82)||
+    !LabButton(Next,"Next",510,11,60)||!LabButton(Switch,"Switch",484,284,86))return 1;
  refresh(1);LabRun((LabActions){draw,command,click,key,NULL});releaseIcons();return 0;
 }

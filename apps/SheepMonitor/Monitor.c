@@ -1,3 +1,4 @@
+#include "Selection.h"
 #include "LabKit.h"
 #include "Platinum.h"
 #include "LabSave.h"
@@ -23,10 +24,17 @@ static void sortRows(void){
  if(top>count-Page)top=count>Page?count-Page:0;
  LabRange(Scroll,top,count>Page?count-Page:0);
 }
-static void arrange(void){sortRows();LabRefresh();}
 #ifdef LIVE_MONITOR
 #include "Changes.h"
+#include "Inspect.h"
 #endif
+static void arrange(void){
+ sortRows();
+#ifdef LIVE_MONITOR
+ revealSelection(selectedIndex());
+#endif
+ LabRefresh();
+}
 static void sample(void){
 #ifdef LIVE_MONITOR
  static Row old[MaxPage];
@@ -56,6 +64,14 @@ static void sample(void){
  stamp=TickCount();duration=stamp-start;next=stamp+60;samples++;
 #ifdef LIVE_MONITOR
  sortRows();
+ if(samples==1){
+  ProcessSerialNumber me;
+  if(!GetCurrentProcess(&me)){
+   selected=(MonitorID){me.highLongOfPSN,me.lowLongOfPSN};
+   tracked=1;revealSelection(selectedIndex());
+  }
+ }
+ followSample();
  if(samples==1)LabRefresh();
  else refreshReadings(old,visible,scale);
 #else
@@ -72,16 +88,17 @@ static void draw(void){
  font(10,bold,fg);label(16,63,b);
  familyKey(W-214,63,FamilySky,"Relative to largest partition");
  boxFill(15,73,W-54,23,FamilyNight);
- font(10,bold,paper);label(22,89,"Application");label(W-387,89,"Partition bytes");
+ font(10,bold,paper);label(22,89,"Application");label(W-410,89,"Relative");label(W-328,89,"Partition bytes");
  label(W-205,89,"Reported free");label(W-115,89,"Active ticks");
  for(int j=0;j<Page;j++){
   int i=top+j,y=96+j*23;
-  boxFill(15,y,W-54,23,j%2?FamilyMist:paper);
+  int focus=i<count&&tracked&&sameID(identity(rows+i),selected);
+  boxFill(15,y,W-54,23,focus?labSelection(0):j%2?FamilyMist:paper);
   if(i>=count)continue;
-  Row *r=rows+i;font(12,0,ink);clipped(22,y+16,W-423,r->name);
-  boxFill(W-387,y+7,76,9,0xcbd6dc);
-  if(largest&&r->size)boxFill(W-387,y+7,1+(int)(75.0*r->size/largest),9,FamilySky);
-  font(10,0,ink);number(W-223,y+16,r->size);number(W-136,y+16,r->free);number(W-46,y+16,r->active);
+  Row *r=rows+i;font(12,0,focus?labSelection(1):ink);clipped(22,y+16,W-440,r->name);
+  boxFill(W-410,y+7,76,9,0xcbd6dc);
+  if(largest&&r->size)boxFill(W-410,y+7,1+(int)(75.0*r->size/largest),9,focus?FamilyHoney:FamilySky);
+  font(10,0,focus?labSelection(1):ink);number(W-246,y+16,r->size);number(W-136,y+16,r->free);number(W-46,y+16,r->active);
  }
  sprintf(b,"Read in %lu tick%s    /    Skipped %d    /    %s    /    Error %d",duration,duration==1?"":"s",skipped,capped?"128 row limit":error||skipped?"Partial":"Complete",error);
  font(10,0,fg);label(16,H-60,b);
@@ -143,12 +160,30 @@ static void command(int id){
 #else
 #define INTERVAL 10
 #endif
-static unsigned idle(void){recordIdle();if(!paused&&(long)(TickCount()-next)>=0)sample();return INTERVAL;}
-static void key(int c){if(c==' ')command(Pause);if(c==30&&top){top--;arrange();}if(c==31&&top+Page<count){top++;arrange();}}
+static unsigned idle(void){
+#ifdef LIVE_MONITOR
+ static int prepared;
+ if(!prepared){prepared=1;prepareViews();}
+#endif
+ recordIdle();if(!paused&&(long)(TickCount()-next)>=0)sample();return INTERVAL;}
+static void key(int c){
+ if(c==' ')command(Pause);
+#ifdef LIVE_MONITOR
+ if(c==30||c==31){
+  int i=selectedIndex();
+  chooseRow(i<top||i>=top+Page?top:i+(c==30?-1:1));
+ }
+#else
+ if(c==30&&top){top--;arrange();}if(c==31&&top+Page<count){top++;arrange();}
+#endif
+}
+#ifndef LIVE_MONITOR
+#define clickRow NULL
+#endif
 int main(void){
  const LabItem items[]={{"Refresh",'R',Refresh},{"Pause or resume",'P',Pause},{"Sort",'T',Order},{"Export snapshot",'S',Export},{"Quit",'Q',LabQuit},{NULL,0,0}};
  #ifdef LIVE_MONITOR
- if(!LabBeginSized("SheepMonitor 6",&W,&H,624,407,items))return 1;
+ if(!LabBeginSized("SheepMonitor 7",&W,&H,624,407,items))return 1;
  #elif defined(PKG_UPDATE)
  if(!LabBeginSized("SheepMonitor 2",&W,&H,624,407,items))return 1;
  #else
@@ -161,5 +196,5 @@ int main(void){
  strcpy(notice,"Command-P pauses. Command-R refreshes. Command-S exports all rows.");sample();
  if(recordBegin('MnL1',verbs,sizeof verbs/sizeof verbs[0],monitorEvent))
   strcpy(notice,"Apple Events unavailable. Recording disabled.");
- LabRun((LabActions){draw,command,NULL,key,idle});recordEnd();return 0;
+ LabRun((LabActions){draw,command,clickRow,key,idle});recordEnd();return 0;
 }

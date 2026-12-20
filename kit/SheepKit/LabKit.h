@@ -30,6 +30,12 @@ void LabEnable(int id,int enabled);
 int LabValue(int id);
 void LabSet(int id,int value);
 WindowPtr LabWindow(void);
+/* Window ordering only. Check the front process separately for global actions. */
+#ifdef LAB_PALETTE
+int LabDocumentFront(void);
+#else
+#define LabDocumentFront() (FrontWindow()==LabWindow())
+#endif
 void LabRenameCommand(int id,const char *label);
 void LabRefresh(void);
 /* Paint before TextEdit. The content rectangle excludes the frame. */
@@ -48,6 +54,25 @@ unsigned LabModifiers(void);
 void LabInvalidate(int x,int y,int w,int h);
 unsigned long LabSurface(void);
 unsigned long LabText(void);
+#ifdef LAB_PALETTE
+/* Static lifetime. Register after LabRun shows the document, on first idle.
+   Titles and preference names are short, fixed MacRoman strings. */
+typedef struct {
+ WindowPtr window;
+ Rect bounds;
+ const char *title,*prefs;
+ OSType creator;
+ int visible,item;
+ void (*paint)(void);
+ /* Optional content click in palette-local coordinates. LabWindow is
+    restored as the current port before the callback runs. */
+ void (*click)(Point);
+} LabPalette;
+int LabPaletteOpen(LabPalette *view,const char *name,char key,const char *prefs,
+ OSType creator,int x,int y,int width,int height,int visible,void (*paint)(void));
+void LabPaletteRefresh(LabPalette *);
+void LabPaletteShow(LabPalette *);
+#endif
 void LabRun(LabActions actions);
 #ifdef __cplusplus
 }

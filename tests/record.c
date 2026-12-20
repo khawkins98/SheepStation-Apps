@@ -1,8 +1,11 @@
 #include <assert.h>
 #include <stdio.h>
+#define LAB_PALETTE
+typedef struct {short top,left,bottom,right;} Rect;
 #include "Record.h"
 
 WindowPtr LabWindow(void){return &qd;}
+int LabDocumentFront(void){return FrontWindow()==LabWindow()||FrontWindow()==&paletteWindow;}
 OSErr GetFrontProcess(ProcessSerialNumber *front){(void)front;return noErr;}
 /* Use the real Monitor handler. Supplying fixed process data keeps the
    reply deterministic and makes a query that resamples observable. */
@@ -89,6 +92,15 @@ int main(void){
  assert(!recordResult(&reply,"ok"));
  recordIdle();assert(!arrow);
  ticks=8;recordIdle();recordIdle();assert(arrow==1);
+ /* The inspector shares the document's cursor. A dialog owns its own. */
+ frontWindow=&paletteWindow;
+ assert(!recordResult(&reply,"ok"));
+ ticks+=4;recordIdle();recordIdle();assert(arrow==2);
+ frontWindow=&otherWindow;
+ assert(!recordResult(&reply,"ok"));
+ ticks+=4;recordIdle();assert(arrow==2);
+ frontWindow=LabWindow();
+ recordIdle();assert(arrow==2);
  recordEnd();recordEnd();
  assert(!installed&&disposed==2);
  /* A failed removal retains the callback instead of freeing live code. */

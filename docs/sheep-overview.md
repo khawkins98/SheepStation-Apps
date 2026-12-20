@@ -26,14 +26,7 @@ does not add either switcher or fixture to the release catalog.
 Use `make doctor` and `make test` from the repository root, then:
 
 ```sh
-mkdir -p build
-docker run --rm --platform linux/amd64 --network=none \
-  -v "$PWD:/src:ro" -v "$PWD/build:/src/build" -w /src \
-  "$(cat tools/retro68.lock)" sh -ec '
-    cmake -S . -B build/overview -DBUILD_OVERVIEW=ON \
-      -DCMAKE_TOOLCHAIN_FILE=/Retro68-build/toolchain/powerpc-apple-macos/cmake/retroppc.toolchain.cmake \
-      -DCMAKE_BUILD_TYPE=Release
-    cmake --build build/overview --target SheepEditLab_APPL PaperDesk_APPL SheepOverview_APPL --parallel 2'
+make overview-test
 python3 -B tests/window_media.py overview
 ```
 

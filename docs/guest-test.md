@@ -16,3 +16,22 @@ python3 tests/audio.py /path/to/capture.pcm Crossfade --offset "$second_start" -
 ```
 
 Record failures and retries separately. Guest captures do not establish physical Mac compatibility. Never ship the test disc.
+
+## Stage Monitor and running order
+
+Use two distinct notes and leave the third clip missing on a private
+copy. Check that the first cue stays armed at launch. Open Stage Monitor
+with Command-M if hidden. At 640 by 480 it can overlap the list. At
+1024 by 768 try it alongside the score.
+
+Play cue 1. Edit the armed cue 2 and finish with Return. The monitor
+should keep showing cue 1 and its note. Command-Y arms the live cue
+without restarting playback. Change rows again and watch the countdown
+continue. The estimate uses elapsed guest ticks and the file's frame
+count. Sound Manager buffers can still be draining at zero.
+
+Try Hold, Escape and a missing link. Repair it with Command-L. Save a
+copy, reopen it and check the note and order. Repeat playback with a
+[streamed file](stream.md), showing and hiding the monitor. Compare the
+captured sound with the monitor open and closed. Matching two captures
+does not establish an exact match to the source WAV.
