@@ -334,6 +334,13 @@ disabled Verify command, including while a transfer is busy.
 4. Open a different, single-page report. Check the new title, first row
    and empty Favorites. A header-only report has no rows and no active
    favorite or page buttons.
+5. Click a removed row, then use an arrow key to select an unchanged
+   file. Check that the missing-file warning clears. Arrow back and check
+   that the warning returns.
+6. Mark more favorites than fit in the window. In the scrolled Favorites
+   list remove a middle row, then the last row. Check that the next row,
+   or the previous row at the end, stays highlighted and visible. Remove
+   the final favorite and check that the button is disabled.
 
 ### From SheepEdit to Scout
 

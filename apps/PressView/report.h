@@ -138,6 +138,11 @@ struct Report {
             saved->revealRow(row);
         }
     }
+    void chooseRow(Product* row){
+        select(row);
+        showSelection();
+        message(row&&row->advice?row->advice:"Command-J for next change or risk.");
+    }
     void nextReview(){
         // Details always shows the destination, even offscreen on another page.
         size_t start=current?current-items.data()+1:0;
@@ -251,7 +256,7 @@ struct Report {
                 if(auto p=lookup(id))tile(rect,p->color);
             });
             list->onSelection([this](std::string id){
-                select(lookup(id));message(current&&current->advice?current->advice:"Command-J for next change or risk.");
+                chooseRow(lookup(id));
             });
         }
         tabs->setOnTabChange([this](int tab,const std::string&){
@@ -263,7 +268,20 @@ struct Report {
             if(!current)return;
             current->liked=!current->liked;
             bool liked=current->liked;
-            populate();message(liked?"Added to session favorites":"Removed from favorites");
+            if(!liked && tabs->selectedIndex()==1){
+                // Keep the next favorite at the deletion point, or the preceding
+                // one at the end. Never leave a hidden target for a second click.
+                Product* neighbor=nullptr;
+                for(auto& row:items){
+                    if(!row.liked)continue;
+                    neighbor=&row;
+                    if(neighbor>current)break;
+                }
+                current=neighbor;
+            }
+            populate();
+            showSelection();
+            message(liked?"Added to session favorites":"Removed from favorites");
         });
         button("refresh")->setAction([this](){rescan();});
         button("launch")->setAction([this](){move(1);});
