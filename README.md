@@ -10,7 +10,7 @@ or [investigate disk usage](docs/investigations.md) across three apps.
 - **Build your first app.** The [SheepKit tutorial](docs/first-app.md)
   takes you from a fresh clone to a working counter and verified disc
   without building the suite.
-- **Change an app.** [Choose a build and test plan](docs/start-here.md)
+- **Change an app.** [Try a small CueSheet edit](docs/start-here.md#try-a-cuesheet-edit)
   and follow the [contribution workflow](CONTRIBUTING.md).
 
 ## Build and test
@@ -28,14 +28,25 @@ make test
 
 The first pull needs network access. Compilation runs with container
 networking disabled. Standard builds need no SheepLab tree, host share,
-CodeWarrior or artwork checkout. Stop if a check fails. An older image
-can survive a failed build.
+CodeWarrior or artwork checkout. If Docker is down, you can still run
+`make test` with the host tools or [verify a received build](#verify-and-develop).
+Start Docker and repeat the checks before compiling. Stop on any build
+failure. An older image can survive a failed build.
+
+### Insert a disc in SheepStation
+
+Start your disposable Mac OS 9.2.2 installation. Wait for Finder and eject
+any previous disc inside the guest. In SheepStation choose **Devices →
+Optical Drive → Insert Disc…** and select the verified `.dsk` as read-only
+media. Use the optical drive, not **Attach Writable Disk Image**. Keep
+guest networking and shared folders off. Never mount guest disks on the
+host or share a writable image.
 
 ## Install the suite
 
 After the [host checks](#build-and-test), build the standard installer.
 Supply your own installed Mac OS 9.2.2 guest and private writable disk.
-Never mount a guest disk on the host or share a writable image.
+See [how to insert a disc](#insert-a-disc-in-sheepstation).
 
 ```sh
 make setup
@@ -76,8 +87,7 @@ make verify
 python3 tests/corruption.py
 ```
 
-1. Attach `out/CueSheet.dsk` as read-only optical media in a disposable
-   Mac OS 9.2.2 guest. Copy **CueSheet Media → Rehearsal** to a private
+1. [Insert](#insert-a-disc-in-sheepstation) `out/CueSheet.dsk`. Copy **CueSheet Media → Rehearsal** to a private
    writable disk. Keep **Player** and **Cues** together.
 2. Eject the disc. Open **Rehearsal → Player → CueSheet**. Press Return
    to play Bell. Command-E edits the next note. Return finishes editing
@@ -92,19 +102,32 @@ classic app through a filesystem that drops its resource fork.
 
 ## Verify and develop
 
-For a transferred build, obtain the SHA-256 of **manifest.json** independently
-from a trusted builder. Keep the whole output directory. Replace `DIGEST`
-with that value and run the matching check before attaching the image.
+For a transferred build, use Python 3.10+ and a trusted Apps checkout
+matching the build. No compiler, Docker or SDK is needed. Ask the builder
+for the whole output directory and obtain the SHA-256 of **manifest.json**
+independently. A disc alone is insufficient. Run from the checkout root,
+substituting the directory you received and the trusted digest for `DIGEST`.
+Stop on any error before attaching media.
 
 | Build | Command |
 | --- | --- |
 | CueSheet alone | `python3 tools/verify.py out --pin DIGEST` |
 | Installer | `python3 tests/suite.py out/setup --pin DIGEST` |
 | Drag-copy suite | `python3 tests/suite.py out/suite --pin DIGEST` |
+| Installer with PressView | `python3 tests/suite.py out/setup-extended --pin DIGEST` |
+| Drag-copy with PressView | `python3 tests/suite.py out/extended --pin DIGEST` |
 
-For PressView editions substitute `out/setup-extended` or `out/extended`.
-Unpinned checks detect accidental changes against a local manifest.
-They cannot authenticate a download.
+Expect **Verified manifest** for CueSheet or **14 verified apps** for a
+standard suite. For PressView require **15 verified apps** and keep
+`SDK-LICENSE`. The suite check rejects extra entries, even `.DS_Store`.
+If the inventory differs, get a clean copy. An unpinned check alone
+cannot authenticate a download.
+
+After verification, look in `manifest.json`. A suite with an `installer`
+entry uses [Install Sheep Apps](docs/setup.md#in-mac-os-9). Otherwise
+[copy Applications](#build-the-drag-copy-suite) from the received
+`Suite.dsk`. Skip the build commands. With PressView, try
+[opening a PressCheck report](docs/family.md#pressview).
 
 Use [offline guest tests](docs/guest-test.md) to check playback and
 [regression checks](docs/regression.md#host-checks) to compare clean builds.

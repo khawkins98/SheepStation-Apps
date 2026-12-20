@@ -28,10 +28,9 @@ output directories separate. The original drag-copy discs from `make suite`
 and `make extended` remain available. No Apple installer or OS image is
 included.
 
-For a transferred build, obtain the manifest SHA-256 independently from
-the builder. Pass it to `python3 tests/suite.py out/setup --pin "$SHA256"`.
-Checking an untrusted disc against its own hashes cannot establish who
-made it. Never run an untrusted installer.
+Already have an installer? [Verify the standard or PressView edition](../README.md#verify-and-develop)
+before [inserting the disc](../README.md#insert-a-disc-in-sheepstation).
+Never run an untrusted installer.
 
 ## In Mac OS 9
 

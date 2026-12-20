@@ -263,8 +263,10 @@ lasts until quit. Window positions and visibility are saved separately.
 
 ### CueSheet
 
-Keep Player and Cues side by side. Open CueSheet in Player. On startup,
-the app reports missing audio and leaves the first rehearsal cue armed.
+Keep Player and Cues side by side. Open CueSheet in Player. Bell should
+be armed and the status should read “All WAV headers checked. Press Go
+to start.” If a cue is offline, check the Cues folder. Command-K selects
+the first missing cue.
 
 - Command-G plays the armed cue and arms the following cue unless Hold
   is on. The left display and note editor follow the armed cue. The

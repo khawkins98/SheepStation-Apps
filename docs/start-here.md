@@ -95,6 +95,30 @@ in a delivery filename identifies the catalog. It cannot verify the disc.
 
 ## 3. Change one thing and prove it
 
+### Try a CueSheet edit
+
+1. On your [own branch](#1-identify-the-source), [package and try the
+   rehearsal](../README.md#install-cuesheet-alone) once before editing.
+   Bell starts with “House lights to half.” Keep this copy for comparison.
+2. In [CueSheet.c](../apps/CueSheet/CueSheet.c), find `House lights to half.`
+   in `initial` and change just those words to `Dim the house lights.`
+   Leave the WAV path and `\t` separator intact.
+3. Run `make test`. The [score fixtures](../tests/fixtures.c) exercise
+   parsing with separate data. They cannot prove your text appeared.
+   Run `make package && make verify && python3 tests/corruption.py`.
+   Record the new manifest digest. Verification alone can check an old disc.
+4. Quit CueSheet and copy the new Rehearsal folder into a different empty
+   folder in the guest. Eject the disc and open the new copy directly.
+   Check Bell's note before pressing Return. During playback, open Stage
+   Monitor with Command-M if hidden. It should still show the new Bell
+   note while the editor advances to Crossfade with Hold off.
+   Opening an old score will load its saved notes instead.
+
+For this rehearsal you can stop after the visual check. [Audio capture](guest-test.md)
+is a separate test. Undo your practice edit before preparing a contribution.
+
+### Choose checks for a contribution
+
 | Change | Start here |
 | --- | --- |
 | New app or shared behavior | [Development conventions](development.md#boundaries) and [migration checklist](regression.md#application-migration) |
