@@ -39,12 +39,13 @@ Need a guest? [Install SheepStation](https://github.com/khawkins98/SheepStation#
 and [create a disposable Mac](https://github.com/khawkins98/SheepStation/blob/main/SheepStation/README.md#create-your-first-vm)
 with your own Mac OS 9.2.2 media.
 
-Start the Mac. Wait for Finder and eject
-any previous disc inside the guest. In SheepStation choose **Devices →
-Optical Drive → Insert Disc…** and select the verified `.dsk` as read-only
-media. Keep
-guest networking and shared folders off. Never mount guest disks on the
-host or share a writable image.
+Keep guest networking and shared folders off. At Finder, use SheepStation’s
+**Devices → Optical Drive → Insert Disc…** to select the verified `.dsk`.
+Never mount guest disks on the host or share a writable image.
+
+To [eject or swap discs](https://github.com/khawkins98/SheepStation/blob/main/SheepStation/README.md#use-a-disc-after-installation),
+quit apps running from the disc, select it in Finder and press Command-Y.
+Wait for the icon to disappear and the host drive to show empty.
 
 ## Install the suite
 
@@ -132,7 +133,7 @@ A suite with an `installer`
 entry uses [Install Sheep Apps](docs/setup.md#in-mac-os-9). Otherwise
 [copy Applications](#build-the-drag-copy-suite) from the received
 `Suite.dsk`. Skip the build commands. With PressView, try
-[opening a PressCheck report](docs/family.md#pressview).
+[creating and opening a report](docs/family.md#print-handoff).
 
 Use [offline guest tests](docs/guest-test.md) to check playback and
 [regression checks](docs/regression.md#host-checks) to compare clean builds.
