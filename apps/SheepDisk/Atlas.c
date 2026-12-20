@@ -11,13 +11,15 @@
 #include "UsageFolder.h"
 typedef UsageBytes Bytes;
 typedef UsageNode Node;
-enum { Up=1,Scan,Stop,Mode,Choose,Export,Order,ShowItem,SaveTree,LoadTree,DiffTree,Changes,DiskInfo,HostReport };
+enum { Up=1,Scan,Stop,Mode,Choose,Export,Order,ShowItem,SaveTree,LoadTree,DiffTree,Changes,DiskInfo,HostReport,Scroll,SwitchView };
 static short W=714,H=496;
 #include "ChangePage.h"
 #include "Pager.h"
 static ListPage changePage;
 static Usage scan;
-static int initialMap;
+static int initialMap,tiles;
+static void selectNode(int);
+static void outlineRange(void);
 static Node *nodes=scan.items;
 static int order[UsageLimit],size,n,scope,selected,mode,running,alphabetic;
 static short volume;
@@ -52,7 +54,7 @@ static void list(void){
  qsort(order,n,sizeof(int),compare);
  LabEnable(Up,!running&&scope!=0);LabEnable(Stop,running);LabEnable(Scan,!running&&!offline);
  LabEnable(Choose,!running);LabEnable(Export,!running);
- LabEnable(ShowItem,!running&&!offline);LabEnable(Mode,!running);LabEnable(Order,!running);
+ LabEnable(ShowItem,0);LabEnable(SwitchView,!running&&!showing);outlineRange();LabEnable(Mode,!running);LabEnable(Order,!running);
  LabEnable(SaveTree,!running&&completeUsage(&scan));LabEnable(LoadTree,!running);
  LabEnable(DiffTree,!running&&completeUsage(&scan));LabEnable(Changes,!running&&compared);
  LabRefresh();
@@ -72,7 +74,11 @@ static void finish(void){
           scan.state,size-1,scan.skipped,scan.unknown,TickCount()-began);list();
  if(pinned&&completeUsage(&scan))compareTo(&baseline);
 }
+static void preparePalette(void);
 static unsigned idle(void){
+ /* Create the palette after LabRun shows and selects the document. */
+ static int started;
+ if(!started){started=1;preparePalette();}
  recordIdle();
  if(!running)return 30;
  usageStep(&scan,catalogItem,32);size=scan.count;
@@ -84,71 +90,36 @@ static void layout(int a,int z,int x,int y,int w,int h,Bytes total){
  if(a>=z||!total||!w||!h)return;
  if(a+1==z){Node *v=nodes+order[a];v->x=x;v->y=y;v->w=w;v->h=h;return;}
  int k=a;Bytes left=0;
- while(k<z-1&&left*2<total)left+=weight(order[k++]);
+ /* Split at the nearer side of the midpoint item. Always taking it
+    can leave a narrow strip for a sibling almost as large. */
+ while(k<z-1&&left<total-left){
+  Bytes next=weight(order[k]);
+  if(left&&left>total-left-next)break;
+  left+=next;k++;
+ }
  int across=w>=h,span=across?w:h;
  int cut=(int)((double)span*left/total+.5);
  layout(a,k,x,y,across?cut:w,across?h:cut,left);
  layout(k,z,x+(across?cut:0),y+(across?0:cut),across?w-cut:w,across?h:h-cut,total-left);
 }
+#include "Map.h"
+#include "Outline.h"
+#include "Palette.h"
 static void draw(void){
- static unsigned long colors[]={FamilySky,FamilySage,0x965636,0x705876,0x456875,0x805f32,0x49587a,0x884a59};
  unsigned long fg=LabText();char buf[160],value[42];
- boxFill(0,0,W,H,LabSurface());familyBar(W,124,"SheepDisk",showing?"Changes":offline?"Snapshot":"Disk map");
+ boxFill(0,0,W,H,LabSurface());familyBar(W,124,"SheepDisk",showing?"Changes":offline?"Snapshot":tiles?"Disk map":"Outline");
  font(12,bold,fg);drawPath(fg);
  font(12,0,fg);format(weight(scope),value);sprintf(buf,"%s  /  %s bytes",mode==1?"Data":mode==2?"Resource":"Both forks",value);
  label(W-16-TextWidth(buf,0,strlen(buf)),63,buf);
- bevel(14,75,W-28,H-226,FamilyNight,1);
- for(int j=0;j<n;j++)nodes[order[j]].w=0;
+ bevel(14,75,W-28,H-226,showing||tiles||running?FamilyNight:paper,1);
+ if(tiles)for(int j=0;j<n;j++)nodes[order[j]].w=0;
  if(showing)drawChanges();
+ else if(!running&&!tiles)drawOutline();
  else if(!running)layout(0,n,16,77,W-32,H-230,weight(scope));
- for(int j=0;j<n;j++){
-  int i=order[j];Node *v=nodes+i;
-  if(v->w<3||v->h<3)continue;
-  int x=v->x,y=v->y,w=v->w-1,h=v->h-1;
-  unsigned long tile=colors[j%8];
-  boxFill(x,y,w,h,tile);
-  if(w>12&&h>12){
-   boxFill(x,y,w,1,0x9caeb4);
-   boxFill(x,y,1,h,0x9caeb4);
-  }
-  if(i==selected&&w>6&&h>6){
-   boxFill(x,y,w,h,FamilyHoney);boxFill(x+2,y+2,w-4,h-4,tile);
-  }
-  if(w>48&&h>28){font(12,bold,paper);clipped(x+9,y+19,w-18,v->name);}
-  if(w>70&&h>48){
-   format(weight(i),value);sprintf(buf,"%s bytes",value);
-   font(10,0,paper);
-   if(TextWidth(buf,0,strlen(buf))<=w-18)label(x+9,y+36,buf);
-   else if(TextWidth(value,0,strlen(value))<=w-18)label(x+9,y+36,value);
-  }
-  if(h>72&&w>85){
-   font(10,0,paper);
-   if(v->dir)label(x+9,y+h-10,"Folder >");
-   if((!v->dir||w>118)&&weight(scope)){
-    unsigned pct=(unsigned)(100.0*weight(i)/weight(scope)+0.5);
-    if(pct)sprintf(buf,"%u%%",pct);else strcpy(buf,"<1%");
-    label(x+w-10-TextWidth(buf,0,strlen(buf)),y+h-10,buf);
-   }
-  }
- }
- if(!showing&&(running||!weight(scope))){font(12,0,paper);label(36,112,running?"Reading catalog...":"No bytes for this view. Try another fork or go back.");}
- Node *v=nodes+selected;
- font(12,bold,fg);clipped(16,H-128,W-320,v->name);
- font(10,0,fg);label(W-289,H-128,v->unknown?"Unknown lengths. Showing known bytes.":selected==scope?"Select a tile, type a name, or use arrows.":v->dir?"Return opens. Command-E reveals.":"Command-E reveals this file in Finder.");
- int resX=W==714?238:208;
- familyKey(16,H-103,FamilySky,"Data");
- familyKey(resX,H-103,FamilySage,"Resource");
- font(10,0,fg);
- format(v->d,value);clipped(68,H-103,resX-74,value);
- format(v->r,value);clipped(resX+81,H-103,475-resX-81,value);
- /* Even a tiny nonempty fork deserves one pixel. Never narrow the byte counts. */
- double sum=(double)v->d+v->r;
- int span=W-500,d=sum?(int)(span*v->d/sum+.5):0;
- if(v->d&&!d)d=1;
- if(v->r&&d==span)d--;
- bevel(482,H-115,span+2,14,shade,1);
- if(d)boxFill(483,H-114,d,12,FamilySky);
- if(v->r)boxFill(483+d,H-114,span-d,12,FamilySage);
+ if(tiles&&!showing&&!running)for(int j=0;j<n;j++)drawTile(order[j]);
+ if(!showing&&(running||(tiles&&!weight(scope)))){font(12,0,paper);label(36,112,running?"Reading catalog...":"No bytes for this view. Try another fork or go back.");}
+ drawInspector();
+ refreshPalette();
  /* On a compact desktop another utility can cover the lower status line.
     Keep completed action feedback above it without hiding scan progress. */
  char *feedback=recordNotice(notice);
@@ -158,8 +129,9 @@ static void draw(void){
  clipped(16,first?H-68:H-50,W-32,feedback);
  sprintf(buf,"%d / %s",n,alphabetic?"Name":"Size");label(W-134,row,buf);
  boxFill(16,H-42,W-32,1,shade);
- font(10,bold,fg);label(16,H-17,"Snapshots");
- font(10,0,fg);clipped(464,H-17,W-474,showing?"Return locates a change":"Control-click a tile for actions");
+ font(10,bold,fg);label(16,H-17,"Snapshots");font(10,0,fg);
+ if(!feedback[0]&&!running&&!showing&&!tiles)
+  clipped(16,H-50,W-32,"Longest bar = largest item. Share = percent of folder. Control-click a row for actions.");
 }
 #include "Commands.h"
 /* A chosen FSSpec describes the folder entry, so resolve its catalog ID before
@@ -234,6 +206,11 @@ static void command(int id){
  if(id==DiskInfo){stationReport(notice);LabRefresh();return;}
  if(id==Stop&&running){commitView('halt',NULL);return;}
  if(running)return;
+ if(id==Scroll){LabRefresh();return;}
+ if(id==SwitchView&&!showing){
+  tiles=!tiles;LabTitle(SwitchView,tiles?"Show List":"Show Map");
+  outlineRange();selectNode(selected);return;
+ }
  if(id==Changes){
   if(!compared){dropWarning("Open a snapshot and rescan, or compare a completed map.");return;}
   showing=!showing;scope=0;list();if(showing)showChange(changeRow);LabRefresh();return;
@@ -243,12 +220,12 @@ static void command(int id){
  if(id==Scan&&offline){dropWarning("Open the original disk to rescan.");return;}
  if(id==Mode){commitView(forks[(mode+1)%3],NULL);return;}
  if(id==Order){commitView(alphabetic?'size':'name',NULL);return;}
- if(id==Up){showing=0;LabRefresh();}
+ if(id==Up&&showing){command(Changes);return;}
  if(id==Scan)commitView('rscn',NULL);
  if(id==Choose)choose();
  if(id==Export){if(showing)exportChanges();else export();}
  if(id==ShowItem)revealSelected();
- if(id==Up&&scope){scope=nodes[scope].parent;list();}
+ if(id==Up&&scope)ascend(nodes[scope].parent);
 }
 static int starts(const char *name,const char *part){
  /* Fold ASCII only. Preserve MacRoman high bytes exactly; this is a bounded
@@ -271,7 +248,7 @@ static void findName(int c){
  if(!len){notice[0]=0;LabRefresh();return;}
  int found=0;
  for(int j=0;j<n;j++)if(starts(nodes[order[j]].name,prefix)){
-  selected=order[j];found=1;break;
+  selectNode(order[j]);found=1;break;
  }
  snprintf(notice,sizeof notice,"Find: %.70s%s",prefix,found?" (Tab for next match)":" (no match; selection unchanged)");
  LabRefresh();
@@ -291,7 +268,7 @@ static void key(int c){
   while(at<n&&order[at]!=selected)at++;
   for(int step=1;step<=n;step++){
    int i=order[(at+step)%n];
-   if(starts(nodes[i].name,prefix)){selected=i;break;}
+   if(starts(nodes[i].name,prefix)){selectNode(i);break;}
   }
   findTick=TickCount();LabRefresh();return;
  }
@@ -300,29 +277,49 @@ static void key(int c){
   else command(Up);
   return;
  }
+ if(!tiles&&c==28){command(Up);return;}
+ if(!tiles&&c==29)c=13;
  if(c==13&&selected!=scope&&nodes[selected].dir){scope=selected;list();}
  if(c>=28&&c<=31&&n){
   prefix[0]=0;notice[0]=0;
   int i=0,step=c==28||c==30?-1:1;
   while(i<n&&order[i]!=selected)i++;
-  selected=order[i==n?(step<0?n-1:0):(i+n+step)%n];LabRefresh();
+  selectNode(order[i==n?(step<0?n-1:0):(i+n+step)%n]);
  }
 }
 static void click(Point p){
  if(running)return;
  if(p.v>=46&&p.v<=71&&p.h>=15){
-  for(int j=visible-1;j>=0;j--)if(p.h<edges[j]){scope=crumbs[j];showing=0;list();return;}
+  for(int j=visible-1;j>=0;j--)if(p.h<edges[j]){ascend(crumbs[j]);return;}
  }
  if(showing){
   int row=pageHit(changePage,p.h,p.v,pageStart(changePage,changeRow),changes.count);
   if(row>=0){showChange(row);LabRefresh();}
   return;
  }
+ if(!tiles){
+  if(p.h<16||p.h>=barEnd()||p.v<77)return;
+  if(p.v<RowTop){
+   if(p.h<nameEnd())commitView('name',NULL);
+   else if(p.h<graphEnd()+52)commitView('size',NULL);
+   else commitView(p.h<graphEnd()+135?'data':'rsrc',NULL);
+   return;
+  }
+  int row=(p.v-RowTop)/Pitch;
+  if(row>=pageRows())return;
+  row+=LabValue(Scroll);
+  if(row>=n)return;
+  int i=order[row],open=selected==i||p.h<32;
+  selectNode(i);
+  if(LabModifiers()&4096)contextMenu(p);
+  else if(open&&nodes[i].dir)key(13);
+  return;
+ }
  for(int i=0;i<n;i++){
   Node *v=nodes+order[i];
   if(p.h>=v->x&&p.h<v->x+v->w&&p.v>=v->y&&p.v<v->y+v->h){
-   if(LabModifiers()&4096){selected=order[i];LabRefresh();contextMenu(p);return;}
-   if(selected==order[i])key(13);else{selected=order[i];LabRefresh();}return;
+   if(LabModifiers()&4096){selectNode(order[i]);contextMenu(p);return;}
+   if(selected==order[i])key(13);else{selectNode(order[i]);}return;
   }
  }
 }
@@ -339,10 +336,13 @@ static OSErr folderDrop(FSSpec *file){
 }
 #include "Events.h"
 int main(void){
- static const LabItem menu[]={{"Choose Folder...",'O',Choose},{"Export Report...",'S',Export},{"Reveal in Finder",'E',ShowItem},{"Rescan",'R',Scan},{"Parent",'U',Up},{"Cycle Fork",'F',Mode},{"Sort by name or size",'T',Order},{"Stop",'.',Stop},{"Save Snapshot...",'B',SaveTree},{"Open Snapshot...",'L',LoadTree},{"Compare to Snapshot...",'K',DiffTree},{"Send Rows to Host",'H',HostReport},{"Station Disk Info",'I',DiskInfo},{"Changes or Map",'G',Changes},{"Quit",'Q',LabQuit},{NULL,0,0}};
+ static const LabItem menu[]={{"Choose Folder...",'O',Choose},{"Export Report...",'S',Export},{"Reveal in Finder",'E',ShowItem},{"Rescan",'R',Scan},{"Parent",'U',Up},{"Cycle Fork",'F',Mode},{"Sort by name or size",'T',Order},{"Stop",'.',Stop},{"Save Snapshot...",'B',SaveTree},{"Open Snapshot...",'L',LoadTree},{"Compare to Snapshot...",'K',DiffTree},{"Send Rows to Host",'H',HostReport},{"Station Disk Info",'I',DiskInfo},{"Show Map",'M',SwitchView},{"Show Changes",'G',Changes},{"Quit",'Q',LabQuit},{NULL,0,0}};
  ProcessSerialNumber me={0,kCurrentProcess};ProcessInfoRec pi;FSSpec file;
  memset(&pi,0,sizeof pi);pi.processInfoLength=sizeof pi;pi.processAppSpec=&file;
  if(!LabBeginSized("SheepDisk",&W,&H,624,408,menu)||GetProcessInformation(&me,&pi))return 1;
+ if(qd.screenBits.bounds.right>=800&&qd.screenBits.bounds.right<980){
+  W=624;SizeWindow(LabWindow(),W,H,false);
+ }
  changePage=changeLayout(W,H);
  volume=file.vRefNum;home=file.parID;
  if(W==624){
@@ -354,8 +354,9 @@ int main(void){
     !LabButton(Order,"Sort",290,13,69)||!LabButton(Up,"Parent",366,13,75)||
     !LabButton(ShowItem,"Reveal",448,13,77)||!LabButton(Scan,"Rescan",532,13,81)||
     !LabButton(Stop,"Stop",620,13,78))return 1;
- if(!LabButton(SaveTree,"Save...",125,H-33,75)||!LabButton(LoadTree,"Open...",204,H-33,75)||
-    !LabButton(DiffTree,"Compare...",283,H-33,90)||!LabButton(Changes,"Map / List",377,H-33,80))return 1;
+ if(!LabButton(SwitchView,"Show Map",W-120,H-33,104)||
+    !LabScroll(Scroll,barEnd(),77,H-230,pageRows())||!LabButton(SaveTree,"Save...",125,H-33,75)||!LabButton(LoadTree,"Open...",204,H-33,75)||
+    !LabButton(DiffTree,"Compare...",283,H-33,90)||!LabButton(Changes,"Changes",377,H-33,80))return 1;
  begin();initialMap=1;
  recordBegin('AtL1',verbs,sizeof verbs/sizeof verbs[0],investigation);
  enableDrops(folderDrop,dropWarning);LabRun((LabActions){draw,command,click,key,idle});

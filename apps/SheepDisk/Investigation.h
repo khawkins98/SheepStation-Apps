@@ -93,7 +93,7 @@ static void showChange(int row){
  Change *c=changes.rows+row;
  const Node *old=c->before<0?NULL:baseline.items+c->before;
  const Node *now=c->after<0?NULL:nodes+c->after;
- selected=now?c->after:scope;
+ selectNode(now?c->after:scope);
  /* Show both names for moves. A removed row has no valid live selection. */
  char before[64]="",after[64]="";
  if(old)snprintf(before,sizeof before,"%.27s:%.31s",baseline.items[old->parent].name,old->name);
@@ -103,7 +103,7 @@ static void showChange(int row){
 }
 static void drawChanges(void){
  int first=pageStart(changePage,changeRow);
- font(11,bold,paper);label(26,96,"Changes     /     Arrows move     Return locates     Command-G shows map");
+ font(11,bold,paper);label(26,96,"Changes     /     Arrows move     Return locates     Command-G returns");
  for(int j=first;j<changes.count&&j<first+changePage.rows;j++){
   char row[196];describeChange(j,row,sizeof row);
   int y=pageRowY(changePage,j)+14;
@@ -117,7 +117,7 @@ static void locateChange(void){
  if(!changes.count)return;
  int i=changes.rows[changeRow].after;
  if(i<0){dropWarning("Removed items cannot be located.");return;}
- showing=0;scope=nodes[i].parent;list();selected=i;LabRefresh();
+ showing=0;scope=nodes[i].parent;list();selectNode(i);
 }
 static void compareTo(Usage *old){
  if(!compareUsage(old,&scan,&changes)){

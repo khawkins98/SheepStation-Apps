@@ -16,15 +16,29 @@ test:
 	@mkdir -p build
 	cc -std=c11 -Wall -Wextra -Werror -Ikit/SheepKit tests/manual_verify.c -o build/manual_verify
 	build/manual_verify
+	cc -std=c11 -Wall -Wextra -Werror tests/fetch_queue.c -o build/fetch_queue
+	build/fetch_queue
+	cc -std=c11 -Wall -Wextra -Werror tests/fetch_rate.c -o build/fetch_rate
+	build/fetch_rate
+	cc -std=c11 -Wall -Wextra -Werror tests/monitor_history.c -o build/monitor_history
+	build/monitor_history
+	cc -std=c11 -Wall -Wextra -Werror tests/wave_tracks.c -o build/wave_tracks
+	build/wave_tracks
+	cc -std=c11 -Wall -Wextra -Werror -Wno-unused-function -Ikit/SheepKit tests/edit_navigation.c -o build/edit_navigation
+	build/edit_navigation
 	python3 tests/setup_plan.py
 	python3 tests/record_dictionary.py
 	cc -std=c11 -Wall -Wextra -Werror -Wno-unused-variable -Wno-unused-parameter -Wno-multichar -Itests/record -Ikit/SheepKit tests/record.c -o build/record
 	build/record
 	python3 tests/warm.py
-	cc -std=c11 -Wall -Wextra -Werror tests/archive_destination.c -o build/archive_destination
+	cc -std=c11 -Wall -Wextra -Werror -Wno-multichar tests/archive_destination.c -o build/archive_destination
 	build/archive_destination
 	cc -std=c11 -Wall -Wextra -Werror tests/commander_compare.c -o build/commander_compare
 	build/commander_compare
+	cc -std=c11 -Wall -Wextra -Werror tests/scout_search.c -o build/scout_search
+	build/scout_search
+	cc -std=c11 -Wall -Wextra -Werror tests/script_terms.c -o build/script_terms
+	python3 tests/script_terms.py
 	cc -std=c11 -Wall -Wextra -Werror tests/cue_links.c -o build/cue_links
 	build/cue_links
 	cc -std=c11 -Wall -Wextra -Werror tests/monitor_changes.c -o build/monitor_changes
@@ -111,6 +125,17 @@ update-disc:
 	docker run --rm --pull=never --platform linux/amd64 --network=none -v "$(CURDIR):/src:ro" -v "$(CURDIR)/build/update-trial:/src/build" -w /src "$(IMAGE)" sh -ec 'cmake -S . -B build -DBUILD_SHEEP_UPDATE=ON -DCMAKE_TOOLCHAIN_FILE=/Retro68-build/toolchain/powerpc-apple-macos/cmake/retroppc.toolchain.cmake -DCMAKE_BUILD_TYPE=Release && cmake --build build --parallel 2 --target SheepUpdate_APPL SheepPkg_APPL'
 	python3 -B updates/media.py build/update-trial
 	python3 -B tests/update_catalog.py build/update-trial
+
+.PHONY: overview-test
+overview-test: doctor
+	mkdir -p build
+	docker run --rm $(DOCKER_USER) --pull=never --platform linux/amd64 --network=none \
+	  -v "$(CURDIR):/src:ro" -v "$(CURDIR)/build:/src/build" -w /src \
+	  "$(IMAGE)" sh -ec 'cmake -S . -B build/overview -DBUILD_OVERVIEW=ON \
+	      -DCMAKE_TOOLCHAIN_FILE=/Retro68-build/toolchain/powerpc-apple-macos/cmake/retroppc.toolchain.cmake \
+	      -DCMAKE_BUILD_TYPE=Release && cmake --build build/overview --target SheepEditLab_APPL PaperDesk_APPL SheepOverview_APPL --parallel 2'
+	python3 -B tools/warm.py build/overview/SheepEditLab.bin
+	python3 -B tools/warm.py build/overview/SheepOverview.bin
 
 .PHONY: edge-test
 edge-test: doctor

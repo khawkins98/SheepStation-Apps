@@ -9,14 +9,17 @@
 #include <cstring>
 #include <cstdio>
 #include "Manifest.h"
+#include "PressReview.h"
+#include <set>
 #ifndef CLASSIC_PREVIEW
 #include <Multiverse.h>
 #include "LabSave.h"
 #endif
 using namespace ClassicUI;
 struct Product {
-    std::string name,category,build,path,summary,tip,change;
+    std::string name,category,build,path,summary,tip,change,finder;
     unsigned long color;
+    const char* advice=nullptr;
     bool liked=false;
 };
 static std::vector<Product> items;
@@ -56,12 +59,12 @@ struct Report {
         saved->setSelectedRowId(p&&p->liked?id:"");
         text("detailTitle")->setText(p?p->name:"No item selected");
         text("purpose")->setText(p?p->summary:" ");
-        text("build")->setText(p?p->build:" ");
+        text("build")->setText(p?p->finder:" ");
         text("path")->setText(p?p->path:" ");
-        text("state")->setText(p?p->change:" ");
+        text("state")->setText(p?p->change+(p->advice?std::string("    ")+p->advice:""):" ");
         text("tip")->setText(p?p->tip:" ");
-        text("selection")->setText(p?p->name:"No favorites yet");
-        text("description")->setText(p?p->summary:"Choose Browse and add a favorite.");
+        text("selection")->setText(p?p->path:items.empty()?"No report open":"No favorites yet");
+        text("description")->setText(p?p->summary:items.empty()?"Open a PressCheck report.":"Choose Browse and add a favorite.");
         button("fav")->setTitle(p&&p->liked?"Unfavorite":"Add Favorite");
     }
     void populate(){
@@ -80,7 +83,11 @@ struct Report {
             for(const char* s:{p.change.c_str(),p.liked?"Yes":"-"})
                 row.cells.push_back(CellContent::MakeText(s));
             if(index/32==page)rows.push_back(row);
-            if(p.liked)likes.push_back(row);
+            if(p.liked){
+                // Favorites bring same-named files from different pages together.
+                row.cells[0]=CellContent::MakeText(p.path);
+                likes.push_back(row);
+            }
         }
         all->setRows(rows); saved->setRows(likes);
         text("count")->setText(items.empty()?"No report rows":tabs->selectedIndex()==1?
@@ -89,6 +96,20 @@ struct Report {
             current=likes.empty()?nullptr:lookup(likes[0].id);
         else if(tabs->selectedIndex()!=1&&!items.empty()&&(!current||(current-items.data())/32!=page))current=&items[page*32];
         select(current);
+    }
+    void nextReview(){
+        // Details always shows the destination, even offscreen on another page.
+        size_t start=current?current-items.data()+1:0;
+        for(size_t j=0;j<items.size();j++){
+            auto& row=items[(start+j)%items.size()];
+            if(!row.advice)continue;
+            current=&row;
+            tabs->selectTab(2);
+            populate();
+            message("Command-J for next change or risk.");
+            return;
+        }
+        message(items.empty()?"Open a report first.":"No changes or alias risks.");
     }
     void rescan(){
         FSSpec f{};short ref;LONGINT len=0;
@@ -110,6 +131,8 @@ struct Report {
         LONGINT n=len;e=FSRead(ref,&n,&data[0]);FSClose(ref);
         if(e||n!=len||!reportHeader(data)){message("Cannot read report.");return;}
         std::vector<Product> next;
+        std::set<std::string> paths;
+        int reviews=0;
         size_t pos=data.find('\r');
         while(pos!=std::string::npos && pos+1<data.size()){
             size_t end=data.find('\r',pos+1);
@@ -121,16 +144,21 @@ struct Report {
                 v[i]=line.substr(start,sep-start);start=sep+1;
             }
             if(next.size()>=4096||!reportRow(v)){message("Invalid row or too many entries.");return;}
+            if(!paths.insert(v[0]).second){message("Duplicate report path.");return;}
             Product r;
             r.path=v[0];r.name=v[0].substr(v[0].rfind(':')+1);
-            r.category=v[3];r.build=v[4];r.summary=v[1]+"   "+v[3]+" data + "+v[4]+" resource bytes";
+            r.category=v[3];r.build=v[4];r.summary=(v[2]=="Removed"?"Baseline only   ":"")+v[1]+"   "+v[3]+" data + "+v[4]+" resource bytes";
             r.change=v[2];r.tip=v[1]=="Folder"?"No file forks":v[7].substr(0,12)+" / "+v[8].substr(0,12);
-            r.color=v[1]=="Folder"?0xc49b4d:v[1]!="File"?0xa8583c:
+            r.finder=v[1]=="Folder"?"-":v[5]+" / "+v[6]+"   (hex)";
+            r.advice=pressAdvice(v[1].c_str(),v[2].c_str());
+            if(r.advice)reviews++;
+            r.color=v[2]=="Removed"?0x983f33:v[1]=="Folder"?0xc49b4d:v[1]!="File"?0xa8583c:
                     v[2]=="Original"||v[2]=="Same"?0x476988:0x457568;
             next.push_back(r);
         }
         current=nullptr;page=0;items.swap(next);
-        tabs->selectTab(0);populate(); message("Blue: file     Gold: folder     Rust: alias     Green: change");
+        text("subtitle")->setText(decimal(reviews)+" to review");
+        tabs->selectTab(0);populate(); message("Command-J for next change or risk.");
     }
     void move(int delta){
         if(page+delta<0||(page+delta)*32>=(int)items.size()){message("Reached end of list.");return;}
@@ -167,11 +195,11 @@ struct Report {
                 if(auto p=lookup(id))tile(rect,p->color);
             });
             list->onSelection([this](std::string id){
-                select(lookup(id));message("Selected manifest row.");
+                select(lookup(id));message(current&&current->advice?current->advice:"Command-J for next change or risk.");
             });
         }
         tabs->setOnTabChange([this](int tab,const std::string&){
-            populate();message(tab==1?"Favorites last until you quit PressView.":"Select a file to inspect it.");
+            populate();message(tab==1?"Favorites clear on opening a report or quitting.":"Command-J for next change or risk.");
         });
         button("fav")->setAction([this](){
             if(!current){tabs->selectTab(0);return;}

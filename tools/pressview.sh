@@ -10,7 +10,7 @@ trap 'rm -rf "$temp"' EXIT
 git -C "$sdk" archive --format=tar -o "$temp/sdk.tar" "$pin"
 tar -xf "$temp/sdk.tar" -C "$temp"
 (cd "$temp" && git init -q && git apply --whitespace=nowarn "$work/../../apps/PressView/native.patch")
-cp apps/PressView/{Enamel.beige,CMakeLists.txt,main.cpp,report.h,Manifest.h} kit/SheepKit/LabSave.h "$work/PressView/"
+cp apps/PressView/{Enamel.beige,CMakeLists.txt,main.cpp,report.h,Manifest.h} kit/SheepKit/{LabSave,PressReview}.h "$work/PressView/"
 cp tools/converted.sh "$work/"
 swift "$temp/Tools/classicui2rez.swift" "$work/PressView/Enamel.beige" "$work/PressView/Generated/PressView.r" --header "$work/PressView/Generated/ResourceIDs.h"
 cat apps/PressView/Icons.r >> "$work/PressView/Generated/PressView.r"
