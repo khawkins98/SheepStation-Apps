@@ -57,7 +57,13 @@ The outline checks file information. On release, SheepEdit checks the contents f
 
 SheepEdit highlights the current source line. A wrapped continuation has no number. Command-L follows the same carriage-return boundaries as the gutter. Command-F searches for an exact, case-sensitive match. Command-G finds the next match and Command-B finds the previous one. The status bar shows the direction and tells you when the search wraps. Save a Copy creates a new file without replacing an existing one.
 
-Scout searches up to 256 catalog entries in the current folder. Command-1
+Scout searches up to 256 catalog entries in the current folder. Click
+**Desktop** (Command-D) to search the startup disk's Desktop folder. This
+keeps the name, channel and fork filters. Finder can show desktop items
+from several disks together. Scout searches one folder at a time.
+**Folder...** (Command-O) chooses another location.
+
+Command-1
 through Command-4 choose All Files, Documents, Applications or Resources.
 Command-F selects the name field and Escape clears the text. Command-B
 requires both forks to contain data. Use the arrow keys to select a result

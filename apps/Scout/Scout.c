@@ -5,7 +5,8 @@
 #include "Forks.h"
 #include "Reveal.h"
 static Folder directory;
-enum {limit=256,pitch=20,topRow=156,Rescan=1,ExportResults,Location,ShowFile,FindQuery,ScrollResults,AllFiles,Documents,Applications,Resources,BothForks,ClearName,SaveSearch,ForgetSearch};
+static int startupDesktop;
+enum {limit=256,pitch=20,topRow=156,Rescan=1,ExportResults,Location,ShowFile,FindQuery,ScrollResults,AllFiles,Documents,Applications,Resources,BothForks,ClearName,SaveSearch,ForgetSearch,SearchDesktop};
 static short width=752,height=508;
 enum { paneWidth=234 };
 static LabPalette preview,searches;
@@ -189,16 +190,33 @@ static void refresh(void)
 {
     sampled=NULL;
     error=scan();
+    if (startupDesktop) strcpy(folder,"Desktop (startup disk)");
     filterRows();
 }
 
 static void choose(void)
 {
     OSErr e=chooseFolder(&directory,"Choose a folder to search");
-    if (!e) { refresh(); return; }
+    if (!e) { startupDesktop=0; refresh(); return; }
     if (e==userCanceledErr) strcpy(statusLine,"Folder unchanged.");
     else sprintf(statusLine,"Cannot open folder (%d).",e);
     repaint(first);
+}
+
+static void searchDesktop(void)
+{
+    /* Finder combines several volumes on its desktop. Scout scans one
+       catalog at a time. Never create a directory for a search. */
+    Folder dest;
+    OSErr e=FindFolder(-32768,kDesktopFolderType,false,&dest.vol,&dest.id);
+    if (e) {
+        sprintf(statusLine,"Desktop unavailable (%d). Folder unchanged.",e);
+        repaint(first);
+        return;
+    }
+    directory=dest;
+    startupDesktop=1;
+    refresh();
 }
 
 static void showFile(void)
@@ -303,7 +321,7 @@ static void drawSearch(unsigned long fg,unsigned long bg)
     char buf[64];
     familyBar(width,125,"Scout","File search");
     bevel(121,6,2,33,shade,1);
-    font(12,bold,fg); clipped(135,20,width-337,folder);
+    font(12,bold,fg); clipped(135,20,width-425,folder);
     font(10,0,fg);
     sprintf(buf,"This folder only    First %d entries",limit);
     label(135,35,buf);
@@ -499,6 +517,7 @@ static void action(int id){
     if(id==BothForks)filterRows();
     if(id==ClearName)edit(27);
     if(id==Location)choose();
+    if(id==SearchDesktop)searchDesktop();
     if(id==Rescan)refresh();
     if(id==ExportResults)saveResults();
     if(id==ShowFile)showFile();
@@ -520,7 +539,7 @@ static void click(Point p){
 int main(void){
     static const LabItem menu[]={
         {"Rescan",'R',Rescan},{"Export...",'S',ExportResults},{"Choose Folder...",'O',Location},
-        {"Show in Finder",'E',ShowFile},{"Find...",'F',FindQuery},
+        {"Search Desktop",'D',SearchDesktop},{"Show in Finder",'E',ShowFile},{"Find...",'F',FindQuery},
         {"All Files",'1',AllFiles},{"Documents",'2',Documents},
         {"Applications",'3',Applications},{"Resources",'4',Resources},
         {"Save Search",'K',SaveSearch},{"Remove Current Search",0,ForgetSearch},{"Toggle Both Forks",'B',BothForks},
@@ -531,7 +550,8 @@ int main(void){
     page=(height-248)/pitch;
     fieldWidth=width-353;
     if(!EditBegin(122,106,fieldWidth-10,sizeof query-1)||!EditCommands(EditAvailable))return 1;
-    if(!LabButton(Location,"Folder...",width-188,11,86)||
+    if(!LabButton(SearchDesktop,"Desktop",width-278,11,82)||
+       !LabButton(Location,"Folder...",width-188,11,86)||
        !LabButton(Rescan,"Rescan",width-94,11,82)||
        !LabButton(ClearName,"Clear",width-225,103,64)||
        !LabCheck(BothForks,"Both forks > 0",width-148,105,138)||
