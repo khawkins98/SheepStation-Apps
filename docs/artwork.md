@@ -1,6 +1,6 @@
 # Finder artwork
 
-The 15 applications ship compact Rez sources in Apps. The editable procedural designs and 36 integer-scaled PNG masters including the updater study live in SheepStation-Assets at pinned revision `68caaa221dc9199f6c660b32b632d1733db7db84`. Ordinary builds need no LFS download. The project-owned icon designs and their Rez conversions are licensed under [CC BY 4.0](../README.md#license-artwork-and-support).
+The 15 applications ship compact Rez sources in Apps. The editable procedural designs and 36 integer-scaled PNG masters including the updater study live in SheepStation-Assets at pinned revision `1ee404dc2e7605b577ff75ea2803615adbd401f8`. Ordinary builds need no LFS download. The project-owned icon designs and their Rez conversions are licensed under [CC BY 4.0](../README.md#license-artwork-and-support).
 
 ## Phase 5 shared design language
 
@@ -38,12 +38,14 @@ Use this same revision for the managed catalog illustrations. Point ASSETS_SOURC
 ```sh
 trial=$(mktemp -d)
 GIT_LFS_SKIP_SMUDGE=1 git clone --no-local --no-checkout "${ASSETS_SOURCE:?Set the local Assets path}" "$trial/art"
-GIT_LFS_SKIP_SMUDGE=1 git -C "$trial/art" checkout --detach 68caaa221dc9199f6c660b32b632d1733db7db84
+GIT_LFS_SKIP_SMUDGE=1 git -C "$trial/art" checkout --detach 1ee404dc2e7605b577ff75ea2803615adbd401f8
 git -C "$trial/art" lfs pull --include='masters/SheepDisk/**' --exclude=''
 python3 tools/artwork.py --assets "$trial/art" --check SheepDisk
 git -C "$trial/art" lfs pull
 git -C "$trial/art" lfs fsck
-for app in apps/*; do python3 tools/artwork.py --assets "$trial/art" --check "${app##*/}" || exit 1; done
+for app in $(python3 -B -c "from tools.artwork import CATALOG; print(*CATALOG)"); do
+  python3 tools/artwork.py --assets "$trial/art" --check "$app" || exit 1
+done
 python3 "$trial/art/tools/sheet.py" "$trial/sheet"
 ```
 

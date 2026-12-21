@@ -40,7 +40,7 @@ Before replacing any app, copy documents, generated scripts and downloads out of
 
 Run `make doctor`, then `make update-disc CLASSIC_SDK=/path/to/ClassicSDK` with the pinned Retro68 image available locally. This optional target builds the updater and SheepPkg and checks all 16 releases for 14 applications against the original MacBinary forks and the pins in the PowerPC binary. The normal suite remains unchanged.
 
-Use the Assets checkout at `68caaa221dc9199f6c660b32b632d1733db7db84` with the Git LFS illustrations
+Use the Assets checkout at `1ee404dc2e7605b577ff75ea2803615adbd401f8` with the Git LFS illustrations
 materialized. The default location is `../Assets/previews`. Set
 `SHEEP_PREVIEWS` for another path. The host checks the packed app illustrations
 against `updates/previews.json` before copying them to the disc. To regenerate
