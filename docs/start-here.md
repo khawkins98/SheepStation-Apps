@@ -19,7 +19,7 @@ git status -sb
 git rev-parse HEAD
 ```
 
-For new work in the private [Apps repository](https://github.com/khawkins98/SheepStation-Apps),
+For new work in the [Apps repository](https://github.com/khawkins98/SheepStation-Apps),
 fetch `origin/main` and branch from it in your own checkout. Never switch
 somebody else's worktree. Verify a reviewed commit in a fresh branch or
 detached checkout. For a release, use a fresh clone at the approved revision.
@@ -160,7 +160,7 @@ guest images, binaries and private captures outside source control. Link
 internal evidence from the private lab index. Never publish a test bundle
 or upload media as a side effect of review.
 
-[Apps #1](https://github.com/khawkins98/SheepStation-Apps/issues/1) tracks
+Issue 1 in the original Apps tracker tracks
 the first standalone candidate. [SheepStation #111](https://github.com/khawkins98/SheepStation/issues/111)
 tracks distribution and integration. A source PR need not close either.
 

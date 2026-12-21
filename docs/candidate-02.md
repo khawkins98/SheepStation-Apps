@@ -1,6 +1,6 @@
 # PowerPC suite candidate 02
 
-15 December 2026 · [Rollout tracker](https://github.com/khawkins98/SheepStation-Apps/issues/1) · local evaluation
+15 December 2026 · original Apps rollout tracker, issue 1 · local evaluation
 
 ## Identity and reproduction
 

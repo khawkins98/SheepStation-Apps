@@ -23,7 +23,7 @@ for 27% of the folder’s data bytes and 11% of its resource bytes.
 
 On macOS install Git, Make, host C and C++ compilers, Python 3.10 or later,
 hfsutils and Docker with linux/amd64 support. Start Docker. From the root
-of an authorized Apps checkout, fetch the [pinned Retro68 compiler](tools/retro68.lock)
+of an Apps checkout, fetch the [pinned Retro68 compiler](tools/retro68.lock)
 and check the host.
 
 ```sh

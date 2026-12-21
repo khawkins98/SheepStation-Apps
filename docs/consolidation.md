@@ -1,6 +1,6 @@
 # What to carry forward
 
-15 December 2026 · Local review of [Apps #1](https://github.com/khawkins98/SheepStation-Apps/issues/1) and [SheepStation #111](https://github.com/khawkins98/SheepStation/issues/111). Both issues remain open. This page maps evidence to the two checklists before any tracker edits or release review.
+15 December 2026 · Local review of issue 1 in the original Apps tracker and [SheepStation #111](https://github.com/khawkins98/SheepStation/issues/111). Both issues remain open. This page maps evidence to the two checklists before any tracker edits or release review.
 
 ## SheepStation system profile, 15 December 2026
 
