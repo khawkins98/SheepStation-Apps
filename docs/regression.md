@@ -147,7 +147,7 @@ runs the compiler without networking. Docker writes as the runner so the
 temporary checkouts can be removed. To reproduce the ownership check on Linux
 with the image cached, run `make regression DOCKER_USER="--user $(id -u):$(id -g) -e HOME=/tmp"`.
 The workflow uploads no images. It covers the portable suite and installer.
-Extended builds, private previews and guest tests remain separate.
+Extended builds, managed catalog illustrations and guest tests remain separate.
 
 ## Release rehearsal
 
@@ -164,8 +164,9 @@ Extended builds, private previews and guest tests remain separate.
    application omits its companion audio. For managed delivery follow the
    [separate build](start-here.md#2-choose-one-delivery-path) and record the
    SDK and Assets revisions. Verify the [catalog](update-feed.md) independently
-   of the wrapper's whole-disc checksum. Keep previews, licensed installers
-   and guest evidence private pending rights review.
+   of the wrapper's whole-disc checksum. Confirm that the disc contains the
+   original catalog illustrations and the current Classic SDK and Yoga notices.
+   Keep proprietary installers and raw guest evidence outside the release.
 4. On a disposable writable copy, check four offers and temporarily rename
    the second package in Finder after checking. Require a missing-file error
    and one completed install. Shut down, reboot, restore the name and check
