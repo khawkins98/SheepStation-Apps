@@ -40,7 +40,18 @@ Before replacing any app, copy documents, generated scripts and downloads out of
 
 Run `make doctor`, then `make update-disc CLASSIC_SDK=/path/to/ClassicSDK` with the pinned Retro68 image available locally. This optional target builds the updater and SheepPkg and checks all 16 releases for 14 applications against the original MacBinary forks and the pins in the PowerPC binary. The normal suite remains unchanged.
 
-Use the Assets checkout at `55a0175df40aaaedac48144a20374377062f75a6` with Git LFS previews materialized. Default location is `../Assets/previews`. Set SHEEP_PREVIEWS for another path. The five illustrated tabs are embedded in SheepPkg. The host checks the 82 by 185 RGB strip against `updates/illustrations.py` before compiling. The original artwork and packing instructions live in Assets. The host checks the packed images against `updates/previews.json`. To regenerate one, compile `swiftc updates/Previews.swift -o build/encode-preview` and pass a reviewed 1024 by 768 guest screenshot, the four crop coordinates from Assets previews/windows.json and the output path. The SheepMonitor preview still shows version 3. Keep the local support files in Installed (Cues for CueSheet, Vault for TimeCapsule and SDK License for PressView). SheepPkg itself comes with the disc. Use the extended suite at 1024 by 768 for larger application windows.
+Use the Assets checkout at `68caaa221dc9199f6c660b32b632d1733db7db84` with the Git LFS illustrations
+materialized. The default location is `../Assets/previews`. Set
+`SHEEP_PREVIEWS` for another path. The host checks the packed app illustrations
+against `updates/previews.json` before copying them to the disc. To regenerate
+them, run `python3 tools/previews.py` from the Assets checkout and update the
+pins from its `previews/resources.json` manifest after review.
+
+SheepPkg embeds the five Discover tabs from an 82 by 185 RGB strip whose digest
+is pinned in `updates/illustrations.py`. Keep the local support files in Installed
+(Cues for CueSheet, Vault for TimeCapsule and SDK License for PressView).
+SheepPkg itself comes with the disc. Use the extended suite at 1024 by 768 for
+larger application windows.
 
 1. Attach `build/update-trial/Sheep Updates.dsk` as read-only media. Copy the entire Sheep Updates folder to a writable test disk. Keep Packages beside Sheep Update.
 2. Open Sheep Update and click the sheep or Update Now. New apps start unchecked. A newer release of an installed app is checked. Select a row and click the sheep or Release Notes (Command-L). Arrows change rows and Space toggles a checkbox.

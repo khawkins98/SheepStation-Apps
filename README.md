@@ -1,6 +1,6 @@
 # SheepStation Apps
 
-Build PowerPC applications for classic Mac OS 9.2 in this private workspace.
+Build PowerPC applications for classic Mac OS 9.2.
 Run a rehearsal with CueSheet, edit a file in [SheepEdit](docs/family.md#sheepedit)
 or [investigate disk usage](docs/investigations.md) across three apps.
 
@@ -145,3 +145,23 @@ Use [offline guest tests](docs/guest-test.md) to check playback and
 [regression checks](docs/regression.md#host-checks) to compare clean builds.
 Keep work on feature branches until explicit approval for a squash merge.
 These instructions do not authorize a public release.
+
+## License, artwork and support
+
+Copyright 2026 Ken Hawkins and the SheepStation contributors. Project-owned
+source code is licensed under the GNU General Public License, version 2 or,
+at your option, any later version. See [LICENSE](LICENSE). Third-party code
+retains its own terms. PressView uses Classic SDK and Yoga. See their
+[license notices](apps/PressView/SDK-LICENSE).
+
+The original application, document and volume icon artwork, including the
+Rez resources that encode it, is licensed under
+[Creative Commons Attribution 4.0 International](https://creativecommons.org/licenses/by/4.0/).
+Credit “SheepStation project,” link to the license and indicate modifications.
+The SheepStation name and logo are trademarks of Ken Hawkins. The artwork
+license grants no trademark rights.
+
+The software is provided as is, without warranty. You assume the risk of
+using it. The GPL limits liability as described in sections 11 and 12,
+subject to applicable law. Support is voluntary and comes with no promised
+response or fix.

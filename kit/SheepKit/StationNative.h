@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 /* Mixed Mode stub from SheepStation Guest Tools sheepstation_settings.c.
    Two C-stack pointers, 32-bit result. The host only returns registers.
