@@ -418,7 +418,7 @@ their bounds and the menu labels. Check that Stop stays in view.
 | Launch at 640 × 480. Quit without touching the palettes and launch at 1024 × 768. | Transfer Info starts closed, leaving Status and the instructions visible. On the wide desktop it opens beside the queue. Rate Meter stays closed. |
 | At 640 × 480 show Transfer Info with Command-J and relaunch. | It reopens even though it overlaps the queue. |
 | At 640 × 480 show Transfer Info, close it with the close box and relaunch at 1024 × 768. | It stays closed even though it would fit. |
-| At 1024 × 768 drag Transfer Info to the far right. Relaunch there, then at 640 × 480. | It first returns to the saved position, then opens at the small desktop default with a reachable title bar. |
+| At 1024 × 768 drag Transfer Info down near the bottom-right corner and record its bounds. Relaunch there, then at 640 × 480. | It first returns to the saved position, then opens at the small desktop default with a reachable title bar. |
 | At 640 × 480 put a disposable plain text file named `SheepFetch Transfer Prefs` in the guest Preferences folder before launch. Show Transfer Info and relaunch. | The window works for the session. It starts closed again and the unrelated file remains intact. |
 | At 640 × 480 show Transfer Info, show and hide Rate Meter and switch to Finder and back. | Transfer Info returns above the queue. Rate Meter stays hidden. |
 
