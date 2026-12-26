@@ -36,7 +36,7 @@ def measure(size, rgb):
     require(size in (SMALL, WIDE), 'unexpected desktop size')
     require(len(rgb) == width * height * 3, 'incomplete RGB frame')
     # Separate RGB triples so a colour cannot match across pixel boundaries.
-    # All four sampled colours have three nonzero channels.
+    # All sampled colours have three nonzero channels.
     buf = bytearray(width * height * 4)
     for channel in range(3):
         buf[channel::4] = rgb[channel::3]
@@ -52,28 +52,37 @@ def measure(size, rgb):
 
     require(pixels(b'\xe1\xe7\xee', x+4, y+91, 127, 179) >= 19000,
             'queue sidebar missing or covered')
+    require(pixels(b'\x17\x21\x39', x+148, y+116, 179, 18) >= 150,
+            'empty queue prompt missing or covered')
     blue = b'\x35\x4e\x6b'
     count = buf.count(blue)
     origin = None
-    if count:
-        # A partial or differently coloured frame is ambiguous. Allow for
-        # the heading text and pointer within the 248 by 24 blue rectangle.
-        require(5300 <= count <= 5952, 'partial or ambiguous Transfer Info')
-        start = buf.find(blue)
-        top, left = divmod(start // 4, width)
-        require(left+248 <= width and 48 <= top <= height-254
-                and pixels(blue, left, top, 248, 24) == count,
-                'Transfer Info outside usable bounds or obscured')
+    # Ignore a few stray pixels elsewhere. Find the top by a short run
+    # and the left edge by a complete row, allowing a pointer in row one.
+    if count > 16:
+        row = buf.find((blue + b'\0') * 248)
+        require(row >= 0, 'partial Transfer Info heading')
+        top = buf.find((blue + b'\0') * 17) // (4*width)
+        left = (row // 4) % width
+        # fitView in PaletteLayout.h reserves space around the content.
+        require(8 <= left <= width-248-8 and 48 <= top <= height-254-24,
+                'Transfer Info outside usable bounds')
+        heading = pixels(blue, left, top, 248, 24)
+        require(heading >= 5300 and count-heading <= 16,
+                'partial or ambiguous Transfer Info')
+        require(pixels(b'\xff\xff\xff', left, top+24, 248, 230) >= 55000
+                and pixels(b'\x17\x21\x39', left+4, top+29, 230, 27) >= 120,
+                'empty Transfer Info body missing or covered')
         origin = (left, top)
     columns = 580 if size == WIDE else (230 if origin else 480)
     require(pixels(b'\xd5\xd9\xde', x+133, y+70, columns, 19) >= columns*16,
             'queue headings missing or covered')
     chart = buf.count(b'\xe9\xef\xf3')
-    if chart:
-        require(size == SMALL and chart >= 6600
-                and pixels(b'\xe9\xef\xf3', 23, 397, 230, 33) == chart,
+    if chart > 16:
+        graph = pixels(b'\xe9\xef\xf3', 23, 397, 230, 33)
+        require(size == SMALL and graph >= 6600 and chart-graph <= 16,
                 'partial or misplaced Rate Meter')
-    return origin, bool(chart)
+    return origin, chart > 16
 
 
 def check(frames):

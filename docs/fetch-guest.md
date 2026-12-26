@@ -35,7 +35,7 @@ quit and shut down from Finder. Restart at the indicated size.
 | `closed.png` | Click the Transfer Info close box. Confirm the whole queue is visible. |
 | `wideHidden.png` | Restart at 1024 × 768 and open SheepFetch. |
 | `wideShow.png` | Press Command-J. |
-| `wideMoved.png` | Drag Transfer Info down near the bottom right, clear of the queue and Control Strip. Put its blue heading below y = 400. |
+| `wideMoved.png` | Drag Transfer Info down near the bottom right, clear of the queue and Control Strip. Aim for the top left of its blue heading at x = 760 and y = 450. |
 | `wideRestored.png` | Relaunch and leave the palette where it opens. |
 | `shrunk.png` | Restart at 640 × 480 and open SheepFetch. Check that you can reach the palette title bar. |
 
@@ -49,13 +49,18 @@ python3 tests/fetch_guest.py "${captures:?Set the capture directory}"
 
 A successful run prints eleven JSON records with image hashes, desktop sizes,
 Transfer Info content origins and Rate Meter visibility. A null origin means
-the checker found no blue heading. Compare the moved and restored origins.
-They should match exactly. The last origin should match the first Show.
+the checker found no visible Transfer Info heading. The moved and restored
+origins should match exactly. The last origin should match the first Show.
 
-The checker measures the [queue](../apps/SheepFetch/Fetch.c) and
-[palette colours and geometry](../apps/SheepFetch/Views.h). A changed drawing,
-occlusion or scaled capture can also cause failure. Inspect the named frame
-before diagnosing a regression. Pixels alone cannot prove which app ran,
+If the checker stops, check that “Open a trusted source” is visible in the
+[queue](../apps/SheepFetch/Fetch.c). When Transfer Info is open, keep its
+[heading and white body](../apps/SheepFetch/Views.h) unobscured. On the wide
+desktop, the [placement limits](../kit/SheepKit/PaletteLayout.h) allow a
+moved content origin from x = 750 to 768 and y = 400 to 490 for this test.
+
+A changed drawing, occlusion or scaled capture can also cause failure.
+Inspect the named frame before diagnosing a regression.
+Pixels alone cannot prove which app ran,
 which commands you issued or whether text was legible. Record those observations
 and the verified build in the [run record](regression.md#per-run-record).
 Shut down and recheck the disc digest.
