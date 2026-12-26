@@ -43,6 +43,7 @@ for digest in old_vault:
     assert digest.encode() in capsule
 for old in (
     *old_vault,
+    'a29b86692a17bf0abe523c9f9aa23ef6a8d37d7e61793b7d1dcdeb17044585c6',
     # Previous versions from 4ba91f9.
     '374577a5f7725274a69547d948bb58e1b13c2fdd863d5b925f092c0c89cd096e',
     '1a147ac989112112c02308eda67879cc979ddcef370742bd630d4d6c2865c279',
@@ -143,7 +144,7 @@ for key, size in [(b'ICN#',256),(b'icl4',512),(b'icl8',1024),
 versions = {
     'SheepMonitor': 7, 'SheepDisk': 8, 'SheepEdit': 6, 'SheepShell': 5,
     'SheepCommander': 7, 'SheepArchive': 8, 'SheepFetch': 10, 'Scout': 6,
-    'ScriptDeck': 7, 'WaveDeck': 5, 'CueSheet': 7, 'PressCheck': 5,
+    'ScriptDeck': 7, 'WaveDeck': 6, 'CueSheet': 7, 'PressCheck': 5,
     'PressView': 3, 'TimeCapsule': 8,
 }
 assert set(versions) == (set(APPS) - {'SheepPkg'}) | {'PressView'}

@@ -48,8 +48,8 @@ releases = [
     ('ScriptDeck.shp', 'ScriptDeck', b'ScD1', 7,
      'Run saved text from SheepEdit.',
      'Review the file before pressing Command-R. Press Command-L to return to a reported error line.'),
-    ('WaveDeck.shp', 'WaveDeck', b'WvDk', 5,
-     'Save a selection for CueSheet.',
+    ('WaveDeck.shp', 'WaveDeck', b'WvDk', 6,
+     'Save a WAV without a format menu.',
      'Listen to the selection, then press Command-S to save a new WAV and add it to your show.'),
     ('CueSheet.shp', 'CueSheet', b'CuSh', 7,
      'Add a clip from WaveDeck.',
@@ -91,6 +91,8 @@ previous = [
 
 # Installed receipts from the last family trial (8b1eebd).
 history = [(name, 1, size, digest) for name, size, digest in previous] + [
+    # WaveDeck before the single-format save dialog (5ce0606).
+    ('WaveDeck', 5, 105325, 'a29b86692a17bf0abe523c9f9aa23ef6a8d37d7e61793b7d1dcdeb17044585c6'),
     # Local receipts from the desktop window catalog at 4ba91f9.
     ('SheepDisk', 7, 161445, '374577a5f7725274a69547d948bb58e1b13c2fdd863d5b925f092c0c89cd096e'),
     ('SheepEdit', 5, 122351, '1a147ac989112112c02308eda67879cc979ddcef370742bd630d4d6c2865c279'),
