@@ -88,6 +88,15 @@ if(BUILD_FIRST_APP)
     target_link_libraries(SheepCount LabKit)
 endif()
 
+option(BUILD_NATIVE_PHOTO "Build the standalone PowerPC photo editor" OFF)
+if(BUILD_NATIVE_PHOTO)
+    add_application(NativePhoto examples/NativePhoto/NativePhoto.c
+                    examples/NativePhoto/port.c examples/NativePhoto/NativePhoto.r
+                    TYPE APPL CREATOR NPh9)
+    target_compile_options(NativePhoto PRIVATE -ffp-contract=off -fno-builtin-sqrt)
+    target_link_libraries(NativePhoto SheepKit MathLib)
+endif()
+
 # A fresh token ties the guest result to this invocation of tools/ppc_probe.py.
 if(DEFINED PPC_PROBE_ID)
     if(NOT PPC_PROBE_ID MATCHES "^[0-9a-f]+$")

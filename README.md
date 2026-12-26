@@ -7,6 +7,8 @@ or [investigate disk usage](docs/investigations.md) across three apps.
 - **Try the apps.** [Install the suite](#install-the-suite) on a disposable
   Mac OS 9.2.2 guest, then pick a task in the [family guide](docs/family.md#first-use).
   If someone sent you a build, [verify it first](#verify-and-develop).
+- **Edit a bitmap locally.** [NativePhoto](docs/native-photo.md) blends two BMPs
+  and saves a full-resolution copy on the PowerPC.
 - **Build your first app.** The [SheepKit tutorial](docs/first-app.md)
   takes you from a fresh clone to a working counter and verified disc
   without building the suite.

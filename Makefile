@@ -12,6 +12,9 @@ package: build
 verify:
 	python3 tools/verify.py out
 test:
+	@mkdir -p build
+	cc -std=c11 -Wall -Wextra -Werror -ffp-contract=off tests/native_photo.c examples/NativePhoto/port.c -lm -o build/native_photo
+	build/native_photo
 	python3 tests/volume_icons.py
 	python3 -B tests/test_fetch_guest.py
 	python3 -B tests/test_disk_guest.py
@@ -178,3 +181,13 @@ first-app: doctor
 		-DCMAKE_TOOLCHAIN_FILE=/Retro68-build/toolchain/powerpc-apple-macos/cmake/retroppc.toolchain.cmake \
 		-DCMAKE_BUILD_TYPE=Release && cmake --build build --parallel 2 --target SheepCount_APPL'
 	python3 -B tools/first_app.py
+
+.PHONY: native-photo
+native-photo: doctor
+	@mkdir -p build/native-photo
+	docker run --rm --pull=never --platform linux/amd64 --network=none \
+		-v "$(CURDIR):/src:ro" -v "$(CURDIR)/build/native-photo:/src/build" \
+		-w /src "$(IMAGE)" sh -ec 'cmake -S . -B build -DBUILD_NATIVE_PHOTO=ON \
+		-DCMAKE_TOOLCHAIN_FILE=/Retro68-build/toolchain/powerpc-apple-macos/cmake/retroppc.toolchain.cmake \
+		-DCMAKE_BUILD_TYPE=Release && cmake --build build --parallel 2 --target NativePhoto_APPL'
+	python3 -B tools/first_app.py --native-photo

@@ -564,3 +564,20 @@ fork-preserving read-only test disc. Keep captures local.
 4. Cover and expose the field. Check the same corner again, switch back to
    buffered drawing and quit. Record the OS, theme, depth and any differences.
    See the [coordinate example](classic-practice.md#check-all-four-edges-of-an-inset-drawing).
+
+## NativePhoto standalone editor
+
+Use the [standalone build and guest instructions](native-photo.md).
+Record input hashes before launch. Test on a compact desktop with no
+network or helper. Use a 1200 × 720 24-bit photo and a matching V5 alpha
+layer. Repeat with an odd-width image to exercise row padding.
+
+1. Cancel Open, then open the photo. Check color order and orientation.
+   Reject a wrong-size layer and confirm the current photo is unchanged.
+2. Add the alpha layer. Set brightness to +10 and opacity to 90%.
+   Toggle Grayscale. Undo, redo and undo again. Toggle Original and save
+   a new copy. Compare all output pixels with a full-size reference.
+3. Try opening a truncated BMP. Confirm the previous edit still displays.
+   Reopen the saved image. The fitted view should match the edited preview.
+4. Make a change and cancel quitting. Try replacing the saved copy.
+   Check its hash, undo the edit and quit. Verify original hashes.
