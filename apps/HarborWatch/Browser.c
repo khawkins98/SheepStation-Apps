@@ -18,7 +18,7 @@ void *memset(void *dst,int c,unsigned long n){
     return dst;
 }
 #define EXPORT __attribute__((visibility("default")))
-EXPORT void initGame(unsigned seed){makeShot();start(seed);}
+EXPORT void initGame(unsigned seed){makeSounds();start(seed);}
 EXPORT void playCommand(int id,unsigned seed){act(id,seed);}
 EXPORT void keyGame(int key,unsigned seed){keyPress(key,seed);}
 EXPORT void tap(int x,int y){point(x,y);}
@@ -27,10 +27,11 @@ EXPORT int render(void){paintGame();return flash;}
 EXPORT int canPlay(int id){return enabled(id);}
 EXPORT const char *primary(void){return advanceText();}
 EXPORT const char *statusText(void){return notice;}
-EXPORT unsigned fired(void){return shotNumber;}
-EXPORT void stepShot(unsigned ticks){if(flash)animateShot(ticks);}
-EXPORT int silent(void){return shotMuted;}
+EXPORT unsigned sequence(void){return effectNumber;}
+EXPORT void stepEffect(unsigned ticks){if(flash)animateEffect(ticks);}
+EXPORT int kind(void){return effect;}
+EXPORT int silent(void){return soundMuted;}
 EXPORT const char *soundLabel(void){return soundText();}
-EXPORT const short *samples(void){return shotPCM;}
-EXPORT int frameCount(void){return ShotFrames;}
+EXPORT const short *samples(void){return clips[effect].pcm;}
+EXPORT int frameCount(void){return clips[effect].frames;}
 EXPORT int sampleRate(void){return ShotRate;}

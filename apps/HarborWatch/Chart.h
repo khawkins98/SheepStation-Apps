@@ -39,10 +39,15 @@ static void cloud(int x,int y,int n,int lit){
     fill(x+7,y+21,3,2,Sun);fill(x+7,y+5,11,12,lit?SignalRed:0x433d61);
     integer(x+9,y+15,10,Snow,n);
 }
+#include "Shot.h"
+#include "Breakwater.h"
 static void terrain(int col,int row){
     int i=indexAt(col,row),x=X0+col*24,y=Y0+row*24;
     int a=(col*31+row*13+row*col*7)%29;
     int coast=beach[row],tower=atLight(col,row);
+    int tide=flash&&effect==SurfFX;
+    int distance=tide?crest(y+12)-x-12:0;
+    const Voyage *view=tide&&distance<0?&beforeTide:&game;
     if(col<coast){
         unsigned blue=col==coast-1?0x379b9c:col>=4?0x247d8c:col>=2?0x226886:Deep;
         fill(x,y,24,24,blue);
@@ -56,13 +61,14 @@ static void terrain(int col,int row){
                 fill(x+edge-3,y+4*j,3,4,Foam);
             }
         }
+        if(tide)wash(x,y,0);
         return;
     }
     unsigned grass=a<10?0x80a76b:a<21?0x88af70:0x92b573;
-    fill(x,y,24,24,game.wet[i]?grass:0xe9ce87);
-    fill(x,y,1,24,game.wet[i]?0x719765:0xd9b970);
-    fill(x,y,24,1,game.wet[i]?0x719765:0xd9b970);
-    fill(x+5+a%9,y+6+a%12,3,2,game.wet[i]?0x628e56:0xe2ba65);
+    fill(x,y,24,24,view->wet[i]?grass:0xe9ce87);
+    fill(x,y,1,24,view->wet[i]?0x719765:0xd9b970);
+    fill(x,y,24,1,view->wet[i]?0x719765:0xd9b970);
+    fill(x+5+a%9,y+6+a%12,3,2,view->wet[i]?0x628e56:0xe2ba65);
     if(col==coast)fill(x,y,3,24,0xdac581);
     if((col>=16||row==0||row==12)&&a%3!=0){
         int b=x+5+a%8;
@@ -72,9 +78,13 @@ static void terrain(int col,int row){
             fill(b-2*r,y+3+3*r,2+r,3,0x43835d);
         }
     }
-    if(game.wall[i])stone(x,y);
-    if(tower)lighthouse(x,y,game.lit[tower-1]);
-    if(!tower&&!game.wall[i]&&game.wet[i]){
+    if(view->wall[i]){
+        if(flash&&effect==MasonryFX&&!past[depth-1].wall[i])settle(x,y,flash-1);
+        else stone(x,y);
+    }
+    if(tide&&game.wet[i])wash(x,y,1);
+    if(tower)lighthouse(x,y,view->lit[tower-1]);
+    if(!tower&&!view->wall[i]&&view->wet[i]&&(!tide||distance>150)){
         for(int k=0;k<2;k++){
             int dx=magnitude(col-lights[k].x),dy=magnitude(row-lights[k].y);
             if((dx==2&&dy<=1)||(dy==2&&dx<=1)){
@@ -85,11 +95,11 @@ static void terrain(int col,int row){
         }
     }
 }
-#include "Shot.h"
+
 static void chart(void){
     for(int row=0;row<Rows;row++)for(int col=0;col<Cols;col++)terrain(col,row);
     for(int i=0;i<game.count;i++){
-        Squall s=flash&&flash<=FlightTicks?past[depth-1].squall[i]:game.squall[i];
+        Squall s=flash&&effect==CannonFX&&flash<=FlightTicks?past[depth-1].squall[i]:game.squall[i];
         if(!s.active)continue;
         int x=X0+24*s.hit.x,y=Y0+24*s.hit.y;
         int target=aiming&&game.phase==Signal&&game.shots&&inBurst(&s,aimX,aimY)&&aimX<beach[aimY];
@@ -98,6 +108,15 @@ static void chart(void){
             fill(x+10,y+1,13,14,target?Pine:SignalRed);
             integer(x+13,y+12,10,Snow,i+1);
         }else{
+            if(flash&&effect==SurfFX){
+                int d=crest(y+12)-x-12;
+                if(d<0){
+                    fill(x+10,y+1,13,14,SignalRed);
+                    integer(x+13,y+12,10,Snow,i+1);
+                    continue;
+                }
+                if(d<126&&beforeTide.wall[indexAt(s.hit.x,s.hit.y)])crumble(x,y,d/7);
+            }
             fill(x+3,y+10,18,4,SignalRed);fill(x+10,y+3,4,18,SignalRed);
             fill(x+9,y+9,6,6,Sun);
         }

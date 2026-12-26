@@ -75,7 +75,13 @@ static void overlayCard(void){
     }
 }
 static void paintGame(void){
-    fill(0,0,Width,Height,surfaceColor());
+    /* Each terrain cell repaints itself. Clearing the whole chart first
+       exposes a blank band during QuickDraw animation on slower Macs. */
+    unsigned surface=surfaceColor();
+    fill(0,36,Width,Y0-36,surface);
+    fill(0,Y0,X0,BH,surface);
+    fill(X0+BW,Y0,Width-X0-BW,BH,surface);
+    fill(0,Y0+BH,Width,Height-Y0-BH,surface);
     fill(0,0,Width,35,Night);fill(0,34,Width,2,0x4ea899);
     lighthouse(13,5,1);
     say(45,23,16,1,Snow,"Harbor Watch");
@@ -90,7 +96,7 @@ static void paintGame(void){
     say(467,22,10,1,Mint,"SCORE");integer(529,24,16,Snow,game.score);
     chartFrame(10,44,BW+4,BH+4,0x636977);chartFrame(11,45,BW+2,BH+2,Night);
     chart();panel();
-    if(overlay||game.phase>=Won)overlayCard();
+    if(overlay||(game.phase>=Won&&!flash))overlayCard();
     fill(11,367,598,1,0x7d838a);
     say(13,384,11,1,textColor(),overlay==Instructions?"Click the chart to return.":overlay==Confirm?
         "Press Escape to cancel.":notice);

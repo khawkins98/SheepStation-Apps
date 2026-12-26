@@ -2,8 +2,39 @@
 #include <stdio.h>
 #include "../apps/HarborWatch/Watch.h"
 
+/* Check the same paint calls that go to QuickDraw and the canvas. */
+static unsigned surfaceColor(void){return 0xeeeeee;}
+static unsigned textColor(void){return 0;}
+static void fill(int x,int y,int w,int h,unsigned color){
+    (void)color;
+    assert(x>=0&&y>=0&&w>=0&&h>=0&&x+w<=Width&&y+h<=Height);
+}
+static void say(int x,int y,int size,int strong,unsigned color,const char *s){
+    (void)size;(void)strong;(void)color;(void)s;
+    assert(x>=0&&x<Width&&y>=0&&y<Height);
+}
+#include "../apps/HarborWatch/Chart.h"
+#include "../apps/HarborWatch/Panel.h"
+
+static void paintThrough(int last){
+    for(int tick=0;tick<=last;tick++){
+        animateEffect(tick);
+        paintGame();
+    }
+}
+
 static void controls(void){
-    makeShot();
+    makeSounds();
+    for(int k=MasonryFX;k<=SurfFX;k++){
+        HarborClip clip=clips[k];
+        int peak=0;
+        for(int i=0;i<clip.frames;i++){
+            int amp=magnitude(clip.pcm[2*i]);
+            assert(clip.pcm[2*i]==clip.pcm[2*i+1]);
+            if(amp>peak)peak=amp;
+        }
+        assert(peak>1000&&peak<32767&&clip.pcm[2*clip.frames-1]==0);
+    }
     int boom=0,splash=0;
     for(int i=0;i<ShotFrames;i++){
         assert(shotPCM[2*i]==shotPCM[2*i+1]);
@@ -13,9 +44,9 @@ static void controls(void){
     assert(boom>splash&&splash>0&&shotPCM[2*ShotFrames-1]==0);
     start(1);
     keyPress('m',1);
-    assert(*soundText()&&shotMuted);
+    assert(*soundText()&&soundMuted);
     act(ToggleSound,1);
-    assert(!shotMuted);
+    assert(!soundMuted);
     assert(*advanceText()&&!enabled(Undo));
     keyPress('?',1);
     assert(overlay==Instructions&&!enabled(Rotate));
@@ -26,17 +57,22 @@ static void controls(void){
     for(int i=0;i<3;i++)keyPress('R',1);
     keyPress(' ',1);
     assert(game.lit[0]&&game.placed==1);
+    assert(effect==MasonryFX&&effectNumber==1&&flash);
+    selectCell(8,3);
+    assert(effectNumber==1);
+    paintThrough(StoneTicks);
+    assert(!flash);
     point(X0+11*Tile,Y0+9*Tile);
     assert(game.lit[1]&&!enabled(Rotate));
     keyPress(13,1);
     keyPress(' ',1);
     assert(flash&&game.score>0&&game.shots==2);
-    assert(shotNumber==1);
+    assert(effectNumber==3&&effect==CannonFX);
     selectCell(10,3);
-    assert(shotNumber==1);
-    animateShot(FlightTicks);
+    assert(effectNumber==3&&effect==CannonFX);
+    paintThrough(FlightTicks);
     assert(flash==FlightTicks+1);
-    animateShot(ShotTicks);
+    animateEffect(ShotTicks);
     assert(!flash);
     keyPress('z',1);
     assert(!flash&&game.score==0&&game.shots==3);
@@ -49,8 +85,13 @@ static void controls(void){
     act(Advance,1);
     act(Advance,1);
     assert(!enabled(Undo)&&game.phase==Report);
+    assert(effect==SurfFX&&beforeTide.phase==Signal&&flash);
+    act(ToggleSound,1);
+    paintThrough(SurfTicks-1);
+    assert(flash==SurfTicks&&soundMuted);
+    act(ToggleSound,1);
     act(Advance,1);
-    assert(!enabled(Undo)&&game.tide==2);
+    assert(!enabled(Undo)&&game.tide==2&&!flash);
 }
 
 int main(void){

@@ -6,16 +6,18 @@ that floods costs one unit per tide. Take your time. The sea waits for you.
 ## Play your first tide
 
 1. **Close the gaps.** Click the brown **+** on the left side of each stone
-   ring. Your pieces can overlap old stone. When a ring closes, its land turns
-   gold and the lighthouse lights up.
+   ring. New stones drop into place with a clunk. You can overlap old stone.
+   When a ring closes, its land turns gold and the lighthouse lights up.
 2. **Choose Launch flares.** You get one flare plus one for each lit tower.
    Aim between two nearby clouds and click the sea. One flare clears every
    cloud in the highlighted three-by-three square. Each cloud's number shows
    which red mark it will hit if you leave it alone. Watch the flare arc
    from the nearest signal cannon. Press **M** or click **Sound on** to
-   mute the boom and splash. Press **M** again to restore sound.
+   mute all effects. Press **M** again to restore sound.
 3. **Choose Take tide.** The remaining clouds break their marked stones.
-   Check the report for lost fuel. Choose **Next tide** to repair the damage.
+   Watch the wave cross the chart. Gold ground stays dry. Red crosses mark
+   strikes. Check the report for lost fuel. Choose **Next tide** to repair
+   the damage.
 
 Use **R** to rotate a piece and **Z** to undo a placement or shot. You can
 even undo **Launch flares** until you take the tide. To play by keyboard,
