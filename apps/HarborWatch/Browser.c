@@ -28,7 +28,7 @@ EXPORT int render(void){paintGame();return flash;}
 EXPORT int readyToLaunch(void){return launchReady();}
 EXPORT int canPlay(int id){return enabled(id);}
 EXPORT const char *primary(void){return advanceText();}
-EXPORT const char *statusText(void){return notice;}
+EXPORT const char *statusText(void){return liveNotice();}
 EXPORT unsigned sequence(void){return effectNumber;}
 EXPORT void stepEffect(unsigned ticks){if(flash)animateEffect(ticks);}
 EXPORT int kind(void){return effect;}

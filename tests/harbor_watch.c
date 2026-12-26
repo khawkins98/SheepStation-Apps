@@ -142,33 +142,51 @@ static void fleetCombat(void){
 
 static void checkSprites(void){
     const struct {const char *const *rows; int w, h;} sheets[]={
-        {spriteLightLit,24,24},{spriteLightOpen,24,24},{spriteCrest,22,22},
+        {spriteLightLit,28,30},{spriteLightOpen,28,30},{spriteCrest,22,22},
         {spriteMiniLightLit,16,18},{spriteMiniLightOpen,16,18},
-        {spriteShipLight,24,24},{spriteShipHeavy,24,24},{spriteCannon,24,24},
-        {spritePineA,18,20},{spritePineB,18,20},{spriteRock,16,14},
-        {spriteLanternLit,12,18},{spriteLanternOut,12,18},
-        {spriteBallOn,13,13},{spriteBallOff,13,13},{spriteCompass,28,28}
+        {spriteShipLight,26,24},{spriteShipHeavy,26,24},{spriteCannon,26,22},
+        {spritePineTall,18,22},{spritePineBroad,20,20},{spritePineTwin,22,20},
+        {spriteCrater,24,24},{spriteRock,18,16},
+        {spriteLanternLit,14,20},{spriteLanternOut,14,20},
+        {spriteBallOn,13,13},{spriteBallOff,13,13},{spriteCompass,30,30}
     };
     for(unsigned s=0;s<sizeof(sheets)/sizeof(sheets[0]);s++)
         for(int r=0;r<sheets[s].h;r++)
             assert((int)strlen(sheets[s].rows[r])==sheets[s].w);
-    /* Paint every visual state including mixed LIT/OPEN, hover reticles,
-       round 4 armored smoke, animations, overlays, and end screens. */
+    /* Regression checks: incoming volley masking/skip, 1x1 rotate disable,
+       context-accurate Undo notices, and full paint-bounds coverage. */
     start(7);
+    game.plan[0]=3;
+    assert(!enabled(Rotate));
+    game.plan[0]=0;
+    assert(enabled(Rotate));
     aim(8,3);paintGame();
     aim(10,3);paintGame();
     selectCell(8,3);
     assert(game.lit[0]&&!game.lit[1]);
     aim(11,9);paintGame();
     selectCell(11,9);paintGame();
+    act(Advance,1);
+    act(Undo,1);
+    assert(game.phase==Build&&game.placed==2&&strstr(notice,"Returned to build"));
     game.roundNo=4;forecast(&game);
     selectCell(8,3);selectCell(11,9);act(Advance,1);
     Raider *heavy=&game.fleet[game.count-1];
+    aim(0,0);paintGame(); /* zero-hit muted reticle */
     aim(heavy->pos.x,heavy->pos.y);paintGame();
     selectCell(heavy->pos.x,heavy->pos.y);
     paintThrough(ShotTicks);
+    act(Undo,1);
+    assert(game.phase==Signal&&strstr(notice,"Shot undone"));
+    selectCell(heavy->pos.x,heavy->pos.y);
+    paintThrough(ShotTicks);
     aim(heavy->pos.x,heavy->pos.y);paintGame();
-    act(Advance,1);paintThrough(VolleyTicks);
+    act(Advance,1);
+    assert(incoming()&&strcmp(advanceText(),"Skip volley")==0);
+    assert(strcmp(liveNotice(),"Enemy ships are firing at the numbered targets.")==0);
+    act(Advance,1); /* Skip volley must reveal Report, not jump to next round. */
+    assert(!flash&&!incoming()&&game.phase==Report);
+    assert(strcmp(advanceText(),"Next round")==0);
     paintGame();
     act(Guide,1);paintGame();keyPress(27,1);
     act(NewVoyage,1);paintGame();keyPress(27,1);

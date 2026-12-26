@@ -59,7 +59,7 @@ static unsigned idle(void){
     if(flash){
         int previous=flash;
         animateEffect(TickCount()-effectAt);
-        if(effect==VolleyFX&&previous<=SalvoHit&&!incoming())LabRefresh();
+        if((effect==VolleyFX&&previous<=SalvoHit&&!incoming())||!flash)syncGame();
         else if(previous!=flash)LabInvalidate(X0,Y0,BW,BH);
         if(!flash)silence();
     }

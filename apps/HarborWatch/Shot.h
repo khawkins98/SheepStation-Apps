@@ -1,20 +1,22 @@
 #pragma once
-/* Wheeled iron coastal gun on the seaward side of each tower. The nearer
-   gun recoils. Clip sparks at chart edges for outermost sea targets. */
+/* Wheeled iron coastal gun on the seaward side of each lit tower (or the
+   north battery when both lights are open). The firing gun recoils. */
 static void particle(int x,int y,int r,unsigned color){
     if(x-r>=X0&&x+r<X0+BW&&y-r>=Y0&&y+r<Y0+BH)
         fill(x-r,y-r,2*r+1,2*r+1,color);
 }
 static void guns(void){
-    int tick=flash-1,side=burstY>6;
+    int tick=flash-1;
+    int side=game.lit[0]!=game.lit[1]?game.lit[1]:(burstY>6);
     int tx=X0+burstX*Tile+12,ty=Y0+burstY*Tile+12;
     int mx=0,my=0;
     for(int i=0;i<2;i++){
+        int drawGun=game.lit[i]||(!game.lit[0]&&!game.lit[1]&&i==0);
         int kick=flash&&i==side&&tick<9?(9-tick)/2:0;
-        int gx=X0+(lights[i].x-1)*Tile+2+kick;
-        int gy=Y0+lights[i].y*Tile+1;
-        blitChart(gx,gy,24,24,spriteCannon);
-        if(i==side){mx=gx+1;my=gy+9;}
+        int gx=X0+(lights[i].x-1)*Tile+kick;
+        int gy=Y0+lights[i].y*Tile+2;
+        if(drawGun)blitChart(gx,gy,26,22,spriteCannon);
+        if(i==side){mx=gx+1;my=gy+7;}
     }
     if(!flash)return;
     if(tick<15){

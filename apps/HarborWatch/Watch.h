@@ -14,9 +14,16 @@ static const char *phases[]={"Build","Cannons","Battle report","Dawn","Lights ou
 static int launchReady(void){
     return overlay==Map&&game.phase==Build&&game.placed==2;
 }
+static const char *liveNotice(void){
+    if(overlay==Instructions)return "Click the chart to return.";
+    if(overlay==Confirm)return "Press Escape to cancel.";
+    if(incoming())return "Enemy ships are firing at the numbered targets.";
+    return notice;
+}
 static const char *advanceText(void){
     if(overlay==Instructions)return "Back to map";
     if(overlay==Confirm)return "Start over";
+    if(incoming())return "Skip volley";
     if(game.phase==Build)return "Fire cannons";
     if(game.phase==Signal)return game.cleared==game.count?"Secure harbor":"End turn";
     return game.phase==Report?"Next round":"Play again";
@@ -26,7 +33,7 @@ static int enabled(int id){
     if(id==Guide||id==NewVoyage)return !overlay;
     if(overlay||game.phase>=Report)return 0;
     if(id==Undo)return depth>0;
-    return id==Rotate&&game.phase==Build&&game.placed<2;
+    return id==Rotate&&game.phase==Build&&game.placed<2&&game.plan[game.placed]!=3;
 }
 static void start(unsigned seed){
     beginVoyage(&game,seed);
@@ -45,10 +52,11 @@ static void selectCell(int x,int y){
     if(!playAt(&game,x,y)){
         if(game.phase==Build)
             notice=game.placed==2?"Both pieces placed. Fire cannons or Undo.":"Fit on grass or stone. Add at least one tile and keep the lights clear.";
-        else notice=!game.shots||game.cleared==game.count?"Advance to see the result.":"Aim at water within one square of a ship.";
+        else notice=game.cleared==game.count?"Fleet sunk! Choose Secure harbor to score unused shots.":
+                    !game.shots?"Out of shots. End turn or undo your last shot.":"Aim at water within one square of a ship.";
         return;
     }
-    past[depth++]=before;
+    if(depth<(int)(sizeof past/sizeof past[0]))past[depth++]=before;
     aiming=0;
     beginEffect(game.phase==Signal?CannonFX:MasonryFX);
     if(game.phase==Signal){
@@ -62,15 +70,23 @@ static void selectCell(int x,int y){
 static void act(int id,unsigned seed){
     if(!enabled(id))return;
     if(id==ToggleSound){soundMuted=!soundMuted;return;}
+    if(id==Advance&&overlay==Map&&incoming()){flash=0;return;}
     flash=0;
     if(id==Guide){overlay=Instructions;return;}
     if(id==NewVoyage&&game.phase<Won){overlay=Confirm;return;}
-    if(id==Undo){game=past[--depth];notice="Undone. Try a different position.";return;}
+    if(id==Undo){
+        game=past[--depth];
+        if(game.phase==Signal)notice="Shot undone. Aim at another target.";
+        else if(game.phase==Build&&game.placed==2)notice="Returned to build. Fire cannons or undo a piece.";
+        else notice="Undone. Try a different position.";
+        return;
+    }
     if(id==Rotate){game.turn=(game.turn+1)%4;notice="Click to build. New blocks may overlap existing stone.";return;}
     if(overlay==Instructions){overlay=Map;return;}
     if(overlay==Confirm||game.phase>=Won){start(seed);return;}
-    if(game.phase==Build)past[depth++]=game;
-    else depth=0;
+    if(game.phase==Build){
+        if(depth<(int)(sizeof past/sizeof past[0]))past[depth++]=game;
+    }else depth=0;
     if(game.phase==Signal){beforeVolley=game;if(game.cleared<game.count)beginEffect(VolleyFX);}
     nextPhase(&game);
     if(game.phase>=Won&&game.score>best)best=game.score;

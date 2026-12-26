@@ -41,6 +41,9 @@ static void beginEffect(int kind){
 static void animateEffect(unsigned ticks){
     if(flash)flash=ticks<(unsigned)clips[effect].ticks?(int)ticks+1:0;
 }
+static int incoming(void){
+    return flash&&effect==VolleyFX&&flash<=SalvoHit;
+}
 static void makeSounds(void){
     makeShot();
     unsigned noise=205;

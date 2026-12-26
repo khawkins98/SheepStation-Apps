@@ -2,7 +2,6 @@
 /* Detailed sailing raiders inside their aiming cells. Rocking and wake
    are cosmetic so taking time to aim cannot change the shot. */
 static unsigned seaClock;
-static int incoming(void){return flash&&effect==VolleyFX&&flash<=SalvoHit;}
 static void sail(const Raider *s,int n,int target,int sinking){
     static const int bob[]={0,0,-1,-1,0,1,1,0};
     unsigned beat=(seaClock/(s->armored?13:8)+(unsigned)n*3u)%8u;
@@ -11,11 +10,11 @@ static void sail(const Raider *s,int n,int target,int sinking){
     int top=y+drop;
     int smoke=s->armored&&s->hull==1;
     if(target)cornerBrackets(x,Y0+Tile*s->pos.y,24,24,6,Night,Mint);
-    /* Shimmering wake ripple underneath the hull. */
-    fill(x+3+(int)(beat%3),y+22,12,1,0x5ec0c4);
-    fill(x+1+(int)((beat+1)%3),y+21,18,1,Foam);
+    /* Shimmering wake ripple and dark hull reflection underneath. */
+    fill(x+4+(int)(beat%2),y+22,14,1,0x103044);
+    fill(x+2+(int)((beat+1)%3),y+21,19,1,Foam);
     if(drop<10){
-        blitClipped(x,top,24,24,s->armored?spriteShipHeavy:spriteShipLight,
+        blitClipped(x-1,top,26,24,s->armored?spriteShipHeavy:spriteShipLight,
                     X0,Y0,X0+BW,top+22>Y0+BH?Y0+BH:(Y0+Tile*s->pos.y+22));
         /* Crisp centered numeral inside the billowing main sail. */
         if(!sinking&&drop<3)
@@ -57,19 +56,19 @@ static void strikeBadge(int x,int y,int n,int target){
     unsigned bg=target?Sage:SignalRed;
     unsigned hi=target?Mint:0xe67267;
     unsigned lo=target?0x25493d:0x812722;
-    fill(x+9,y+2,14,15,0x1d2935);
-    fill(x+10,y+3,12,13,bg);
-    fill(x+10,y+3,12,1,hi);
-    fill(x+10,y+3,1,13,hi);
-    fill(x+10,y+15,12,1,lo);
-    fill(x+21,y+3,1,13,lo);
-    integer(x+13,y+13,10,Snow,n);
+    fill(x+10,y+1,13,14,0x192430);
+    fill(x+11,y+2,11,12,bg);
+    fill(x+11,y+2,11,1,hi);
+    fill(x+11,y+2,1,12,hi);
+    fill(x+11,y+13,11,1,lo);
+    fill(x+21,y+2,1,12,lo);
+    integer(x+13,y+11,9,Snow,n);
 }
 static void drawFleet(void){
     for(int i=0;i<game.count;i++){
         const Raider *s=&game.fleet[i];
         int sinking=0;
-        if(flash&&effect==CannonFX){
+        if(flash&&effect==CannonFX&&depth>0){
             const Raider *previous=&past[depth-1].fleet[i];
             if(flash<=FlightTicks)s=previous;
             else if(previous->hull&&!s->hull&&flash<=FlightTicks+18){
@@ -79,7 +78,7 @@ static void drawFleet(void){
         if(!s->hull)continue;
         int x=X0+Tile*s->hit.x,y=Y0+Tile*s->hit.y;
         int target=aiming&&game.phase==Signal&&game.shots&&inBurst(s,aimX,aimY)&&aimX<beach[aimY];
-        if(game.phase<Report||(flash&&effect==VolleyFX))
+        if(game.phase<=Report||(flash&&effect==VolleyFX))
             sail(s,i+1,target,sinking);
         if(sinking)continue;
         if(game.phase<Report||incoming()){
@@ -91,9 +90,7 @@ static void drawFleet(void){
                 if(beforeVolley.wall[indexAt(s->hit.x,s->hit.y)])crumble(x,y,age);
                 if(age<9){particle(x+12,y+12,11-age,SignalRed);particle(x+12,y+12,8-age,Sun);}
             }
-            fill(x+2,y+9,20,6,0x1d2935);fill(x+9,y+2,6,20,0x1d2935);
-            fill(x+3,y+10,18,4,SignalRed);fill(x+10,y+3,4,18,SignalRed);
-            fill(x+9,y+9,6,6,Sun);
+            blitChart(x,y,24,24,spriteCrater);
         }
     }
 }

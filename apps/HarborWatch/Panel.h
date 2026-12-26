@@ -7,6 +7,30 @@ static unsigned footerSignal(void){
        (game.phase==Signal&&game.cleared==game.count))return Sage;
     return Honey;
 }
+static int pieceHas(int gx,int gy){
+    for(int i=0;i<3;i++){
+        ChartCell p=block(&game,i);
+        if(p.x==gx&&p.y==gy)return 1;
+    }
+    return 0;
+}
+static void pieceBlueprint(void){
+    /* Recessed blueprint well drawing connected miniature battlement tiles. */
+    bevelFrame(467,171,52,41,Night,1);
+    fill(468,172,50,39,0x14212e);
+    for(int i=0;i<3;i++){
+        ChartCell p=block(&game,i);
+        int x=487+p.x*12,y=185+p.y*12;
+        int anchor=(p.x==0&&p.y==0);
+        unsigned body=anchor?Mint:0x95a4b0;
+        fill(x,y,12,12,body);
+        if(!pieceHas(p.x,p.y-1)){fill(x,y,12,1,0x192430);fill(x,y+1,12,2,tintRGB(body,38));}
+        if(!pieceHas(p.x,p.y+1)){fill(x,y+11,12,1,0x192430);fill(x,y+9,12,2,tintRGB(body,-40));}
+        if(!pieceHas(p.x-1,p.y)){fill(x,y,1,12,0x192430);fill(x+1,y,2,12,tintRGB(body,24));}
+        if(!pieceHas(p.x+1,p.y)){fill(x+11,y,1,12,0x192430);fill(x+9,y,2,12,tintRGB(body,-28));}
+        if(anchor)fill(x+5,y+5,2,2,0x275947);
+    }
+}
 static void panel(unsigned surface){
     const Voyage *display=incoming()?&beforeVolley:&game;
     bevelFrame(455,45,154,176,surface,1);
@@ -25,19 +49,16 @@ static void panel(unsigned surface){
         say(468,164,10,1,Honey,"STONE");
         integer(516,164,10,Snow,2-game.placed);
         if(game.placed<2){
-            for(int i=0;i<3;i++){
-                ChartCell p=block(&game,i);
-                int x=487+p.x*12,y=181+p.y*12;
-                unsigned tile=p.x||p.y?0xb5c6cf:Mint;
-                bevelSwatch(x,y,11,11,tile,Night);
-            }
-            say(526,184,10,0,Snow,"R rotates");
-            say(526,200,10,0,Snow,"Z undoes");
+            pieceBlueprint();
+            say(528,187,10,0,Snow,"R rotates");
+            say(528,203,10,0,Snow,"Z undoes");
         }else say(468,192,12,1,Mint,"Ready to fire");
     }else if(game.phase==Signal){
         say(468,165,10,1,Honey,"SHOTS");
+        bevelFrame(523,151,76,19,Night,1);
+        fill(524,152,74,17,0x14212e);
         for(int i=0;i<3+(game.roundNo>=4);i++){
-            blitUI(525+i*18,154,13,13,i<game.shots?spriteBallOn:spriteBallOff);
+            blitUI(526+i*18,154,13,13,i<game.shots?spriteBallOn:spriteBallOff);
         }
         say(468,189,12,1,Snow,"Ships left");
         integer(580,189,12,Mint,game.count-game.cleared);
@@ -108,9 +129,9 @@ static void paintGame(void){
     say(39,23,16,1,Snow,"Harbor Watch");
     say(186,22,10,1,Mint,"ROUND");
     integer(238,23,14,Snow,game.roundNo);say(252,22,11,0,Snow,"/ 7");
-    say(298,22,10,1,Mint,"FUEL");
+    say(294,22,10,1,Mint,"FUEL");
     for(int i=0;i<Lives;i++){
-        blitUI(336+17*i,8,12,18,i<life?spriteLanternLit:spriteLanternOut);
+        blitUI(330+18*i,7,14,20,i<life?spriteLanternLit:spriteLanternOut);
     }
     say(464,22,10,1,Mint,"SCORE");integer(526,24,16,Snow,incoming()?beforeVolley.score:game.score);
     bevelFrame(10,44,BW+4,BH+4,surface,1);
@@ -121,6 +142,5 @@ static void paintGame(void){
     fill(0,365,Width,1,tintRGB(surface,-52));
     fill(0,366,Width,1,tintRGB(surface,44));
     bevelSwatch(13,374,11,11,footerSignal(),surface);
-    say(30,384,11,1,textColor(),overlay==Instructions?"Click the chart to return.":overlay==Confirm?
-        "Press Escape to cancel.":incoming()?"Enemy ships are firing at the numbered targets.":notice);
+    say(30,384,11,1,textColor(),liveNotice());
 }

@@ -38,7 +38,7 @@ output{position:absolute;clip-path:inset(100%)}
 <header><span class="gadget" aria-hidden="true"></span><span class="stripe" aria-hidden="true"></span><span>Harbor Watch</span><span class="stripe" aria-hidden="true"></span><span class="gadget zoom" aria-hidden="true"></span><span class="gadget shade" aria-hidden="true"></span></header>
 <section>
 <canvas width="620" height="394" tabindex="0" aria-label="Harbor chart. Arrow keys aim, Space plays, R rotates, Z undoes, Return advances."></canvas>
-<button id="advance">Fire cannons</button><button>Rotate</button><button>Undo</button><button>New</button><button>How to play</button><button>Sound on (M)</button>
+<button id="advance">Fire cannons</button><button>Rotate</button><button>Undo</button><button>How to play</button><button>New</button><button>Sound on (M)</button>
 <output aria-live="polite"></output>
 </section>
 </main>
@@ -47,6 +47,7 @@ const bytes=Uint8Array.from(atob("HARBOR_WASM"), c=>c.charCodeAt(0));
 const canvas=document.querySelector('canvas'), ctx=canvas.getContext('2d');
 canvas.width=1860;canvas.height=1182;ctx.scale(3,3);
 const buttons=[...document.querySelectorAll('button')],out=document.querySelector('output');
+const layout=[[1,456,229,152],[2,456,258,74],[3,534,258,74],[5,456,287,100],[4,560,287,48],[6,456,316,152]];
 const color=n=>'#'+n.toString(16).padStart(6,'0');
 const seed=()=>crypto.getRandomValues(new Uint32Array(1))[0];
 function str(i){
@@ -63,7 +64,10 @@ const game=new WebAssembly.Instance(new WebAssembly.Module(bytes),{env:{
 const clips=[];
 let audio,source,frame,started,lastEffect=0;
 function stopSound(){
-  if(source){source.stop();source=null}
+  if(source){
+    const s=source;source=null;
+    try{s.stop()}catch{}
+  }
 }
 function playEffect(){
   stopSound();
@@ -79,10 +83,12 @@ function playEffect(){
       const data=clip.getChannelData(0);
       for(let i=0;i<n;i++)data[i]=pcm[2*i]/32768;
     }
-    source=audio.createBufferSource();
-    source.buffer=clips[kind];
-    source.connect(audio.destination);
-    source.start();
+    const s=audio.createBufferSource();
+    s.buffer=clips[kind];
+    s.connect(audio.destination);
+    s.onended=()=>{if(source===s)source=null};
+    source=s;
+    s.start();
   }catch(error){
     console.warn(error);
     game.playCommand(6,0);
@@ -107,14 +113,14 @@ function draw(){
   buttons[5].textContent=str(game.soundLabel());
   buttons[0].textContent=str(game.primary());
   buttons[0].classList.toggle("ready",!!game.readyToLaunch());
-  for(const [i,b] of buttons.entries())b.disabled=!game.canPlay(i+1);
+  for(const [i,[id]] of layout.entries())buttons[i].disabled=!game.canPlay(id);
   const msg=str(game.statusText());
   if(msg!==out.textContent)out.textContent=msg;
 }
-for(const [i,[x,y,w]] of [[456,229,152],[456,258,74],[534,258,74],[560,287,48],[456,287,100],[456,316,152]].entries()){
+for(const [i,[id,x,y,w]] of layout.entries()){
   const b=buttons[i];
   Object.assign(b.style,{left:x/6.2+'%',top:y/3.94+'%',width:w/6.2+'%'});
-  b.onclick=()=>{game.playCommand(i+1,seed());canvas.focus({preventScroll:true});draw()};
+  b.onclick=()=>{game.playCommand(id,seed());canvas.focus({preventScroll:true});draw()};
 }
 function pos(e){
   const r=canvas.getBoundingClientRect();
@@ -126,7 +132,7 @@ canvas.onpointermove=e=>{
 };
 canvas.onpointerleave=()=>{game.hover(-1,-1);draw()};
 canvas.onclick=e=>{game.tap(...pos(e));draw()};
-const keys={ArrowLeft:28,ArrowRight:29,ArrowUp:30,ArrowDown:31,Enter:13,Escape:27,' ':32,r:114,z:122,m:109,M:77,'?':63};
+const keys={ArrowLeft:28,ArrowRight:29,ArrowUp:30,ArrowDown:31,Enter:13,Escape:27,' ':32,r:114,R:82,z:122,Z:90,m:109,M:77,'?':63};
 window.onkeydown=e=>{
   if(e.metaKey||e.ctrlKey||e.altKey||!(e.key in keys))return;
   if(e.target.tagName==='BUTTON'&&(e.key===' '||e.key==='Enter'))return;

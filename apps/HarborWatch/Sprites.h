@@ -42,8 +42,8 @@ static unsigned palColor(char c){
     switch(c){
         case 'k': return 0x16222e;
         case 'w': return 0xfff9df;
-        case 'W': return 0xe0dace;
-        case 'l': return 0xdcd7c8;
+        case 'W': return 0xdcd5c5;
+        case 'l': return 0xe3dfd2;
         case 's': return 0xa7b0b8;
         case 'm': return 0x7b8693;
         case 'c': return 0x4b5866;
@@ -55,6 +55,9 @@ static unsigned palColor(char c){
         case 'g': return 0xffd675;
         case 'h': return 0xd89f48;
         case 'H': return 0x8c5c22;
+        case 'o': return 0xf27d3b;
+        case 'O': return 0x3b2c25;
+        case 'D': return 0x241d1c;
         case 't': return 0xa46635;
         case 'T': return 0x6b3e20;
         case 'p': return 0x5d9162;
@@ -65,11 +68,13 @@ static unsigned palColor(char c){
         case 'B': return 0x3a5268;
         case 'f': return 0xc9f2e7;
         case 'u': return 0x4f7f93;
+        case 'U': return 0x31596c;
         case 'n': return 0x8e897d;
-        case 'o': return 0x575b5f;
+        case 'N': return 0x575b5f;
         case 'e': return 0x423c40;
         case 'E': return 0xb5b0a4;
         case 'z': return 0x2e4c3d;
+        case 'v': return 0xf8e3a2;
         default:  return 0x000000;
     }
 }
@@ -102,59 +107,71 @@ static void blitUI(int x,int y,int w,int h,const char *const *rows){
     blitClipped(x,y,w,h,rows,0,0,Width,Height);
 }
 
-/* 24x24 tapered lighthouse with red/white bands, brass gallery, and rock footing. */
-static const char *const spriteLightLit[24]={
-    "...........kk...........",
-    "..........kRrk..........",
-    ".........kRRrdk.........",
-    "........kRRrrddk........",
-    ".......khhhhhhhhk.......",
-    "..gggg..kgywwygk..gggg..",
-    "yyyyyyy.kgywyggk.yyyyyyy",
-    ".gggggg.kgywwygk.gggggg.",
-    ".......kacawacack.......",
-    ".......kllllsscck.......",
-    "........kRrrrrdk........",
-    "........kRrrrrdk........",
-    "........kwwwwWWk........",
-    "........kwwwwWWk........",
-    ".......kRrrrrrddk.......",
-    ".......kRrrrrrddk.......",
-    ".......kwwkWWWWWk.......",
-    ".......kwwkaWWWWk.......",
-    "......kRrrkarrdddk......",
-    "......kRrrkarrrddk......",
-    ".....kkmmmmssmmcckk.....",
-    "....knnnssmmsmmccook....",
-    "....kooonnmmmmmmoook....",
-    ".....kkkkkkkkkkkkkk....."
+/* 28x30 heroic coastal lighthouses (drawn at x-2, y-6 inside the chart). */
+static const char *const spriteLightLit[30]={
+    ".............kk.............",
+    "............kRrk............",
+    "...........kRRrdk...........",
+    "..........kRRrrddk..........",
+    ".........kRRrrrrddk.........",
+    "........kRRrrrrrrddk........",
+    ".......khhhhhhhhhhhhk.......",
+    "..ggg...kaaaaaaaaaak...ggg..",
+    ".gyygg..kgyyywwyyggk..ggyyg.",
+    "yyyyyyy.kgyyywyygggk.yyyyyyy",
+    "vvvvyyy.kgyyywwyyggk.yyyvvvv",
+    ".ggggg..kgyyywyygggk..ggggg.",
+    ".......kacawacawacack.......",
+    ".......klllllssssccck.......",
+    "........kkRrrrrrrdkk........",
+    "........kRRrrrrrrddk........",
+    "........kRRrrrrrrddk........",
+    "........kwwwwwWWWWWk........",
+    "........kwwwwwWWWWWk........",
+    ".......kRRrrrrrrrrddk.......",
+    ".......kRRrrrrrrrrddk.......",
+    ".......kwwwwwWWWWWWWk.......",
+    ".......kwwwwkWWWWWWWk.......",
+    "......kRRrrkaOWrrrdddk......",
+    "......kRRrrkaOWrrrdddk......",
+    "......kwwwwwWWWWWWWWWk......",
+    ".....kkmmmmssmmssmmcckk.....",
+    "....knnnsssmmsmmssmcNNok....",
+    "...kNNNNnnnmmmmmmNNNNNNok...",
+    "....kkkkkkkkkkkkkkkkkkkk...."
 };
 
-static const char *const spriteLightOpen[24]={
-    "...........kk...........",
-    "..........kRrk..........",
-    ".........kRRrdk.........",
-    "........kRRrrddk........",
-    ".......kccaaaaack.......",
-    "........kbbBBaBk........",
-    "........kbBBBaBk........",
-    "........kBBaBaBk........",
-    ".......kacawacack.......",
-    ".......kllllsscck.......",
-    "........kRrrrrdk........",
-    "........kRrrrrdk........",
-    "........kwwwwWWk........",
-    "........kwwwwWWk........",
-    ".......kRrrrrrddk.......",
-    ".......kRrrrrrddk.......",
-    ".......kwwkWWWWWk.......",
-    ".......kwwkaWWWWk.......",
-    "......kRrrkarrdddk......",
-    "......kRrrkarrrddk......",
-    ".....kkmmmmssmmcckk.....",
-    "....knnnssmmsmmccook....",
-    "....kooonnmmmmmmoook....",
-    ".....kkkkkkkkkkkkkk....."
+static const char *const spriteLightOpen[30]={
+    ".............kk.............",
+    "............kRrk............",
+    "...........kRRrdk...........",
+    "..........kRRrrddk..........",
+    ".........kRRrrrrddk.........",
+    "........kRRrrrrrrddk........",
+    ".......kccaaaaaaaaack.......",
+    "........kaaaaaaaaaak........",
+    "........kbbbBBaBBBak........",
+    "........kbbBBBaBBaak........",
+    "........kbBBBBaBBaak........",
+    "........kBBBBBaBBaak........",
+    ".......kacawacawacack.......",
+    ".......klllllssssccck.......",
+    "........kkRrrrrrrdkk........",
+    "........kRRrrrrrrddk........",
+    "........kRRrrrrrrddk........",
+    "........kwwwwwWWWWWk........",
+    "........kwwwwwWWWWWk........",
+    ".......kRRrrrrrrrrddk.......",
+    ".......kRRrrrrrrrrddk.......",
+    ".......kwwwwwWWWWWWWk.......",
+    ".......kwwwwkWWWWWWWk.......",
+    "......kRRrrkaOWrrrdddk......",
+    "......kRRrrkaOWrrrdddk......",
+    "......kwwwwwWWWWWWWWWk......",
+    ".....kkmmmmssmmssmmcckk.....",
+    "....knnnsssmmsmmssmcNNok....",
+    "...kNNNNnnnmmmmmmNNNNNNok...",
+    "....kkkkkkkkkkkkkkkkkkkk...."
 };
 
 /* 22x22 HUD crest echoing the HarborWatch Finder icon. */
@@ -200,8 +217,8 @@ static const char *const spriteMiniLightLit[18]={
     "...kRrrrrrddk...",
     "...kwwwkWWWWk...",
     "...kRrrkrrddk...",
-    "..knnnssmmccok..",
-    "..koonmmmmmook..",
+    "..knnnssmmccNk..",
+    "..kNNnmmmmmmNk..",
     "...kkkkkkkkkk..."
 };
 
@@ -221,97 +238,95 @@ static const char *const spriteMiniLightOpen[18]={
     "...kRrrrrrddk...",
     "...kwwwkWWWWk...",
     "...kRrrkrrddk...",
-    "..knnnssmmccok..",
-    "..koonmmmmmook..",
+    "..knnnssmmccNk..",
+    "..kNNnmmmmmmNk..",
     "...kkkkkkkkkk..."
 };
 
-/* 24x24 sailing warships. Center main sail spans x=3..13, y=4..13 cleanly
-   so the 9pt bold numeral sits centered without touching the yardarm. */
+/* 26x24 sailing warships (drawn at x-1, top). Clean main sail spans
+   x=4..14, y=4..13 so the centered 9pt numeral never touches rigging. */
 static const char *const spriteShipLight[24]={
-    "............kk..........",
-    ".......kkkkkkrk.........",
-    ".....kRRrrrkk...........",
-    "....kkkkkkkkkk.kk.......",
-    "...kwwwwwwwwwWkwwk......",
-    "...kwwwwwwwwwWkwwwk.....",
-    "..kwwwwwwwwwwWkwwwwk....",
-    "..kwwwwwwwwwwWkwwwwwk...",
-    "..kwwwwwwwwwwWkwwwwwk...",
-    "..kwwwwwwwwwwWkwwwwWk...",
-    "..kwwwwwwwwwwWkwwwWWk...",
-    "..kwwwwwwwwwWWkWWWWWk...",
-    "...kWWWWWWWWWWkWWWWk....",
-    "...kWWWWWWWWWWkWWWWk....",
-    "....kkkkkkkkkk.kkkk..kk.",
-    ".kkkkkkkkkkkkkkkkkkkkkk.",
-    ".kghhhhhhhhhttttttthhg..",
-    "..kttktTktTktTktTktTk...",
-    "..kTTTTTTTTTTTTTTTTTk...",
-    "...kTTttttTTTTTTTTTk....",
-    "....kkkkkkkkkkkkkkk.....",
-    "..ffff.ffffff.ffff......",
-    "........................",
-    "........................"
+    ".............kk...........",
+    "........kkkkkkrk..........",
+    "......kRRrrrkk............",
+    "....kkkkkkkkkkk.kk........",
+    "...kwwwwwwwwwwWkwwk.......",
+    "...kwwwwwwwwwwWkwwwk......",
+    "..kwwwwwwwwwwwWkwwwwk.....",
+    "..kwwwwwwwwwwwWkwwwwwk....",
+    "..kwwwwwwwwwwwWkwwwwwk....",
+    "..kwwwwwwwwwwwWkwwwwWk....",
+    "..kwwwwwwwwwwwWkwwwWWk....",
+    "..kwwwwwwwwwwWWkWWWWWk....",
+    "...kWWWWWWWWWWWkWWWWk.....",
+    "...kWWWWWWWWWWWkWWWWk.....",
+    "....kkkkkkkkkkk.kkkk..kk..",
+    ".kkkkkkkkkkkkkkkkkkkkkkk..",
+    ".kghhhhhhhhhhtttttttthhgk.",
+    "..kttktTktTktTktTktTktTk..",
+    "..kTTTTTTTTTTTTTTTTTTTTk..",
+    "...kTTTTttttTTTTTTTTTTk...",
+    "....kkkkkkkkkkkkkkkkkk....",
+    "..ffff.fffffff.fffff......",
+    "..........................",
+    ".........................."
 };
 
 static const char *const spriteShipHeavy[24]={
-    "............kk..........",
-    ".......kkkkkkgk.........",
-    ".....kgggYYk.k..........",
-    "....kkkkkkkkkk.kk.......",
-    "...kRRRRRRRRRrkRRk......",
-    "...kRRRRrrrrrrkRRrk.....",
-    "..kRRRRrrrrrrrkrRrrk....",
-    "..kRRRrrrrrrrrkrrrrrk...",
-    "..kRRRrrrrrrrrkrrrrrk...",
-    "..kRRRrrrrrrrrkrrrrdk...",
-    "..kRRRrrrrrrrdkrrrddk...",
-    "..kRRRrrrrrrddkrrdddk...",
-    "...krrrrrrrrddkddddk....",
-    "...krrrrrrrrddkddddk....",
-    "....kkkkkkkkkk.kkkk..kk.",
-    ".kkkkkkkkkkkkkkkkkkkkkk.",
-    ".kggghhhhhhhTTTTTThhgg..",
-    "..kaHkTkaHkTkaHkTkaHk...",
-    "..kTTTTTTTTTTTTTTTTTk...",
-    "...kHHHHHHHHHHHHHHHk....",
-    "....kkkkkkkkkkkkkkk.....",
-    "..ffff.ffffff.ffff......",
-    "........................",
-    "........................"
+    ".............kk...........",
+    "........kkkkkkgk..........",
+    "......kgggYYk.k...........",
+    "....kkkkkkkkkkk.kk........",
+    "...kRRRRRRRRRRrkRRk.......",
+    "...kRRRRrrrrrrrkRRrk......",
+    "..kRRRRrrrrrrrrkrRrrk.....",
+    "..kRRRrrrrrrrrrkrrrrrk....",
+    "..kRRRrrrrrrrrrkrrrrrk....",
+    "..kRRRrrrrrrrrrkrrrrdk....",
+    "..kRRRrrrrrrrrdkrrrddk....",
+    "..kRRRrrrrrrrddkrrdddk....",
+    "...krrrrrrrrrddkddddk.....",
+    "...krrrrrrrrrddkddddk.....",
+    "....kkkkkkkkkkk.kkkk..kk..",
+    ".kkkkkkkkkkkkkkkkkkkkkkk..",
+    ".kgggghhhhhhhTTTTTTThhggk.",
+    "..kaHkTkaHkTkaHkTkaHkTak..",
+    "..kTTTTTTTTTTTTTTTTTTTTk..",
+    "...kHHHHHHHHHHHHHHHHHHk...",
+    "....kkkkkkkkkkkkkkkkkk....",
+    "..ffff.fffffff.fffff......",
+    "..........................",
+    ".........................."
 };
 
-/* 24x24 wheeled iron coastal cannon facing seaward (left). */
-static const char *const spriteCannon[24]={
-    "........................",
-    "........................",
-    "........................",
-    "........................",
-    "........................",
-    "........................",
-    "..kkk...................",
-    ".kggskkkkkkkkkk.........",
-    ".kskksssssssssskkk......",
-    ".kskkmmmmmmmmmmccck.....",
-    ".kskkccccccccccccack....",
-    ".kggkcaaaaaaaaaaaak.....",
-    "..kkk..ktttttttttk......",
-    ".......ktTTHHHHHttk.....",
-    "......kkTTTTTTTTTTkk....",
-    ".....ktkkTTHkTTtkkttk...",
-    "....ktkssktkkkkttksktk..",
-    "....ktkskkthgghtkskstk..",
-    "....ktkskkthHHhtkskstk..",
-    ".....ktkkTTTTTTTTkttk...",
-    "......kTTTTTTTTTTTTk....",
-    ".......kkkkkkkkkkkk.....",
-    "........................",
-    "........................"
+/* 26x22 wheeled iron coastal cannon facing seaward (left). */
+static const char *const spriteCannon[22]={
+    "..........................",
+    "..........................",
+    "..........................",
+    "..........................",
+    "..kkk.....................",
+    ".kggskkkkkkkkkkk..........",
+    ".kskkssssssssssskkk.......",
+    ".kskkmmmmmmmmmmmccck......",
+    ".kskkccccccccccccccakk....",
+    ".kggkcaaaaaaaaaaaaaak.....",
+    "..kkk..ktttttttttttk......",
+    ".......ktTTHHHHHHtttk.....",
+    "......kkTTTTTTTTTTTTkk....",
+    ".....ktkkTTHkTTtkktttkk...",
+    "....ktkssktkkkkttksksttk..",
+    "....ktkskkthgghtkskskstk..",
+    "....ktkskkthHHhtkskskstk..",
+    ".....ktkkTTTTTTTTkttktk...",
+    "......kTTTTTTTTTTTTTTk....",
+    ".....zzkkkkkkkkkkkkkkzz...",
+    "......zzzzzzzzzzzzzzzz....",
+    ".........................."
 };
 
-/* 18x20 layered evergreen coastal pines with SE shadows. */
-static const char *const spritePineA[20]={
+/* Three distinct coastal pine/cypress variants with SE ground shadows. */
+static const char *const spritePineTall[22]={
     "........kk........",
     ".......kppk.......",
     "......kpPPqk......",
@@ -325,100 +340,159 @@ static const char *const spritePineA[20]={
     "..kppPPPPPPPPqqqk.",
     ".kppPPPPPPPPPPqqqk",
     "..kppPPPPPPPPqqqk.",
-    "...kqqqqqqqqqqqk..",
+    "..kppPPPPPPPPPqqk.",
+    "...kkqqqqqqqqqkk..",
     "......kttTTkz.....",
     "......kttTTkzzz...",
     "......kttTTkzzzz..",
     ".....zzkkkkzzzzz..",
     "......zzzzzzzzz...",
+    "..................",
     ".................."
 };
 
-static const char *const spritePineB[20]={
-    "........kk........",
-    ".......kpqk.......",
-    "......kppPqk......",
-    ".....kppPPqqk.....",
-    "....kppPPPPqqk....",
-    ".....kpPPPPqk.....",
-    "....kppPPPPqqk....",
-    "...kppPPPPPPqqk...",
-    "..kppPPPPPPPPqqk..",
-    "...kppPPPPPPqqqk..",
-    "..kppPPPPPPPPqqqk.",
-    ".kpppPPPPPPPPqqqqk",
-    "..kppPPPPPPPPqqqk.",
-    "...kkqqqqqqqqqkk..",
-    ".......ktTTkz.....",
-    ".......ktTTkzzz...",
-    ".......ktTTkzzzz..",
-    "......zzkkkkzzzz..",
-    ".......zzzzzzzz...",
+static const char *const spritePineBroad[20]={
+    ".........kk.........",
+    ".......kkppkk.......",
+    ".....kkppPPqqkk.....",
+    "....kpppPPPPqqqk....",
+    "...kppPPPPPPPPqqk...",
+    "....kppPPPPPPqqk....",
+    "...kppPPPPPPPPqqk...",
+    "..kppPPPPPPPPPPqqk..",
+    ".kppPPPPPPPPPPPPqqk.",
+    "..kppPPPPPPPPPPqqk..",
+    ".kppPPPPPPPPPPPPqqqk",
+    "kppPPPPPPPPPPPPPPqqk",
+    ".kppPPPPPPPPPPPPqqk.",
+    "..kkqqqqqqqqqqqqkk..",
+    ".......ktTTkz.......",
+    ".......ktTTkzzzz....",
+    ".......ktTTkzzzzz...",
+    "......zzkkkkzzzzz...",
+    ".......zzzzzzzzz....",
+    "...................."
+};
+
+static const char *const spritePineTwin[20]={
+    ".....kk........kk.....",
+    "....kppk......kpqk....",
+    "...kpPPqk....kppPqk...",
+    "..kppPPqqk..kppPPqqk..",
+    "...kpPPqk..kppPPPPqqk.",
+    "..kppPPPqqk..kpPPPPqk.",
+    ".kppPPPPqqk.kppPPPPqqk",
+    "..kppPPPPqqkppPPPPPPqk",
+    ".kppPPPPPPqqPPPPPPPqqk",
+    "..kppPPPPqqPPPPPqqqqk.",
+    "...kkqqqqqkkqqqqqqkk..",
+    ".....ktTTk...ktTTkz...",
+    ".....ktTTk...ktTTkzzz.",
+    ".....ktTTk...ktTTkzzzz",
+    "....zzkkkkz.zzkkkkzzzz",
+    ".....zzzzz...zzzzzzzz.",
+    "......................",
+    "......................",
+    "......................",
+    "......................"
+};
+
+/* 24x24 charred impact crater with fractured stone chips and hot embers. */
+static const char *const spriteCrater[24]={
+    "........................",
+    "........................",
+    ".......nn......mm.......",
+    ".....nNOOkk..kkOOm......",
+    "....mOODDDDDDDDOOOm.....",
+    "...nODDDDDDDDDDDDDOm....",
+    "...kODDDDOOOOOODDDDk....",
+    "..mODDDDOoeeeeoODDDOn...",
+    "..kODDDDoegggoODDDDDOk..",
+    "..kODDDDoegyoOODDDDDOk..",
+    ".mODDDDDOoeeooDDDDDDDk..",
+    ".kODDDDDDOOOODDDDDDDDOm.",
+    ".kODDDDDDDDDDDDDDDDDDOk.",
+    "..kODDDDDDOooODDDDDDOk..",
+    "..nODDDDDDogeoDDDDDDOn..",
+    "...kODDDDDOooODDDDDDk...",
+    "...mOODDDDDDDDDDDDOOm...",
+    "....nOOODDDDDDDDOOOn....",
+    ".....smNOOOOOOOONms.....",
+    "......m..mNkkNm..m......",
+    ".....s....s..n....m.....",
+    "........................",
+    "........................",
+    "........................"
+};
+
+/* 18x16 coastal basalt sea stack with double white surf collar. */
+static const char *const spriteRock[16]={
+    "..................",
+    ".......kkkk.......",
+    ".....kknnnnok.....",
+    "....knnnnnnnok....",
+    "...knnnslnnnoak...",
+    "..knnnssmnnnNaak..",
+    "..knnnsmmnnNNNak..",
+    ".knnnmmmoNNNaaak..",
+    ".koonmmoooNaaaak..",
+    ".kfNNNNNooNaaaf...",
+    "fffkNNNNNNNaakffff",
+    ".ffffffffffffffff.",
+    "..fff.ffffff.fff..",
+    "....ff......ff....",
+    "..................",
     ".................."
 };
 
-/* 16x14 coastal basalt sea rock with white surf collar. */
-static const char *const spriteRock[14]={
-    "................",
-    "......kkkk......",
-    "....kknnnnok....",
-    "...knnnnnnnok...",
-    "..knnnssnnnoak..",
-    "..knnnsmnnooak..",
-    ".knnnmmmooooaak.",
-    ".koonmmoooaaaak.",
-    ".kfoooooooaaaf..",
-    "fffkoooooooakfff",
-    ".ffffffffffffff.",
-    "...fff....ffff..",
-    "................",
-    "................"
+/* 14x20 glowing glass oil-lantern icons for the HUD FUEL meter. */
+static const char *const spriteLanternLit[20]={
+    ".....kkkk.....",
+    "....khhhhk....",
+    ".....kkkk.....",
+    "...kkhhhhkk...",
+    "..khhhhhhhhk..",
+    "..kHggggggHk..",
+    ".g.kgywwygk.g.",
+    ".g.kgywwygk.g.",
+    ".g.kgywyygk.g.",
+    ".g.kgyyyggk.g.",
+    ".g.kgggyggk.g.",
+    "...kgggghgk...",
+    "..kHghhhhgHk..",
+    "..khhhhhhhhk..",
+    "...kHHHHHHk...",
+    "..khhhhhhhhk..",
+    "..kHHHHHHHHk..",
+    "...kkkkkkkk...",
+    "..............",
+    ".............."
 };
 
-/* 12x18 brass glass oil-lantern icons for the HUD FUEL meter. */
-static const char *const spriteLanternLit[18]={
-    "....kkkk....",
-    "...khhhhk...",
-    "....kkkk....",
-    "..kkhhhhkk..",
-    ".khhhhhhhhk.",
-    ".kHggggggHk.",
-    "..kgywwygk..",
-    "..kgywwygk..",
-    "..kgywyygk..",
-    "..kgyyyggk..",
-    "..kgggghgk..",
-    ".kHghhhhgHk.",
-    ".khhhhhhhhk.",
-    "..kHHHHHHk..",
-    ".khhhhhhhhk.",
-    ".kHHHHHHHHk.",
-    "..kkkkkkkk..",
-    "............"
+static const char *const spriteLanternOut[20]={
+    ".....kkkk.....",
+    "....kcccck....",
+    ".....kkkk.....",
+    "...kkcccckk...",
+    "..kcccccccck..",
+    "..kaBBBBBBak..",
+    "...kBBaaBBk...",
+    "...kBBaaBBk...",
+    "...kBaaaaBk...",
+    "...kBaaaaBk...",
+    "...kaaaaaak...",
+    "...kaaaaaak...",
+    "..kaaaaaaaak..",
+    "..kcccccccck..",
+    "...kaaaaaak...",
+    "..kcccccccck..",
+    "..kaaaaaaaak..",
+    "...kkkkkkkk...",
+    "..............",
+    ".............."
 };
 
-static const char *const spriteLanternOut[18]={
-    "....kkkk....",
-    "...kcccck...",
-    "....kkkk....",
-    "..kkcccckk..",
-    ".kcccccccck.",
-    ".kaBBBBBBak.",
-    "..kBBaaBBk..",
-    "..kBBaaBBk..",
-    "..kBaaaaBk..",
-    "..kBaaaaBk..",
-    "..kaaaaaak..",
-    ".kaaaaaaaak.",
-    ".kcccccccck.",
-    "..kaaaaaak..",
-    ".kcccccccck.",
-    ".kaaaaaaaak.",
-    "..kkkkkkkk..",
-    "............"
-};
-
-/* 13x13 shaded brass cannonball / empty socket icons for Cannons SHOTS. */
+/* 13x13 shaded brass cannonball / recessed socket icons for Cannons SHOTS. */
 static const char *const spriteBallOn[13]={
     "....kkkkk....",
     "..kkhhggghk..",
@@ -451,34 +525,36 @@ static const char *const spriteBallOff[13]={
     "....kkkkk...."
 };
 
-/* 28x28 subtle nautical compass rose watermark for deep NW ocean. */
-static const char *const spriteCompass[28]={
-    ".............uu.............",
-    ".............uu.............",
-    "............uBBu............",
-    "............uBBu............",
-    "...........uB..Bu...........",
-    "...........uB..Bu...........",
-    "..........uBu..uBu..........",
-    "......u...uBu..uBu...u......",
-    ".......u..uBu..uBu..u.......",
-    "........u.uB.uu.Bu.u........",
-    ".........uuB.uu.Buu.........",
-    "....uu...uB.uuuu.Bu...uu....",
-    "..uBBBBuuB..uuuu..BuuBBBBu..",
-    "uuB....uuu.uu..uu.uuu....Buu",
-    "uuB....uuu.uu..uu.uuu....Buu",
-    "..uBBBBuuB..uuuu..BuuBBBBu..",
-    "....uu...uB.uuuu.Bu...uu....",
-    ".........uuB.uu.Buu.........",
-    "........u.uB.uu.Bu.u........",
-    ".......u..uBu..uBu..u.......",
-    "......u...uBu..uBu...u......",
-    "..........uBu..uBu..........",
-    "...........uB..Bu...........",
-    "...........uB..Bu...........",
-    "............uBBu............",
-    "............uBBu............",
-    ".............uu.............",
-    ".............uu............."
+/* 30x30 refined nautical compass rose watermark for deep NW ocean. */
+static const char *const spriteCompass[30]={
+    "..............uu..............",
+    "..............uu..............",
+    ".............uUUu.............",
+    ".............uUUu.............",
+    "............uU..Uu............",
+    "............uU..Uu............",
+    "...........uUu..uUu...........",
+    "......u....uUu..uUu....u......",
+    ".......u...uUu..uUu...u.......",
+    "........u.uU..uu..Uu.u........",
+    ".........uuU..uu..Uuu.........",
+    "..........uU.uuuu.Uu..........",
+    ".....uu...u.uUUUUu.u...uu.....",
+    "...uUUUUuuu.uU..Uu.uuuUUUUu...",
+    "uuU.....uuuuU.uu.Uuuuu.....Uuu",
+    "uuU.....uuuuU.uu.Uuuuu.....Uuu",
+    "...uUUUUuuu.uU..Uu.uuuUUUUu...",
+    ".....uu...u.uUUUUu.u...uu.....",
+    "..........uU.uuuu.Uu..........",
+    ".........uuU..uu..Uuu.........",
+    "........u.uU..uu..Uu.u........",
+    ".......u...uUu..uUu...u.......",
+    "......u....uUu..uUu....u......",
+    "...........uUu..uUu...........",
+    "............uU..Uu............",
+    "............uU..Uu............",
+    ".............uUUu.............",
+    ".............uUUu.............",
+    "..............uu..............",
+    "..............uu.............."
 };
