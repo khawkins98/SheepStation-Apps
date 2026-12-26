@@ -1,5 +1,6 @@
 #include <assert.h>
 #include <stdio.h>
+#include <string.h>
 #include "../apps/HarborWatch/Watch.h"
 
 /* Check the same paint calls that go to QuickDraw and the canvas. */
@@ -139,9 +140,46 @@ static void fleetCombat(void){
     assert(!flash&&effectNumber==events&&game.damage==0);
 }
 
+static void checkSprites(void){
+    const struct {const char *const *rows; int w, h;} sheets[]={
+        {spriteLightLit,24,24},{spriteLightOpen,24,24},{spriteCrest,22,22},
+        {spriteMiniLightLit,16,18},{spriteMiniLightOpen,16,18},
+        {spriteShipLight,24,24},{spriteShipHeavy,24,24},{spriteCannon,24,24},
+        {spritePineA,18,20},{spritePineB,18,20},{spriteRock,16,14},
+        {spriteLanternLit,12,18},{spriteLanternOut,12,18},
+        {spriteBallOn,13,13},{spriteBallOff,13,13},{spriteCompass,28,28}
+    };
+    for(unsigned s=0;s<sizeof(sheets)/sizeof(sheets[0]);s++)
+        for(int r=0;r<sheets[s].h;r++)
+            assert((int)strlen(sheets[s].rows[r])==sheets[s].w);
+    /* Paint every visual state including mixed LIT/OPEN, hover reticles,
+       round 4 armored smoke, animations, overlays, and end screens. */
+    start(7);
+    aim(8,3);paintGame();
+    aim(10,3);paintGame();
+    selectCell(8,3);
+    assert(game.lit[0]&&!game.lit[1]);
+    aim(11,9);paintGame();
+    selectCell(11,9);paintGame();
+    game.roundNo=4;forecast(&game);
+    selectCell(8,3);selectCell(11,9);act(Advance,1);
+    Raider *heavy=&game.fleet[game.count-1];
+    aim(heavy->pos.x,heavy->pos.y);paintGame();
+    selectCell(heavy->pos.x,heavy->pos.y);
+    paintThrough(ShotTicks);
+    aim(heavy->pos.x,heavy->pos.y);paintGame();
+    act(Advance,1);paintThrough(VolleyTicks);
+    paintGame();
+    act(Guide,1);paintGame();keyPress(27,1);
+    act(NewVoyage,1);paintGame();keyPress(27,1);
+    game.phase=Won;paintGame();
+    game.phase=Lost;paintGame();
+}
+
 int main(void){
     controls();
     fleetCombat();
+    checkSprites();
     Voyage v;
     beginVoyage(&v,1);
     assert(!v.lit[0]&&!v.lit[1]);

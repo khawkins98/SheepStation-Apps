@@ -67,7 +67,7 @@ static unsigned idle(void){
     unsigned now=TickCount();
     if(now-seaClock>=8){
         seaClock=now;
-        if(!flash)LabInvalidate(X0,Y0,5*Tile,BH);
+        if(!flash)LabInvalidate(X0,Y0,8*Tile,BH);
         if(launchReady())LabInvalidate(452,225,160,31);
     }
     Point p;GetMouse(&p);

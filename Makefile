@@ -15,6 +15,7 @@ test:
 	@mkdir -p build
 	cc -std=c11 -O2 -Wall -Wextra -Werror tests/harbor_watch.c -o build/harbor_watch
 	build/harbor_watch
+	python3 apps/HarborWatch/icon.py --check
 	python3 tests/volume_icons.py
 	python3 -B tests/test_fetch_guest.py
 	python3 -B tests/test_disk_guest.py

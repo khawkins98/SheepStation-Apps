@@ -1,6 +1,6 @@
 #pragma once
-/* A gun on the seaward side of each tower. The nearer gun recoils.
-   Clip sparks at the chart edges for shots on the outermost squares. */
+/* Wheeled iron coastal gun on the seaward side of each tower. The nearer
+   gun recoils. Clip sparks at chart edges for outermost sea targets. */
 static void particle(int x,int y,int r,unsigned color){
     if(x-r>=X0&&x+r<X0+BW&&y-r>=Y0&&y+r<Y0+BH)
         fill(x-r,y-r,2*r+1,2*r+1,color);
@@ -10,17 +10,11 @@ static void guns(void){
     int tx=X0+burstX*Tile+12,ty=Y0+burstY*Tile+12;
     int mx=0,my=0;
     for(int i=0;i<2;i++){
-        int x=X0+lights[i].x*Tile-9,y=Y0+lights[i].y*Tile+16;
         int kick=flash&&i==side&&tick<9?(9-tick)/2:0;
-        fill(x-7,y+3,16,5,Night);
-        for(int k=0;k<4;k++){
-            fill(x+kick-4*k,y-k*2-4,7,8,Night);
-            fill(x+kick-4*k,y-k*2-3,6,2,0xa7bec6);
-        }
-        fill(x+kick-14,y-11,4,10,Night);
-        fill(x+kick-13,y-10,2,8,Sun);
-        particle(x+2,y+2,4,0x794025);particle(x+2,y+2,2,Sun);
-        if(i==side){mx=x-15;my=y-6;}
+        int gx=X0+(lights[i].x-1)*Tile+2+kick;
+        int gy=Y0+lights[i].y*Tile+1;
+        blitChart(gx,gy,24,24,spriteCannon);
+        if(i==side){mx=gx+1;my=gy+9;}
     }
     if(!flash)return;
     if(tick<15){
@@ -28,7 +22,7 @@ static void guns(void){
             int x=mx-5-tick*(2+i%2)-i*2,y=my-tick-i*3+6;
             particle(x,y,1+(15-tick)/4,tick<5?Sun:0xc2d5d9);
         }
-        if(tick<6){fill(mx-19,my-2,20,5,Sun);particle(mx-6,my,4,Snow);}
+        if(tick<6){fill(mx-16,my-2,17,5,Sun);particle(mx-4,my,4,Snow);}
     }
     if(tick<FlightTicks){
         int height=my<ty?my-Y0-6:ty-Y0-6;

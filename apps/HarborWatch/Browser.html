@@ -3,12 +3,18 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Harbor Watch</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='2' fill='%23203042'/%3E%3Cpath d='M8 1l3 3H5z' fill='%23c13e36'/%3E%3Crect x='6' y='4' width='4' height='3' fill='%23ffd675'/%3E%3Crect x='5' y='7' width='6' height='5' fill='%23fff9df'/%3E%3Crect x='5' y='8' width='6' height='2' fill='%23c13e36'/%3E%3Crect x='2' y='11' width='12' height='3' fill='%238c96a0'/%3E%3Crect x='2' y='14' width='12' height='2' fill='%2322697f'/%3E%3C/svg%3E">
 <style>
 *{box-sizing:border-box}
 body{margin:0;min-height:100svh;display:grid;place-items:center;background-color:#3a797e;background-image:linear-gradient(135deg,#13355435,#74bc9e30),radial-gradient(#1b495640 0.8px,transparent 1px);background-size:auto,4px 4px;font:14px Geneva,Arial,sans-serif}
 main{width:min(96vw, 134svh, 1060px);padding:4px;background:#d6d6d6;box-shadow:inset 1px 1px #fff,inset -1px -1px #666,2px 3px #162d36,8px 13px 0 #0629373d;border:1px solid #111;container-type:inline-size}
-header{height:3.5cqw;display:flex;align-items:center;gap:1cqw;font-size:2cqw;justify-content:center;color:#161616;font-weight:bold}
-header:before,header:after{content:"";flex:1;height:1.75cqw;background:repeating-linear-gradient(#777 0 1px,#fff 1px 2px,#d6d6d6 2px 4px)}
+header{position:relative;height:3.6cqw;display:flex;align-items:center;gap:.9cqw;font-size:2cqw;justify-content:center;color:#161616;font-weight:bold;padding:0 .3cqw}
+header .stripe{flex:1;height:1.75cqw;background:repeating-linear-gradient(#777 0 1px,#fff 1px 2px,#d6d6d6 2px 4px)}
+header .gadget{flex:none;width:1.75cqw;height:1.75cqw;background:linear-gradient(135deg,#eee,#b2b2b2);border:1px solid #444;box-shadow:inset 1px 1px #fff,inset -1px -1px #777,0 0 0 1px #d6d6d6}
+header .zoom{position:relative}
+header .zoom:after{content:"";position:absolute;left:1px;top:1px;width:55%;height:55%;border-right:1px solid #444;border-bottom:1px solid #444}
+header .shade{position:relative}
+header .shade:after{content:"";position:absolute;left:1px;right:1px;top:38%;height:26%;border-top:1px solid #444;border-bottom:1px solid #444;background:#d6d6d6}
 section{position:relative;outline:1px solid #222}
 canvas{display:block;width:100%;height:auto;touch-action:manipulation;cursor:crosshair;image-rendering:pixelated}
 button{position:absolute;height:5.84%;font:600 1.87cqw Geneva,Arial,sans-serif;border:1px solid #242424;box-shadow:inset 1px 1px #fff,inset -1px -1px #666,0 1px #eee;border-radius:.7cqw;background:linear-gradient(#fafafa,#c3c4c6);padding:0;color:#141414;cursor:pointer}
@@ -29,7 +35,7 @@ button:focus-visible{outline:2px solid #166579;outline-offset:1px}
 output{position:absolute;clip-path:inset(100%)}
 </style>
 <main>
-<header>Harbor Watch</header>
+<header><span class="gadget" aria-hidden="true"></span><span class="stripe" aria-hidden="true"></span><span>Harbor Watch</span><span class="stripe" aria-hidden="true"></span><span class="gadget zoom" aria-hidden="true"></span><span class="gadget shade" aria-hidden="true"></span></header>
 <section>
 <canvas width="620" height="394" tabindex="0" aria-label="Harbor chart. Arrow keys aim, Space plays, R rotates, Z undoes, Return advances."></canvas>
 <button id="advance">Fire cannons</button><button>Rotate</button><button>Undo</button><button>New</button><button>How to play</button><button>Sound on (M)</button>

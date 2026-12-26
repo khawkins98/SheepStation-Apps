@@ -1,38 +1,30 @@
 #pragma once
-/* Small sailboats stay inside their aiming cells. Rocking and wake
+/* Detailed sailing raiders inside their aiming cells. Rocking and wake
    are cosmetic so taking time to aim cannot change the shot. */
 static unsigned seaClock;
 static int incoming(void){return flash&&effect==VolleyFX&&flash<=SalvoHit;}
 static void sail(const Raider *s,int n,int target,int sinking){
     static const int bob[]={0,0,-1,-1,0,1,1,0};
-    unsigned beat=(seaClock/(s->armored?13:8)+n*3)%8;
+    unsigned beat=(seaClock/(s->armored?13:8)+(unsigned)n*3u)%8u;
     int x=X0+Tile*s->pos.x,y=Y0+Tile*s->pos.y+bob[beat];
     int drop=sinking*sinking/18;
     int top=y+drop;
     int smoke=s->armored&&s->hull==1;
-    unsigned canvas=s->armored?0xc83427:Snow;
-    if(target)chartFrame(x,Y0+Tile*s->pos.y,24,24,Mint);
-    fill(x+1,y+21,19,1,Foam);fill(x+3+beat%3,y+22,9,1,0x55b7bd);
-    if(drop<5){
-        fill(x+1,top+15,22,2,Night);fill(x+3,top+17,18,2,0xa14d27);
-        fill(x+5,top+19,14,2,Night);fill(x+2,top+15,19,1,Sun);
-        for(int i=6;i<19;i+=5)fill(x+i,top+17,2,2,Night);
-        fill(x+18,top+13,6,2,Night);
-    }
-    if(drop<14){
-        fill(x+12,top,2,16-drop/2,Night);
-        fill(x+6,top,7,2,SignalRed);fill(x+4,top+1,4,2,SignalRed);
-        for(int j=0;j<5;j++){
-            if(drop+j*2>15)break;
-            fill(x+3+(j==0),top+4+j*2,9,2,canvas);
-            fill(x+14,top+4+j*2,2+j,2,canvas);
-        }
-        if(!sinking)integer(x+5,y+13,10,s->armored?Snow:Night,n);
+    if(target)cornerBrackets(x,Y0+Tile*s->pos.y,24,24,6,Night,Mint);
+    /* Shimmering wake ripple underneath the hull. */
+    fill(x+3+(int)(beat%3),y+22,12,1,0x5ec0c4);
+    fill(x+1+(int)((beat+1)%3),y+21,18,1,Foam);
+    if(drop<10){
+        blitClipped(x,top,24,24,s->armored?spriteShipHeavy:spriteShipLight,
+                    X0,Y0,X0+BW,top+22>Y0+BH?Y0+BH:(Y0+Tile*s->pos.y+22));
+        /* Crisp centered numeral inside the billowing main sail. */
+        if(!sinking&&drop<3)
+            integer(x+6,top+12,9,s->armored?Snow:Night,n);
     }
     if(smoke||sinking){
         for(int i=0;i<4;i++){
-            int t=(beat+2*i)%8;
-            particle(x+7-t,y+10-2*t,1+t/4,t<4?0x423c40:0xb5b0a4);
+            int t=((int)beat+2*i)%8;
+            particle(x+7-t,y+9-2*t,1+t/4,t<4?0x423c40:0xb5b0a4);
         }
     }
     if(sinking){
@@ -61,6 +53,18 @@ static void broadside(const Raider *s,int x,int y){
         particle(px,py,k?1:3,k?Snow:Night);
     }
 }
+static void strikeBadge(int x,int y,int n,int target){
+    unsigned bg=target?Sage:SignalRed;
+    unsigned hi=target?Mint:0xe67267;
+    unsigned lo=target?0x25493d:0x812722;
+    fill(x+9,y+2,14,15,0x1d2935);
+    fill(x+10,y+3,12,13,bg);
+    fill(x+10,y+3,12,1,hi);
+    fill(x+10,y+3,1,13,hi);
+    fill(x+10,y+15,12,1,lo);
+    fill(x+21,y+3,1,13,lo);
+    integer(x+13,y+13,10,Snow,n);
+}
 static void drawFleet(void){
     for(int i=0;i<game.count;i++){
         const Raider *s=&game.fleet[i];
@@ -79,8 +83,7 @@ static void drawFleet(void){
             sail(s,i+1,target,sinking);
         if(sinking)continue;
         if(game.phase<Report||incoming()){
-            fill(x+10,y+1,13,14,target?Pine:SignalRed);
-            integer(x+13,y+12,10,Snow,i+1);
+            strikeBadge(x,y,i+1,target);
             if(incoming())broadside(s,x+12,y+12);
         }else{
             int age=flash-SalvoHit-1;
@@ -88,6 +91,7 @@ static void drawFleet(void){
                 if(beforeVolley.wall[indexAt(s->hit.x,s->hit.y)])crumble(x,y,age);
                 if(age<9){particle(x+12,y+12,11-age,SignalRed);particle(x+12,y+12,8-age,Sun);}
             }
+            fill(x+2,y+9,20,6,0x1d2935);fill(x+9,y+2,6,20,0x1d2935);
             fill(x+3,y+10,18,4,SignalRed);fill(x+10,y+3,4,18,SignalRed);
             fill(x+9,y+9,6,6,Sun);
         }

@@ -6,11 +6,11 @@ The ships wait for you to finish your turn.
 
 ## Repel the first fleet
 
-1. **Close the gaps.** Click the brown **+** on the left of each ring.
-   Stones can overlap. Gold ground means the lighthouse is protected.
+1. **Close the gaps.** Click the rubble **+** slot on the left of each ring.
+   Stones can overlap. Warm sunlit flagstones mean the lighthouse is protected.
 2. **Choose Fire cannons.** After you place both pieces, the button glows
    gold. Press Return to proceed or **Z** to undo. You get one shot plus one
-   per lit tower. Aim between nearby ships and click the sea.
+   cannonball per lit tower. Aim between nearby ships and click the sea.
    Each ship in the three-by-three square takes one hit. Match the numbers
    on the sails to the red targets on your walls to decide which ship to sink.
 3. **Choose End turn.** Each surviving ship fires at its numbered target.
@@ -44,8 +44,9 @@ rules and chart. Your best score lasts until you quit or reload.
 
 ## Check a change
 
-Run `make test` and rebuild. At 640 by 480 in Platinum and Onyx, open the
-guide, return to the map, seal one ring and undo. Check that the tower goes
+Run `make test` and rebuild. At 640 by 480 in Platinum and Onyx, confirm the
+HarborWatch Finder icon appears after ejecting the disc, open the guide,
+return to the map, seal one ring and undo. Check that the tower goes
 dark again. Seal both and check for three shots. Fire once, undo and check
 the score and shot count. Choose **End turn**. Check that the surviving ships
 fire at their numbered targets, the walls break on impact and Undo is
