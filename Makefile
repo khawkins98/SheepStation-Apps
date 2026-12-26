@@ -19,6 +19,11 @@ test:
 	python3 -B tests/test_script_guest.py
 	python3 -B tests/test_wave_guest.py
 	python3 -B tests/test_dispatch_guest.py
+	python3 -B tests/test_scout_guest.py
+	python3 -B tests/test_shell_guest.py
+	python3 -B tests/test_commander_guest.py
+	python3 -B tests/test_archive_guest.py
+	python3 -B tests/test_vault_guest.py
 	@mkdir -p build
 	cc -std=c11 -Wall -Wextra -Werror -Ikit/SheepKit tests/manual_verify.c -o build/manual_verify
 	build/manual_verify
