@@ -4,19 +4,19 @@
 
 enum { Width=620, Height=394, X0=12, Y0=46, Tile=24, BW=Cols*Tile, BH=Rows*Tile };
 enum { Map, Instructions, Confirm };
-static Voyage game,past[MaxSqualls+2];
-static Voyage beforeTide;
+static Voyage game,past[MaxShips+2];
+static Voyage beforeVolley;
 static const char *soundText(void){return soundMuted?"Sound off (M)":"Sound on (M)";}
 static int best,depth,overlay,aimX,aimY,aiming,burstX,burstY;
 
 static const char *notice;
-static const char *phases[]={"Build","Signal","Tide report","Dawn","Lights out"};
+static const char *phases[]={"Build","Signal","Battle report","Dawn","Lights out"};
 static const char *advanceText(void){
     if(overlay==Instructions)return "Back to map";
     if(overlay==Confirm)return "Start over";
     if(game.phase==Build)return "Launch flares";
-    if(game.phase==Signal)return "Take tide";
-    return game.phase==Report?"Next tide":"Play again";
+    if(game.phase==Signal)return game.cleared==game.count?"Secure harbor":"End turn";
+    return game.phase==Report?"Next round":"Play again";
 }
 static int enabled(int id){
     if(id==Advance||id==ToggleSound)return 1;
@@ -29,7 +29,7 @@ static void start(unsigned seed){
     beginVoyage(&game,seed);
     depth=overlay=aiming=flash=0;
     aimX=8;aimY=3;
-    notice="Close the two west gaps. Click a gap to lay stone. Overlap is allowed.";
+    notice="Click both west gaps to seal the walls. Ships fire at matching numbers.";
 }
 static void aim(int x,int y){
     aiming=inside(x,y)&&game.phase<Report&&!overlay;
@@ -42,7 +42,7 @@ static void selectCell(int x,int y){
     if(!playAt(&game,x,y)){
         if(game.phase==Build)
             notice=game.placed==2?"Both pieces placed. Launch flares or Undo.":"Fit on grass or stone. Add at least one tile and keep the lights clear.";
-        else notice=!game.shots||game.cleared==game.count?"Choose Take tide to see the result.":"Aim at water within one square of a storm.";
+        else notice=!game.shots||game.cleared==game.count?"Advance to see the result.":"Aim at water within one square of a ship.";
         return;
     }
     past[depth++]=before;
@@ -50,8 +50,8 @@ static void selectCell(int x,int y){
     beginEffect(game.phase==Signal?CannonFX:MasonryFX);
     if(game.phase==Signal){
         burstX=x;burstY=y;
-        notice=game.cleared==game.count?"Clear sky! Take tide to bank unused flares.":
-               !game.shots?"Out of flares. Take tide or undo your last shot.":"A flare clears every cloud inside its 3 by 3 square.";
+        notice=game.cleared==game.count?"Fleet sunk! Secure harbor to bank unused flares.":
+               !game.shots?"Out of flares. End turn or undo your last shot.":"Each ship in the blast takes a hit. Smoke means one hit left.";
     }else if(game.placed==2)
         notice="Time to signal. Choose Launch flares or Undo.";
     else notice="One piece left. Rotate with R. A sealed light earns one extra flare.";
@@ -68,15 +68,16 @@ static void act(int id,unsigned seed){
     if(overlay==Confirm||game.phase>=Won){start(seed);return;}
     if(game.phase==Build)past[depth++]=game;
     else depth=0;
-    if(game.phase==Signal){beforeTide=game;beginEffect(SurfFX);}
+    if(game.phase==Signal){beforeVolley=game;if(game.cleared<game.count)beginEffect(VolleyFX);}
     nextPhase(&game);
     if(game.phase>=Won&&game.score>best)best=game.score;
-    aimX=game.phase==Signal?game.squall[0].cloud.x:8;
-    aimY=game.phase==Signal?game.squall[0].cloud.y:3;
+    aimX=game.phase==Signal?game.fleet[0].pos.x:8;
+    aimY=game.phase==Signal?game.fleet[0].pos.y:3;
     aiming=0;
-    if(game.phase==Build)notice="Repair the gaps. Match cloud numbers to red strike marks.";
-    else if(game.phase==Signal)notice="Click the sea to fire. Catch several clouds in one square.";
-    else if(game.phase==Report)notice=game.damage?"Water reached a light. Repair its ring next tide.":"Both lights held! Next tide brings fresh stone.";
+    if(game.phase==Build&&game.roundNo>=4)notice="Red sails take two hits. You get one extra flare this round.";
+    else if(game.phase==Build)notice="Repair the gaps. Ship numbers match their targets.";
+    else if(game.phase==Signal)notice="Fire at ships. End turn lets survivors shoot at the walls.";
+    else if(game.phase==Report)notice=game.damage?"An exposed light costs one fuel. Repair its ring next round.":"Both lights held! Next round brings fresh stone.";
     else notice=game.phase==Won?"Dawn breaks over the harbor. You kept the coast safe!":"The last lamp went dark. Play again to rebuild the harbor.";
 }
 static void point(int x,int y){
@@ -88,7 +89,7 @@ static void point(int x,int y){
     if(x>=X0&&x<X0+BW&&y>=Y0&&y<Y0+BH)selectCell((x-X0)/Tile,(y-Y0)/Tile);
 }
 static void keyPress(int c,unsigned seed){
-    if(c==109||c==77){act(ToggleSound,seed);return;}
+    if(c=='m'||c=='M'){act(ToggleSound,seed);return;}
     if(c==27){overlay=Map;aiming=0;return;}
     if(c==13||c==3){act(Advance,seed);return;}
     if(overlay)return;

@@ -8,7 +8,7 @@ or [investigate disk usage](docs/investigations.md) across three apps.
   Mac OS 9.2.2 guest, then pick a task in the [family guide](docs/family.md#first-use).
   If someone sent you a build, [verify it first](#verify-and-develop).
 - **Play [Harbor Watch](docs/harbor-watch.md).** Repair lighthouse walls and
-  clear storms in a standalone game for Mac OS 9 or your browser.
+  sink enemy ships in a standalone game for Mac OS 9 or your browser.
 - **Build your first app.** The [SheepKit tutorial](docs/first-app.md)
   takes you from a fresh clone to a working counter and verified disc
   without building the suite.

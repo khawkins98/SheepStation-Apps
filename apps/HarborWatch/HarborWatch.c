@@ -46,10 +46,16 @@ static unsigned idle(void){
     if(flash){
         int previous=flash;
         animateEffect(TickCount()-effectAt);
-        if(previous!=flash)LabInvalidate(X0,Y0,BW,BH);
+        if(effect==VolleyFX&&previous<=SalvoHit&&!incoming())LabRefresh();
+        else if(previous!=flash)LabInvalidate(X0,Y0,BW,BH);
         if(!flash)silence();
     }
     if(!LabDocumentFront()||overlay||game.phase>=Report)return flash?1:12;
+    unsigned now=TickCount();
+    if(now-seaClock>=8){
+        seaClock=now;
+        if(!flash)LabInvalidate(X0,Y0,5*Tile,BH);
+    }
     Point p;GetMouse(&p);
     int x=p.h<X0?-1:(p.h-X0)/Tile,y=p.v<Y0?-1:(p.v-Y0)/Tile;
     if(x!=lastX||y!=lastY){

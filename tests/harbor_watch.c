@@ -25,7 +25,7 @@ static void paintThrough(int last){
 
 static void controls(void){
     makeSounds();
-    for(int k=MasonryFX;k<=SurfFX;k++){
+    for(int k=MasonryFX;k<=VolleyFX;k++){
         HarborClip clip=clips[k];
         int peak=0;
         for(int i=0;i<clip.frames;i++){
@@ -72,7 +72,7 @@ static void controls(void){
     assert(effectNumber==3&&effect==CannonFX);
     paintThrough(FlightTicks);
     assert(flash==FlightTicks+1);
-    animateEffect(ShotTicks);
+    paintThrough(ShotTicks);
     assert(!flash);
     keyPress('z',1);
     assert(!flash&&game.score==0&&game.shots==3);
@@ -85,17 +85,55 @@ static void controls(void){
     act(Advance,1);
     act(Advance,1);
     assert(!enabled(Undo)&&game.phase==Report);
-    assert(effect==SurfFX&&beforeTide.phase==Signal&&flash);
+    assert(effect==VolleyFX&&beforeVolley.phase==Signal&&flash);
     act(ToggleSound,1);
-    paintThrough(SurfTicks-1);
-    assert(flash==SurfTicks&&soundMuted);
+    paintThrough(VolleyTicks-1);
+    assert(flash==VolleyTicks&&soundMuted);
     act(ToggleSound,1);
     act(Advance,1);
-    assert(!enabled(Undo)&&game.tide==2&&!flash);
+    assert(!enabled(Undo)&&game.roundNo==2&&!flash);
+}
+
+static void fleetCombat(void){
+    start(7);
+    game.roundNo=4;
+    forecast(&game);
+    selectCell(8,3);
+    selectCell(11,9);
+    act(Advance,1);
+    Raider *heavy=&game.fleet[game.count-1];
+    assert(game.shots==4&&heavy->hull==2);
+    selectCell(heavy->pos.x,heavy->pos.y);
+    assert(heavy->hull==1);
+    paintThrough(ShotTicks);
+    selectCell(heavy->pos.x,heavy->pos.y);
+    assert(!heavy->hull);
+    act(Undo,1);
+    assert(heavy->hull==1&&game.shots==3);
+    act(Advance,1);
+    assert(incoming());
+    for(int i=0;i<game.count;i++){
+        Raider s=game.fleet[i];
+        assert(game.wall[indexAt(s.hit.x,s.hit.y)]==!s.hull);
+    }
+    paintThrough(SalvoHit);
+    assert(!incoming());
+    paintThrough(VolleyTicks);
+    start(1);
+    selectCell(8,3);
+    selectCell(11,9);
+    act(Advance,1);
+    for(int i=0;i<game.count;i++)if(game.fleet[i].hull)
+        selectCell(game.fleet[i].pos.x,game.fleet[i].pos.y);
+    assert(game.cleared==game.count);
+    unsigned events=effectNumber;
+    act(Advance,1);
+    assert(!flash&&effectNumber==events&&game.damage==0);
 }
 
 int main(void){
     controls();
+    fleetCombat();
     Voyage v;
     beginVoyage(&v,1);
     assert(!v.lit[0]&&!v.lit[1]);
@@ -104,8 +142,8 @@ int main(void){
     assert(playAt(&v,11,9)&&v.lit[1]&&!playAt(&v,15,2));
     nextPhase(&v);
     assert(v.shots==3&&!playAt(&v,10,3));
-    for(int i=0;i<v.count;i++)if(v.squall[i].active)
-        assert(playAt(&v,v.squall[i].cloud.x,v.squall[i].cloud.y));
+    for(int i=0;i<v.count;i++)if(v.fleet[i].hull)
+        assert(playAt(&v,v.fleet[i].pos.x,v.fleet[i].pos.y));
     nextPhase(&v);
     assert(v.life==Lives&&v.phase==Report&&v.damage==0);
     beginVoyage(&v,5);
@@ -116,10 +154,10 @@ int main(void){
     for(unsigned seed=1;seed<=200;seed++){
         beginVoyage(&v,seed);
         while(v.phase!=Lost&&v.phase!=Won){
-            assert(v.phase==Build&&v.tide<=Tides);
+            assert(v.phase==Build&&v.roundNo<=Rounds);
             for(int i=0;i<v.count;i++)for(int j=0;j<i;j++){
-                Squall a=v.squall[i],b=v.squall[j];
-                assert(a.cloud.x!=b.cloud.x||a.cloud.y!=b.cloud.y);
+                Raider a=v.fleet[i],b=v.fleet[j];
+                assert(a.pos.x!=b.pos.x||a.pos.y!=b.pos.y);
                 assert(a.hit.x!=b.hit.x||a.hit.y!=b.hit.y);
             }
             for(int n=0;n<2;n++){

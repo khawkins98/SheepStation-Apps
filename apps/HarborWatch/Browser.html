@@ -117,5 +117,8 @@ window.onkeydown=e=>{
   game.keyGame(keys[e.key],seed());draw();
 };
 game.initGame(seed());draw();
+setInterval(()=>{
+  if(!document.hidden&&game.rock(Math.floor(performance.now()*60/1000)))game.render();
+},125);
 </script>
 </html>

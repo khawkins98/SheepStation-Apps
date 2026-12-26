@@ -23,6 +23,7 @@ EXPORT void playCommand(int id,unsigned seed){act(id,seed);}
 EXPORT void keyGame(int key,unsigned seed){keyPress(key,seed);}
 EXPORT void tap(int x,int y){point(x,y);}
 EXPORT void hover(int x,int y){aim(x,y);}
+EXPORT int rock(unsigned tick){seaClock=tick;return !flash&&!overlay&&game.phase<Report;}
 EXPORT int render(void){paintGame();return flash;}
 EXPORT int canPlay(int id){return enabled(id);}
 EXPORT const char *primary(void){return advanceText();}

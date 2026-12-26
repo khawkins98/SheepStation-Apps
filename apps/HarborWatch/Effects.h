@@ -26,12 +26,12 @@ static void makeShot(void){
     }
 }
 
-enum { MasonryFX, CannonFX, SurfFX };
-enum { StoneTicks=21, SurfTicks=90, StoneFrames=ShotRate*StoneTicks/60, SurfFrames=ShotRate*SurfTicks/60 };
-static short stonePCM[2*StoneFrames],surfPCM[2*SurfFrames];
+enum { MasonryFX, CannonFX, VolleyFX };
+enum { StoneTicks=21, SalvoStart=6,SalvoHit=48,VolleyTicks=78, StoneFrames=ShotRate*StoneTicks/60, VolleyFrames=ShotRate*VolleyTicks/60 };
+static short stonePCM[2*StoneFrames],volleyPCM[2*VolleyFrames];
 typedef struct {short *pcm;int frames,ticks;} HarborClip;
 static const HarborClip clips[]={
-    {stonePCM,StoneFrames,StoneTicks},{shotPCM,ShotFrames,ShotTicks},{surfPCM,SurfFrames,SurfTicks}
+    {stonePCM,StoneFrames,StoneTicks},{shotPCM,ShotFrames,ShotTicks},{volleyPCM,VolleyFrames,VolleyTicks}
 };
 static int effect,flash,soundMuted;
 static unsigned effectNumber;
@@ -45,19 +45,21 @@ static void makeSounds(void){
     makeShot();
     unsigned noise=205;
     int low=0,mid=0;
-    for(int i=0;i<SurfFrames;i++){
+    for(int i=0;i<VolleyFrames;i++){
         noise=noise*1664525u+1013904223u;
         int n=(int)(noise>>16)-32768;
         low+=(n-low)/32;
         mid+=(n-mid)/5;
-        /* The first crest rolls in, then a smaller wash recedes. */
-        int peak=SurfFrames*2/5;
-        int swell=i<peak?i*256/peak:(SurfFrames-1-i)*256/(SurfFrames-peak);
-        int hiss=decay(110,i-peak,SurfFrames/3);
-        int s=((low+mid/2)*swell+(n/3)*hiss)/256;
+        /* A broadside followed by stone impacts at the end of the arcs. */
+        int fire=i-ShotRate*SalvoStart/60;
+        int hit=i-ShotRate*SalvoHit/60;
+        int s=decay(n/4,fire,800)+decay(low*2,fire,9100)+decay(mid,fire-700,4100);
+        if(fire>=0&&fire<7400)s+=shotPCM[2*fire]/2;
+        s+=decay(n/3,hit,1300)+decay(low*2,hit,9400)+decay(mid,hit-1400,5300);
+        s+=decay(n/6,hit-2400,2200);
         if(s>29000)s=29000;
         if(s< -29000)s=-29000;
-        surfPCM[2*i]=surfPCM[2*i+1]=(short)s;
+        volleyPCM[2*i]=volleyPCM[2*i+1]=(short)s;
         if(i<StoneFrames){
             /* A short scrape, a pitched knock at contact, then loose chips. */
             int t=i-ShotRate*5/60;

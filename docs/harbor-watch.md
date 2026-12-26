@@ -1,32 +1,32 @@
 # Keep both lights burning in Harbor Watch
 
-Survive seven tides with fuel left. You start with four units. Each lighthouse
-that floods costs one unit per tide. Take your time. The sea waits for you.
+Defend two lighthouses for seven rounds. You start with four units of fuel.
+Each lighthouse with an open wall costs one unit at the end of the round.
+The ships wait for you to finish your turn.
 
-## Play your first tide
+## Repel the first fleet
 
-1. **Close the gaps.** Click the brown **+** on the left side of each stone
-   ring. New stones drop into place with a clunk. You can overlap old stone.
-   When a ring closes, its land turns gold and the lighthouse lights up.
-2. **Choose Launch flares.** You get one flare plus one for each lit tower.
-   Aim between two nearby clouds and click the sea. One flare clears every
-   cloud in the highlighted three-by-three square. Each cloud's number shows
-   which red mark it will hit if you leave it alone. Watch the flare arc
-   from the nearest signal cannon. Press **M** or click **Sound on** to
-   mute all effects. Press **M** again to restore sound.
-3. **Choose Take tide.** The remaining clouds break their marked stones.
-   Watch the wave cross the chart. Gold ground stays dry. Red crosses mark
-   strikes. Check the report for lost fuel. Choose **Next tide** to repair
-   the damage.
+1. **Close the gaps.** Click the brown **+** on the left of each ring.
+   Stones can overlap. Gold ground means the lighthouse is protected.
+2. **Choose Launch flares.** Each lit tower adds one shot to your starting
+   flare. Aim between nearby ships and click the sea. Every ship in the
+   highlighted three-by-three square takes one hit. Match the numbers on
+   the sails to the red targets on your walls to decide which ship to sink.
+3. **Choose End turn.** Each surviving ship fires at its numbered target.
+   If you sank them all, choose **Secure harbor** instead. Check the battle
+   report and choose **Next round** to repair the damage.
 
-Use **R** to rotate a piece and **Z** to undo a placement or shot. You can
-even undo **Launch flares** until you take the tide. To play by keyboard,
-aim with the arrows, press Space to act and Return to advance. Press **?**
+From round four, a red-sailed ship joins each fleet and you get an extra
+flare. A red sail takes two hits. Smoke means one more hit will sink it.
+A damaged ship can still fire.
+
+Use **R** to rotate a piece, **M** to toggle sound and **Z** to undo a
+placement or shot. You can undo **Launch flares** until you end the turn.
+Aim with the arrows, press Space to act and Return to advance. Press **?**
 for the guide and Escape to close it.
 
-Water enters from all four edges and cannot cross a diagonal stone joint.
-Try building a smaller ring inside a damaged one. If both lights are safe,
-save any spare flares for 25 points each.
+Diagonal stone joints hold. Try building a smaller ring inside a damaged
+one. Spare flares earn 25 points each.
 
 ## Build and run
 
@@ -46,7 +46,10 @@ rules and chart. Your best score lasts until you quit or reload.
 Run `make test` and rebuild. At 640 by 480 in Platinum and Onyx, open the
 guide, return to the map, seal one ring and undo. Check that the tower goes
 dark again. Seal both and check for three flares. Fire once, undo and check
-the score and flares. Take the tide and check that Undo is unavailable.
-Start a new voyage and advance without acting for two tides to see Lights
+the score and flares. Choose **End turn**. Check that the surviving ships
+fire at their numbered targets, the walls break on impact and Undo is
+unavailable. Sink every ship in another round and check that **Secure
+harbor** skips the volley.
+Start a new voyage and advance without acting for two rounds to see Lights
 out. Play again, then quit and shut down the guest. Record the results
 using the [guest checklist](regression.md).
