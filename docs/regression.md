@@ -432,8 +432,10 @@ results change together. Check the saved bytes after shutdown.
 
 ### SheepFetch palette restoration
 
-Run offline in Platinum and Onyx. For each row, restore a disposable guest
-with no SheepFetch preferences. Quit SheepFetch before changing resolution.
+For a repeatable Platinum run, [check a sequence of guest captures](fetch-guest.md).
+Run the independent checks below offline in Platinum and Onyx. For each row,
+restore a disposable guest with no SheepFetch preferences. Quit SheepFetch
+before changing resolution.
 Use the Window menu to show or hide palettes. Record the visible windows,
 their bounds and the menu labels. Check that Stop stays in view.
 
