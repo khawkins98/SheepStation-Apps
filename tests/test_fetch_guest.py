@@ -48,6 +48,15 @@ class GuestFrames(unittest.TestCase):
         self.frames.update(fresh=frame(noise=True), wideMoved=edge, wideRestored=edge)
         check(self.frames.__getitem__)
 
+    def test_obstructed_meter(self):
+        # A floating reminder left the top two rows of the graph visible.
+        size, rgb, digest = self.frames['both']
+        start = 399 * size[0] * 3
+        covered = rgb[:start] + bytes.fromhex('eeeeaa') * (len(rgb[start:]) // 3)
+        self.frames['both'] = size, covered, digest
+        with self.assertRaisesRegex(ValueError, 'both.png: partial or misplaced Rate Meter'):
+            check(self.frames.__getitem__)
+
     def test_reject(self):
         for name, bad in [
             ('fresh', (SMALL, bytes(640*480*3), 'blank')),

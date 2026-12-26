@@ -432,7 +432,7 @@ results change together. Check the saved bytes after shutdown.
 
 ### SheepFetch palette restoration
 
-For a repeatable Platinum run, [check a sequence of guest captures](fetch-guest.md).
+For a repeatable run in either appearance, [check a sequence of guest captures](fetch-guest.md).
 Run the independent checks below offline in Platinum and Onyx. For each row,
 restore a disposable guest with no SheepFetch preferences. Quit SheepFetch
 before changing resolution.
