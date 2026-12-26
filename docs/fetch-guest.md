@@ -10,14 +10,20 @@ PNGs offline and reports the first unexpected frame.
 Use a fresh private capture directory outside Git and a Python environment
 with Pillow. Run `python3 -c 'from PIL import Image'` before starting.
 Follow the [guest setup](regression.md#guest-checks) with networking and
-sharing off. Use Platinum, 32-bit colour, a single display and no previous
-SheepFetch preferences. Copy the verified suite in Finder and eject the
+sharing off. Use a separate clone and capture directory for each appearance
+(Platinum or Onyx). Start with one 32-bit display and no SheepFetch
+preferences. Copy the verified suite in Finder and eject the
 disc before launching. If it returns on reboot, eject it again.
 
-Keep the same writable clone throughout. Leave the queue empty, the document
-in its initial position and other windows behind it. Save just the guest
+Keep the same writable clone throughout each run. Leave the queue empty,
+the document in its initial position and other windows behind it. Save the guest
 framebuffer at native size as RGB PNG. Let the display settle, close menus
 and park the pointer away from the palettes. Keep failed attempts separately.
+
+On Onyx, a Kaleidoscope reminder can cover the graph at the bottom left
+even when the Rate Meter title is visible. Dismiss the reminder before
+starting. If it covers the graph, save the obstructed frame separately.
+Dismiss the reminder and recapture `both.png` with Rate Meter still open.
 
 ## Capture each step
 
@@ -60,10 +66,10 @@ moved content origin from x = 750 to 768 and y = 400 to 490 for this test.
 
 A changed drawing, occlusion or scaled capture can also cause failure.
 Inspect the named frame before diagnosing a regression.
-Pixels alone cannot prove which app ran,
-which commands you issued or whether text was legible. Record those observations
+Check the appearance visually. The checker measures app content and cannot
+identify the theme, confirm a relaunch or judge legibility. Record those observations
 and the verified build in the [run record](regression.md#per-run-record).
 Shut down and recheck the disc digest.
 
 Use the [independent guest cases](regression.md#sheepfetch-palette-restoration)
-for fresh defaults on a wide desktop, unrelated preferences and Onyx.
+for fresh defaults on a wide desktop and unrelated preferences.
