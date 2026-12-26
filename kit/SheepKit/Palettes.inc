@@ -8,10 +8,7 @@ static int viewCount;
 
 /* Only persist explicit user actions. An unavailable Preferences folder
    or a file with another owner or format leaves this session in memory. */
-typedef struct {
- OSType signature;
- short width,height,x,y,visible;
-} PalettePrefs;
+#include "PaletteLayout.h"
 
 static int palettePrefs(LabPalette *p,PalettePrefs *settings,int write){
  FSSpec f;FInfo info;short vol,ref;LONGINT dir;
@@ -26,7 +23,7 @@ static int palettePrefs(LabPalette *p,PalettePrefs *settings,int write){
   if(e||FSpGetFInfo(&f,&info)||info.fdCreator!=p->creator||info.fdType!='pref')return 0;
   if(FSpOpenDF(&f,fsRdPerm,&ref))return 0;
   int ok=!GetEOF(ref,&length)&&length==count&&!FSRead(ref,&count,&saved)&&
-         count==sizeof saved&&saved.signature=='Ins1'&&(saved.visible==0||saved.visible==1);
+         count==sizeof saved&&validPalettePrefs(&saved);
   FSClose(ref);
   if(!ok)return 0;
   if(!write){*settings=saved;return 1;}
@@ -68,15 +65,6 @@ void LabPaletteShow(LabPalette *p){
  else BringToFront(p->window);
 }
 
-static void fitView(Rect *r,int x,int y,int w,int h){
- Rect screen=qd.screenBits.bounds;
- if(x<8)x=8;
- if(x>screen.right-w-8)x=screen.right-w-8;
- if(y<48)y=48;
- if(y>screen.bottom-h-24)y=screen.bottom-h-24;
- SetRect(r,x,y,x+w,y+h);
-}
-
 int LabPaletteOpen(LabPalette *p,const char *name,char key,const char *prefs,
  OSType creator,int x,int y,int w,int h,int visible,void (*paint)(void)){
  Rect screen=qd.screenBits.bounds,r;
@@ -89,11 +77,7 @@ int LabPaletteOpen(LabPalette *p,const char *name,char key,const char *prefs,
   InsertMenu(paletteMenu,0);DrawMenuBar();
  }
  p->prefs=prefs;p->creator=creator;p->title=name;p->paint=paint;
- if(palettePrefs(p,&saved,0)){
-  visible=saved.visible;
-  if(saved.width==screen.right&&saved.height==screen.bottom){x=saved.x;y=saved.y;}
- }
- fitView(&r,x,y,w,h);
+ visible=restoreView(screen,&r,x,y,w,h,visible,palettePrefs(p,&saved,0)?&saved:NULL);
  SetRect(&p->bounds,0,0,w,h);
  if(CreateNewWindow(FloatingClass,CloseAttribute,&r,&p->window)||!p->window)return 0;
  LabPString(title,name);SetWTitle(p->window,title);
@@ -128,7 +112,7 @@ static int paletteEvent(EventRecord *ev){
     Rect r=qd.screenBits.bounds;r.top+=22;
     DragWindow(hit,ev->where,&r);
     Point pos={0,0};SetPort(hit);LocalToGlobal(&pos);SetPort(window);
-    fitView(&r,pos.h,pos.v,p->bounds.right,p->bounds.bottom);
+    fitView(qd.screenBits.bounds,&r,pos.h,pos.v,p->bounds.right,p->bounds.bottom);
     if(pos.h!=r.left||pos.v!=r.top)MoveWindow(hit,r.left,r.top,false);
     rememberView(p);
    }

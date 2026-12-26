@@ -54,7 +54,7 @@ For each appearance use a separate writable Mac OS 9.2.2 clone. Record guest ver
 | PressCheck and optional PressView | Put identically named files on different pages of a job with over 32 rows. Swap equal-length resource forks and rename a third file. Check both changed digests in File Info, one addition and one removal. Export, accept the baseline on the removed row, then rescan for zero changes. Cycle the same four rows with Command-J in PressView. Favorite both names and check their paths survive an invalid Open. |
 | SheepCommander and SheepArchive | Compare original, copy and restored file by both forks, type, creator and flags. Repeat with a collision and corrupted package. Verify existing files remain intact. |
 | SheepPkg and TimeCapsule | Use separate empty targets. Install, upgrade and roll back. Verify the receipt and both forks. Quit after staging, relaunch and recover. Distinguish staged recovery from interruption during a write. |
-| SheepFetch | Offline, reject an invalid list. In a separate controlled session use a trusted endpoint and independent length and SHA-256. Test a mismatch, then a good download. Record actual network settings. |
+| SheepFetch | Offline, [check palette restoration](#sheepfetch-palette-restoration) and reject an invalid list. In a separate controlled session use a trusted endpoint and independent length and SHA-256. Test a mismatch, then a good download. Record actual network settings. |
 
 Check keyboard navigation, disabled controls, long names, narrow layouts and custom content under each appearance. Quit normally, confirm guest shutdown and review error transitions. Recheck the input image digest.
 
@@ -430,15 +430,32 @@ results change together. Check the saved bytes after shutdown.
    Command-K still clears visible output. The floating History palette
    leaves the worksheet active and is a different test.
 
+### SheepFetch palette restoration
+
+Run offline in Platinum and Onyx. For each row, restore a disposable guest
+with no SheepFetch preferences. Quit SheepFetch before changing resolution.
+Use the Window menu to show or hide palettes. Record the visible windows,
+their bounds and the menu labels. Check that Stop stays in view.
+
+| Action | Expected result |
+| --- | --- |
+| Launch at 640 × 480. Quit without touching the palettes and launch at 1024 × 768. | Transfer Info starts closed, leaving Status and the instructions visible. On the wide desktop it opens beside the queue. Rate Meter stays closed. |
+| At 640 × 480 show Transfer Info with Command-J and relaunch. | It reopens even though it overlaps the queue. |
+| At 640 × 480 show Transfer Info, close it with the close box and relaunch at 1024 × 768. | It stays closed even though it would fit. |
+| At 1024 × 768 drag Transfer Info down near the bottom-right corner and record its bounds. Relaunch there, then at 640 × 480. | It first returns to the saved position, then opens at the small desktop default with a reachable title bar. |
+| At 640 × 480 put a disposable plain text file named `SheepFetch Transfer Prefs` in the guest Preferences folder before launch. Show Transfer Info and relaunch. | The window works for the session. It starts closed again and the unrelated file remains intact. |
+| At 640 × 480 show Transfer Info, show and hide Rate Meter and switch to Finder and back. | Transfer Info returns above the queue. Rate Meter stays hidden. |
+
+The [host test](../tests/palette_layout.c) checks preference fields,
+visibility and bounds. Check [SheepFetch defaults](../apps/SheepFetch/Views.h),
+preference file handling and window stacking in the guest.
+
 ### Selection and destination changes
 
 - In a private ScriptDeck build fail selection once after creating
   ViewCheck, with Rehearsal already run. Supply SheepMonitor and
   SheepCommander for dictionary lookup. Check the button and Command-R
   cannot add a second result. Choose ViewCheck again to enable Run.
-- With fresh SheepFetch preferences, check the instructions and Status
-  column at 640 by 480. Show Transfer Info with Command-J and relaunch.
-  Check explicit visibility survives even when the inspector overlaps.
 - Verify a SheepFetch download in the default folder. Move Downloads
   aside in Finder and transfer another item. The old result and digest
   should clear. Next should offer the earlier item again.
