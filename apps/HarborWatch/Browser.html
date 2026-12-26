@@ -16,12 +16,12 @@ button.ready{
   background:linear-gradient(#fff9da,#ffd675);
   box-shadow:inset 1px 1px #fff,0 0 0 .45cqw #d58b13;
 }
-@keyframes flarePulse{
+@keyframes cannonPulse{
   from{box-shadow:inset 1px 1px #fff,0 0 0 .32cqw #b46a0c}
   to{box-shadow:inset 1px 1px #fff,0 0 0 .6cqw #ffcf46,0 0 .9cqw #ffa921}
 }
 @media (prefers-reduced-motion:no-preference){
-  button.ready{animation:flarePulse .8s ease-in-out infinite alternate}
+  button.ready{animation:cannonPulse .8s ease-in-out infinite alternate}
 }
 button:active{color:white;background:#465368}
 button:disabled{color:#777;border-color:#aaa;background:#ccc;cursor:default}
@@ -32,7 +32,7 @@ output{position:absolute;clip-path:inset(100%)}
 <header>Harbor Watch</header>
 <section>
 <canvas width="620" height="394" tabindex="0" aria-label="Harbor chart. Arrow keys aim, Space plays, R rotates, Z undoes, Return advances."></canvas>
-<button id="advance">Launch flares</button><button>Rotate</button><button>Undo</button><button>New</button><button>How to play</button><button>Sound on (M)</button>
+<button id="advance">Fire cannons</button><button>Rotate</button><button>Undo</button><button>New</button><button>How to play</button><button>Sound on (M)</button>
 <output aria-live="polite"></output>
 </section>
 </main>

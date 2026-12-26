@@ -24,7 +24,7 @@ static void panel(void){
             say(526,200,10,0,Snow,"Z undoes");
         }else say(468,192,12,1,Mint,"Ready to fire");
     }else if(game.phase==Signal){
-        say(468,166,10,1,Sun,"FLARES");
+        say(468,166,10,1,Sun,"SHOTS");
         for(int i=0;i<3+(game.roundNo>=4);i++){
             int x=527+i*19;
             fill(x,154,14,15,i<game.shots?Sun:0x496074);
@@ -61,7 +61,7 @@ static void overlayCard(void){
             "1   Build on grass. Cover the + gaps in both rings.",
             "Overlap stones. Seal the ring to protect a light.",
             "Diagonal joints hold. Gold land is safe.",
-            "2   Launch flares. Each lit tower adds one shot.",
+            "2   Fire cannons. Each lit tower adds one shot.",
             "Hit ships in a 3 by 3 square. Red sails need two hits.",
             "Ship numbers match their targets on the walls.",
             "3   End turn. Survivors fire at your walls.",
@@ -74,7 +74,7 @@ static void overlayCard(void){
         say(53,y+65,12,1,Night,"Start over and reset your score?");
         say(53,y+91,12,0,Night,"Click the map or press Escape to keep playing.");
     }else{
-        say(53,y+65,12,1,Night,game.phase==Won?"Seven attacks repelled. The shipping lane is safe.":"No fuel left. Try catching two ships with one flare.");
+        say(53,y+65,12,1,Night,game.phase==Won?"Seven attacks repelled. The shipping lane is safe.":"No fuel left. Try catching two ships with one shot.");
         say(53,y+93,12,1,Deep,"Score");integer(108,y+93,12,Night,game.score);
         say(212,y+93,12,1,Deep,"Best this session");integer(350,y+93,12,Night,best);
     }

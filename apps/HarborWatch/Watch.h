@@ -10,14 +10,14 @@ static const char *soundText(void){return soundMuted?"Sound off (M)":"Sound on (
 static int best,depth,overlay,aimX,aimY,aiming,burstX,burstY;
 
 static const char *notice;
-static const char *phases[]={"Build","Signal","Battle report","Dawn","Lights out"};
+static const char *phases[]={"Build","Cannons","Battle report","Dawn","Lights out"};
 static int launchReady(void){
     return overlay==Map&&game.phase==Build&&game.placed==2;
 }
 static const char *advanceText(void){
     if(overlay==Instructions)return "Back to map";
     if(overlay==Confirm)return "Start over";
-    if(game.phase==Build)return "Launch flares";
+    if(game.phase==Build)return "Fire cannons";
     if(game.phase==Signal)return game.cleared==game.count?"Secure harbor":"End turn";
     return game.phase==Report?"Next round":"Play again";
 }
@@ -44,7 +44,7 @@ static void selectCell(int x,int y){
     Voyage before=game;
     if(!playAt(&game,x,y)){
         if(game.phase==Build)
-            notice=game.placed==2?"Both pieces placed. Launch flares or Undo.":"Fit on grass or stone. Add at least one tile and keep the lights clear.";
+            notice=game.placed==2?"Both pieces placed. Fire cannons or Undo.":"Fit on grass or stone. Add at least one tile and keep the lights clear.";
         else notice=!game.shots||game.cleared==game.count?"Advance to see the result.":"Aim at water within one square of a ship.";
         return;
     }
@@ -53,11 +53,11 @@ static void selectCell(int x,int y){
     beginEffect(game.phase==Signal?CannonFX:MasonryFX);
     if(game.phase==Signal){
         burstX=x;burstY=y;
-        notice=game.cleared==game.count?"Fleet sunk! Secure harbor to bank unused flares.":
-               !game.shots?"Out of flares. End turn or undo your last shot.":"Each ship in the blast takes a hit. Smoke means one hit left.";
+        notice=game.cleared==game.count?"Fleet sunk! Choose Secure harbor to score unused shots.":
+               !game.shots?"Out of shots. End turn or undo your last shot.":"Each ship in the blast takes a hit. Smoke means one hit left.";
     }else if(game.placed==2)
-        notice="Time to signal. Choose Launch flares or Undo.";
-    else notice="One piece left. Rotate with R. A sealed light earns one extra flare.";
+        notice="Ready to fire. Choose Fire cannons or Undo.";
+    else notice="One piece left. Rotate with R. A sealed light earns one extra shot.";
 }
 static void act(int id,unsigned seed){
     if(!enabled(id))return;
@@ -77,7 +77,7 @@ static void act(int id,unsigned seed){
     aimX=game.phase==Signal?game.fleet[0].pos.x:8;
     aimY=game.phase==Signal?game.fleet[0].pos.y:3;
     aiming=0;
-    if(game.phase==Build&&game.roundNo>=4)notice="Red sails take two hits. You get one extra flare this round.";
+    if(game.phase==Build&&game.roundNo>=4)notice="Red sails take two hits. You get one extra shot this round.";
     else if(game.phase==Build)notice="Repair the gaps. Ship numbers match their targets.";
     else if(game.phase==Signal)notice="Fire at ships. End turn lets survivors shoot at the walls.";
     else if(game.phase==Report)notice=game.damage?"An exposed light costs one fuel. Repair its ring next round.":"Both lights held! Next round brings fresh stone.";

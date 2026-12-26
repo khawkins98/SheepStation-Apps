@@ -82,12 +82,12 @@ static unsigned idle(void){
 }
 int main(void){
     static const LabItem menu[]={
-        {"New voyage...",'N',NewVoyage},{"Launch flares",'G',Advance},
+        {"New voyage...",'N',NewVoyage},{"Fire cannons",'G',Advance},
         {"Rotate",'R',Rotate},{"Undo",'Z',Undo},{"How to play",'H',Guide},
         {"Quit",'Q',LabQuit},{0}
     };
     if(!LabBegin("Harbor Watch",Width,Height,menu))return 1;
-    if(!LabButton(Advance,"Launch flares",456,229,152)||
+    if(!LabButton(Advance,"Fire cannons",456,229,152)||
        !LabButton(Rotate,"Rotate",456,258,74)||
        !LabButton(Undo,"Undo",534,258,74)||
        !LabButton(Guide,"How to play",456,287,100)||
