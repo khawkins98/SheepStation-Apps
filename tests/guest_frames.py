@@ -14,6 +14,18 @@ def require(ok, reason):
         raise ValueError(reason)
 
 
+def compact(frame):
+    """Return a rectangle reader and digest for a 640 by 480 guest frame."""
+    size, rgb, digest = frame
+    require(size == SMALL and len(rgb) == 640*480*3, 'expected 640 by 480 RGB')
+
+    def region(x, y, width, height):
+        start = 3*(640*y+x)
+        return b''.join(rgb[i:i+3*width] for i in range(start, start+1920*height, 1920))
+
+    return region, digest
+
+
 def run(description, check):
     """Call check with a reader returning (desktop size, RGB bytes, PNG SHA-256)."""
     parser = argparse.ArgumentParser(description=description)

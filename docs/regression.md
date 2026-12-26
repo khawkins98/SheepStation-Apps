@@ -65,6 +65,9 @@ with its palettes open. Close **all** its palettes together and repeat
 from the same starting state with fresh copies of the fixtures. For apps without an
 example below, choose a [first task](family.md#first-use).
 
+For repeatable [capture steps and host checks](compact-guest.md), choose
+ScriptDeck, CueSheet, WaveDeck or the SheepEdit and PressCheck exercise.
+
 Record each pass [separately](#per-run-record). Name the target, the action
 and the result you could see in the document. If you have to reopen a
 palette to finish or confirm the outcome, record where you got stuck.
