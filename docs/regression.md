@@ -60,20 +60,44 @@ Check keyboard navigation, disabled controls, long names, narrow layouts and cus
 
 ### Compact desktop checks
 
-At 640 by 480 in Platinum and Onyx, repeat these with floating windows open
-and closed. Record what the document itself tells you.
+At 640 by 480 in Platinum and Onyx, try the affected app’s primary task
+with its palettes open. Close **all** its palettes together and repeat
+from the same starting state with fresh copies of the fixtures. For apps without an
+example below, choose a [first task](family.md#first-use).
 
-- In SheepDisk cycle through both forks, data and resource. Compare two
-  different byte counts that round to the same share. Check the column
-  heading, sort order and selected row contrast.
-- Open Dispatch.txt in SheepEdit. Save a Copy should suggest Dispatch copy.txt.
-  Cancel and check the document title and edits. Try an existing destination.
-- In WaveDeck compare a 16-bit mono square wave at +/-2048 with silence and
-  stereo. Expect one M lane with visible height for the wave and separate L
-  and R for stereo. Pause, hide the playlist and resume from the same place.
-- Open PressCheck before choosing a folder. Check for dashes, then scan an
-  alias-free folder and check for zero risks. Start ScriptDeck without a
-  library and check that its suggestion works without selecting a row.
+Record each pass [separately](#per-run-record). Name the target, the action
+and the result you could see in the document. If you have to reopen a
+palette to finish or confirm the outcome, record where you got stuck.
+
+- **SheepDisk.** Scan a folder with two files whose different byte counts
+  round to the same share. Identify the larger file by its exact size.
+  Cycle through both forks, data and resource. Check the column heading,
+  sort order and selected row contrast.
+- **SheepEdit.** Create a plain text file named Dispatch.txt. Open it and make an edit. Save a Copy should
+  suggest Dispatch copy.txt. Cancel and check the document title and edits.
+  Try an existing destination.
+- **WaveDeck.** Compare a 16-bit mono square wave at +/-2048 with silence
+  and stereo. Expect one M lane with visible height for the wave and separate
+  L and R for stereo. In the open pass, pause, hide the playlist and resume
+  from the same place.
+- **PressCheck.** Check for dashes before choosing a folder. Scan an
+  alias-free folder and check for zero risks. Change one file, rescan with
+  Command-R and use Command-J to find its path. Compare it with the file
+  you changed.
+- **ScriptDeck.** For each pass start with an empty library and no
+  `Documents:ScriptDeck:Rehearsal.scpt` on the disposable guest. Check that
+  the suggestion
+  works without selecting a row. Create the [Rehearsal sample](family.md#scriptdeck)
+  with Command-N. Confirm the target, run it with Command-R and page through
+  the report to find cue 24 at 690 seconds.
+- **CueSheet.** With Bell armed and Hold off, press Command-G. While Bell
+  plays, check that the right display shows Bell and the left shows Crossfade armed.
+  Press Escape and confirm playback stops.
+- **SheepFetch.** In the [controlled network session](#guest-checks),
+  use a trusted [Fetch List](family.md#sheepfetch)
+  and an empty destination. Select a file and press Command-R. Check for
+  “Downloaded and verified” and confirm the file in Finder. Return to SheepFetch,
+  press Command-V and check for “Verified local file”.
 
 ## Per-run record
 

@@ -12,6 +12,8 @@
   and [SheepStation design system](docs/application-design.md). Use the
   [classic Mac design and theme checks](docs/classic-practice.md#design-the-window-before-drawing-it)
   before laying out controls and again when reviewing the working app.
+  Check that people can [finish the primary task with every palette
+  closed](docs/regression.md#compact-desktop-checks).
 - For recordable commands, Apple Event replies or host doubles, start
   with [the recording exercise](docs/recordable-first.md).
 - Run `make test`, the affected build and its [verification and guest
