@@ -73,7 +73,7 @@ palette to finish or confirm the outcome, record where you got stuck.
   round to the same share. Identify the larger file by its exact size.
   Cycle through both forks, data and resource. Check the column heading,
   sort order and selected row contrast.
-- **SheepEdit.** Open Dispatch.txt and make an edit. Save a Copy should
+- **SheepEdit.** Create a plain text file named Dispatch.txt. Open it and make an edit. Save a Copy should
   suggest Dispatch copy.txt. Cancel and check the document title and edits.
   Try an existing destination.
 - **WaveDeck.** Compare a 16-bit mono square wave at +/-2048 with silence
@@ -84,7 +84,9 @@ palette to finish or confirm the outcome, record where you got stuck.
   alias-free folder and check for zero risks. Change one file, rescan with
   Command-R and use Command-J to find its path. Compare it with the file
   you changed.
-- **ScriptDeck.** Start without a library and check that its suggestion
+- **ScriptDeck.** For each pass start with an empty library and no
+  `Documents:ScriptDeck:Rehearsal.scpt` on the disposable guest. Check that
+  the suggestion
   works without selecting a row. Create the [Rehearsal sample](family.md#scriptdeck)
   with Command-N. Confirm the target, run it with Command-R and page through
   the report to find cue 24 at 690 seconds.
