@@ -20,6 +20,8 @@ test:
 	build/fetch_queue
 	cc -std=c11 -Wall -Wextra -Werror tests/fetch_rate.c -o build/fetch_rate
 	build/fetch_rate
+	cc -std=c11 -Wall -Wextra -Werror -Wno-multichar tests/palette_layout.c -o build/palette_layout
+	build/palette_layout
 	cc -std=c11 -Wall -Wextra -Werror tests/monitor_history.c -o build/monitor_history
 	build/monitor_history
 	cc -std=c11 -Wall -Wextra -Werror tests/wave_tracks.c -o build/wave_tracks
