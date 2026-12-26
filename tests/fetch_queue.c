@@ -1,8 +1,19 @@
 #include <assert.h>
+#include "../kit/SheepKit/FetchList.h"
 typedef struct {short vol;long id;} Folder;
 #include "../apps/SheepFetch/Queue.h"
 
 int main(void){
+ /* Reject a valid prefix followed by an incomplete row. */
+ FetchItem pending[FetchMax];
+ char invalid[]="Other.txt\t9\tf10175e7bcf98839e39f7ab4eeae9832d039bb39edd22b5b4adbb5e652c06059"
+                "\thttps://example.invalid/Note.txt\rMissing fields\r";
+ char valid[sizeof invalid];
+ strcpy(valid,invalid);
+ assert(parseList(pending,valid,strchr(valid,'\r')-valid)==1);
+ assert(!strcmp(pending[0].name,"Other.txt"));
+ assert(parseList(pending,invalid,sizeof invalid-1)<0);
+
  TransferRow rows[32]={0};
  assert(nextWaiting(rows,0,0)==-1);
  assert(nextWaiting(rows,1,0)==-1);

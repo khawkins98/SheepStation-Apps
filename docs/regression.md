@@ -58,6 +58,19 @@ For each appearance use a separate writable Mac OS 9.2.2 clone. Record guest ver
 
 Check keyboard navigation, disabled controls, long names, narrow layouts and custom content under each appearance. Quit normally, confirm guest shutdown and review error transitions. Recheck the input image digest.
 
+### Failure and recovery checks
+
+Choose the failure you need to reproduce. Each guide includes the retry
+and the evidence to keep.
+
+- [Refuse a name collision and recover a staged update](recovery-guest.md)
+  in SheepCommander and TimeCapsule. Compare the files after shutdown.
+- [Reject a damaged archive](archive-failure.md) before restoring a good
+  copy in SheepArchive.
+- [Keep the queue after an invalid list](fetch-failure.md) and catch a
+  same-length local edit in SheepFetch with networking off.
+- [Clear a departed process](live-guest.md) in the live SheepMonitor build.
+
 ### Compact desktop checks
 
 At 640 by 480 in Platinum and Onyx, try the affected app’s primary task
@@ -285,6 +298,9 @@ the same folder on both sides. Check that the hint agrees with the
 disabled Verify command, including while a transfer is busy.
 
 ### MonitorLive selection and floating windows
+
+[Build the two-app trial disc](live-guest.md#make-the-two-app-disc) for
+the live dashboard and SheepCount.
 
 1. Launch the live build, open Activity History from Window and leave Memory visible. Click a different process once. Compare the highlighted name and both titles. Press an arrow key and repeat with the mouse. A working shortcut alone can mask a lost click.
 2. Click Pause, Sort and Refresh with both views open. Sorting preserves the process serial number and the sample. Refresh takes one sample while paused. Resume starts a fresh chart. The graph shows up to 32 changes in cumulative active ticks, with elapsed ticks for the latest interval. Long gaps and counter resets start a new series.
