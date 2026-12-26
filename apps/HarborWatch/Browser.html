@@ -54,11 +54,20 @@ function str(i){
   const mem=new Uint8Array(game.memory.buffer);
   return String.fromCharCode(...mem.subarray(i,mem.indexOf(0,i)));
 }
+const off=document.createElement('canvas');off.width=432;off.height=312;
+const offCtx=off.getContext('2d');
 const game=new WebAssembly.Instance(new WebAssembly.Module(bytes),{env:{
   fill(x,y,w,h,c){ctx.fillStyle=color(c);ctx.fillRect(x,y,w,h)},
   say(x,y,size,strong,c,s){
     ctx.font=(strong?'bold ':'')+size+'px Geneva, Arial, sans-serif';
     ctx.fillStyle=color(c);ctx.fillText(str(s),x,y);
+  },
+  blitChartBuf(x,y,w,h){
+    const ptr=game.chartPixels();
+    const copy=new Uint8ClampedArray(game.memory.buffer.slice(ptr,ptr+w*h*4));
+    offCtx.putImageData(new ImageData(copy,w,h),0,0);
+    ctx.imageSmoothingEnabled=false;
+    ctx.drawImage(off,x,y);
   }
 }}).exports;
 const clips=[];

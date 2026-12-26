@@ -8,8 +8,47 @@
 static void say(int x,int y,int size,int strong,unsigned rgb,const char *s){
     font(size,strong?bold:0,rgb);label(x,y,s);
 }
+static const Rect chartSrc={0,0,BH,BW};
+static const Rect chartDst={Y0,X0,Y0+BH,X0+BW};
+static GWorldPtr chartWorld;
+static void flushChart(void);
 #include "Chart.h"
 #include "Panel.h"
+
+static void flushChart(void){
+    if(chartWorld){
+        PixMapHandle pm=GetGWorldPixMap(chartWorld);
+        if(pm&&LockPixels(pm)){
+            if((*pm)->pixelSize==32){
+                int stride=(*pm)->rowBytes&0x3fff;
+                unsigned char *dst=(unsigned char *)GetPixBaseAddr(pm);
+                if(dst){
+                    for(int y=0;y<BH;y++)memcpy(dst+y*stride,chartRGB[y],(size_t)BW*4);
+                    RGBColor fg,bg;
+                    GetForeColor(&fg);GetBackColor(&bg);
+                    ForeColor(blackColor);BackColor(whiteColor);
+                    CopyBits(&((GrafPtr)chartWorld)->portBits,
+                             &((GrafPtr)LabWindow())->portBits,
+                             &chartSrc,&chartDst,srcCopy,NULL);
+                    RGBForeColor(&fg);RGBBackColor(&bg);
+                    UnlockPixels(pm);
+                    return;
+                }
+            }
+            UnlockPixels(pm);
+        }
+    }
+    /* Safe fallback if 32-bit GWorld allocation or locking fails. */
+    for(int y=0;y<BH;y++){
+        int x=0;
+        while(x<BW){
+            unsigned c=chartRGB[y][x];
+            int s=x++;
+            while(x<BW&&chartRGB[y][x]==c)x++;
+            boxFill(X0+s,Y0+y,x-s,1,c);
+        }
+    }
+}
 
 /* Keep the native control intact. LabKit draws it over the gold surround. */
 static void paintWindow(void){
@@ -87,6 +126,7 @@ int main(void){
         {"Quit",'Q',LabQuit},{0}
     };
     if(!LabBegin("Harbor Watch",Width,Height,menu))return 1;
+    if(NewGWorld(&chartWorld,32,&chartSrc,NULL,NULL,0))chartWorld=NULL;
     if(!LabButton(Advance,"Fire cannons",456,229,152)||
        !LabButton(Rotate,"Rotate",456,258,74)||
        !LabButton(Undo,"Undo",534,258,74)||
@@ -95,6 +135,7 @@ int main(void){
     if(!LabButton(ToggleSound,soundText(),456,316,152))return 1;
     makeSounds();start(TickCount());syncGame();
     LabRun((LabActions){paintWindow,command,click,key,idle});
+    if(chartWorld)DisposeGWorld(chartWorld);
     silence();
     return 0;
 }

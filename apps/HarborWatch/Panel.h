@@ -39,10 +39,10 @@ static void panel(unsigned surface){
     fill(458,80,148,1,Grid);
     say(469,70,16,1,Snow,incoming()?"Incoming!":phases[game.phase]);
     for(int i=0;i<2;i++){
-        int y=87+29*i;
-        blitUI(466,y,16,18,display->lit[i]?spriteMiniLightLit:spriteMiniLightOpen);
-        say(492,y+13,11,1,Snow,i?"South":"North");
-        say(552,y+13,10,1,display->lit[i]?Mint:Honey,display->lit[i]?"LIT":"OPEN");
+        int y=86+29*i;
+        blitAtlasUI(466,y,display->lit[i]?ATLAS_MINI_LIT:ATLAS_MINI_OPEN);
+        say(492,y+14,11,1,Snow,i?"South":"North");
+        say(552,y+14,10,1,display->lit[i]?Mint:Honey,display->lit[i]?"LIT":"OPEN");
     }
     fill(466,146,132,1,Grid);
     if(game.phase==Build){
@@ -55,10 +55,10 @@ static void panel(unsigned surface){
         }else say(468,192,12,1,Mint,"Ready to fire");
     }else if(game.phase==Signal){
         say(468,165,10,1,Honey,"SHOTS");
-        bevelFrame(523,151,76,19,Night,1);
-        fill(524,152,74,17,0x14212e);
+        bevelFrame(523,151,76,20,Night,1);
+        fill(524,152,74,18,0x14212e);
         for(int i=0;i<3+(game.roundNo>=4);i++){
-            blitUI(526+i*18,154,13,13,i<game.shots?spriteBallOn:spriteBallOff);
+            blitAtlasUI(525+i*18,154,i<game.shots?ATLAS_BALL_ON:ATLAS_BALL_OFF);
         }
         say(468,189,12,1,Snow,"Ships left");
         integer(580,189,12,Mint,game.count-game.cleared);
@@ -86,7 +86,7 @@ static void overlayCard(void){
     chartFrame(34,y,387,h,Night);chartFrame(37,y+3,381,h-6,Deep);
     fill(39,y+5,377,33,Night);
     fill(39,y+37,377,2,0x4ea899);
-    blitUI(46,y+10,22,22,spriteCrest);
+    blitAtlasUI(46,y+10,ATLAS_CREST);
     say(74,y+28,16,1,Sun,guide?"Keeper's log":overlay==Confirm?"Leave this voyage?":
         game.phase==Won?"Dawn over the headlands":"The harbor went dark");
     if(guide){
@@ -114,8 +114,7 @@ static void overlayCard(void){
     }
 }
 static void paintGame(void){
-    /* Each terrain cell repaints itself. Clearing the whole chart first
-       exposes a blank band during QuickDraw animation on slower Macs. */
+    initAtlas();
     unsigned surface=surfaceColor();
     int life=incoming()?beforeVolley.life:game.life;
     fill(0,36,Width,Y0-36,surface);
@@ -125,20 +124,19 @@ static void paintGame(void){
     fill(0,0,Width,34,Night);
     fill(0,33,Width,1,Grid);
     fill(0,34,Width,2,0x4ea899);
-    blitUI(11,6,22,22,spriteCrest);
+    blitAtlasUI(11,6,ATLAS_CREST);
     say(39,23,16,1,Snow,"Harbor Watch");
     say(186,22,10,1,Mint,"ROUND");
     integer(238,23,14,Snow,game.roundNo);say(252,22,11,0,Snow,"/ 7");
     say(294,22,10,1,Mint,"FUEL");
     for(int i=0;i<Lives;i++){
-        blitUI(330+18*i,7,14,20,i<life?spriteLanternLit:spriteLanternOut);
+        blitAtlasUI(330+18*i,7,i<life?ATLAS_LANTERN_LIT:ATLAS_LANTERN_OUT);
     }
     say(464,22,10,1,Mint,"SCORE");integer(526,24,16,Snow,incoming()?beforeVolley.score:game.score);
     bevelFrame(10,44,BW+4,BH+4,surface,1);
     chartFrame(11,45,BW+2,BH+2,Night);
     chart();panel(surface);
     if(overlay||(game.phase>=Won&&!flash))overlayCard();
-    /* Family-style embossed rule and status indicator pip. */
     fill(0,365,Width,1,tintRGB(surface,-52));
     fill(0,366,Width,1,tintRGB(surface,44));
     bevelSwatch(13,374,11,11,footerSignal(),surface);

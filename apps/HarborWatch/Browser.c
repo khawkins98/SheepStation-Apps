@@ -3,10 +3,27 @@
 #include "Watch.h"
 extern void fill(int,int,int,int,unsigned);
 extern void say(int,int,int,int,unsigned,const char *);
+extern void blitChartBuf(int,int,int,int);
 static unsigned surfaceColor(void){return 0xdddddd;}
 static unsigned textColor(void){return 0x142c42;}
+static void flushChart(void);
 #include "Chart.h"
 #include "Panel.h"
+static unsigned char chartRGBA[BH*BW*4];
+static void flushChart(void){
+    unsigned char *d=chartRGBA;
+    for(int y=0;y<BH;y++){
+        for(int x=0;x<BW;x++){
+            unsigned c=chartRGB[y][x];
+            d[0]=(unsigned char)(c>>16);
+            d[1]=(unsigned char)(c>>8);
+            d[2]=(unsigned char)c;
+            d[3]=255;
+            d+=4;
+        }
+    }
+    blitChartBuf(X0,Y0,BW,BH);
+}
 void *memcpy(void *dst,const void *src,unsigned long n){
     unsigned char *d=dst;const unsigned char *s=src;
     while(n--)*d++=*s++;
@@ -37,3 +54,4 @@ EXPORT const char *soundLabel(void){return soundText();}
 EXPORT const short *samples(void){return clips[effect].pcm;}
 EXPORT int frameCount(void){return clips[effect].frames;}
 EXPORT int sampleRate(void){return ShotRate;}
+EXPORT const unsigned char *chartPixels(void){return chartRGBA;}

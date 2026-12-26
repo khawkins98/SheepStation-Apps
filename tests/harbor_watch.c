@@ -6,14 +6,17 @@
 /* Check the same paint calls that go to QuickDraw and the canvas. */
 static unsigned surfaceColor(void){return 0xeeeeee;}
 static unsigned textColor(void){return 0;}
+static int hudIconFills;
 static void fill(int x,int y,int w,int h,unsigned color){
     (void)color;
     assert(x>=0&&y>=0&&w>=0&&h>=0&&x+w<=Width&&y+h<=Height);
+    if(y>=6&&y<28&&x>=11&&x<420&&w<=22&&h==1)hudIconFills++;
 }
 static void say(int x,int y,int size,int strong,unsigned color,const char *s){
     (void)size;(void)strong;(void)color;(void)s;
     assert(x>=0&&x<Width&&y>=0&&y<Height);
 }
+static void flushChart(void){}
 #include "../apps/HarborWatch/Chart.h"
 #include "../apps/HarborWatch/Panel.h"
 
@@ -141,18 +144,31 @@ static void fleetCombat(void){
 }
 
 static void checkSprites(void){
-    const struct {const char *const *rows; int w, h;} sheets[]={
-        {spriteLightLit,28,30},{spriteLightOpen,28,30},{spriteCrest,22,22},
-        {spriteMiniLightLit,16,18},{spriteMiniLightOpen,16,18},
-        {spriteShipLight,26,24},{spriteShipHeavy,26,24},{spriteCannon,26,22},
-        {spritePineTall,18,22},{spritePineBroad,20,20},{spritePineTwin,22,20},
-        {spriteCrater,24,24},{spriteRock,18,16},
-        {spriteLanternLit,14,20},{spriteLanternOut,14,20},
-        {spriteBallOn,13,13},{spriteBallOff,13,13},{spriteCompass,30,30}
-    };
-    for(unsigned s=0;s<sizeof(sheets)/sizeof(sheets[0]);s++)
-        for(int r=0;r<sheets[s].h;r++)
-            assert((int)strlen(sheets[s].rows[r])==sheets[s].w);
+    initAtlas();
+    unsigned total=0;
+    for(int i=0;i<ATLAS_COUNT;i++){
+        AtlasEntry e=atlasTable[i];
+        assert(e.w>0&&e.h>0&&e.off==total);
+        total+=(unsigned)e.w*e.h;
+    }
+    assert(total==ATLAS_TOTAL);
+    /* First-frame HUD icons must decode the atlas before chart() runs. */
+    atlasReady=0;
+    memset(atlasData,0,sizeof atlasData);
+    hudIconFills=0;
+    start(7);
+    paintGame();
+    assert(atlasReady&&hudIconFills>100);
+    /* Directional wall auto-tiling on open and sealed rings. */
+    assert(wallTileId(10,1,&game)==ATLAS_WALL_N);
+    assert(wallTileId(10,5,&game)==ATLAS_WALL_S);
+    assert(wallTileId(12,3,&game)==ATLAS_WALL_E);
+    assert(wallTileId(8,2,&game)==ATLAS_WALL_CRUMBLE_S);
+    assert(wallTileId(8,4,&game)==ATLAS_WALL_CRUMBLE_N);
+    Voyage sealed=game;
+    sealed.wall[indexAt(8,3)]=1;
+    checkRings(&sealed);
+    assert(wallTileId(8,3,&sealed)==ATLAS_WALL_W);
     /* Regression checks: incoming volley masking/skip, 1x1 rotate disable,
        context-accurate Undo notices, and full paint-bounds coverage. */
     start(7);
