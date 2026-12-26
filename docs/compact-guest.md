@@ -92,9 +92,9 @@ called `proof` and save inside it as `Dispatch.txt`.
 | Save as | Action and visible result |
 | --- | --- |
 | `original.png` | Reopen Dispatch.txt with Command-O. Check for five bytes and No changes. |
-| `suggest.png` | Append `ed` to make `drafted`. Press Command-S. Leave the suggestion **Dispatch copy.txt** selected. |
+| `suggest.png` | Append `ed` to make `drafted`. Press Command-D. Leave the suggestion **Dispatch copy.txt** selected. |
 | `cancel.png` | Press Escape. Check Dispatch.txt still contains drafted and shows Modified. |
-| `refused.png` | Press Command-S again. Choose the original in proof by entering its exact name. Confirm Replace for this fixture. Check that SheepEdit refuses and retains your edit. |
+| `refused.png` | Press Command-D again. Choose the original in proof by entering its exact name. Confirm Replace for this fixture. Check that SheepEdit refuses and retains your edit. |
 
 Quit and choose **Don't Save**. Open PressCheck and leave File Info closed.
 

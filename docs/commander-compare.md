@@ -1,10 +1,35 @@
-# SheepCommander comparison
+# Copy and compare files in SheepCommander
 
 Select different folders with Command-L and Command-R. Select a file in
 either pane. The app looks for the exact same name on the opposite side.
 Tab changes the source pane. Command-V compares the selected pair.
 Command-K copies a file under its original name and refuses to replace
 an existing destination.
+
+## Copy a group
+
+Command-click individual files or Shift-click the end of a range.
+Shift and the arrow keys extend a range of files. Command-A selects
+the listed files in the source pane. Leave folders out of the selection.
+Return opens a folder. A plain click returns to one item.
+
+Check the selected count and transfer direction above the status line
+and in the toolbar. Press Command-K. A conflict found during preflight
+stops the whole group before copying begins. Deselect or rename the
+conflicting file and try again. A later error or Stop leaves **completed
+copies** in place. Check the count, refresh and select only the remaining
+files. The app copies one file at a time, checking both forks and Finder
+details before publishing each file. Refresh clears the group.
+
+## Create a folder or rename an item
+
+Activate the pane you want to change. Choose **File > New Folder**
+(Command-N) or select one item and choose **File > Rename** (Command-M).
+Type the new name in the toolbar. Press Return to commit or Escape to
+cancel. Use up to 31 characters with no colon or leading or trailing
+space. For a case-only change, use a unique intermediate name first.
+
+## Read the comparison
 
 Command-J shows or hides Comparison. The two columns always correspond
 to the left and right folders. From and To swap when you switch sides.
@@ -30,11 +55,14 @@ flags. Only Verify or a verified copy can establish a byte match.
 
 A check describes the last comparison. Repeat it after external edits. Selection, scrolling and Tab retain the marks.
 Refresh (Command-U) or opening another folder clears them. A successful
-copy rescans both panes and marks the newly checked pair. A repeated
+single copy rescans both panes and marks the newly checked pair. A group
+copy refreshes the panes at the end. Use Verify to recheck one pair. A repeated
 verification clears the old result for that pair while it runs.
 The comparison covers at most 512 entries per pane. The Mac file system
 can treat differently capitalized names as identical when creating a file.
-An Only row therefore does not guarantee that Copy can use the name.
+Selecting a single file checks its destination name with the File
+Manager before enabling Copy. A lowercase collision can change **Only**
+to **In use**. Refresh after renaming an item outside SheepCommander.
 
 The transfer engine compares data first, then resources, in 32 KiB chunks.
 During Verify, a changed identity, modification time, length or Finder detail seen
@@ -61,6 +89,15 @@ lengths, changing one resource byte on just one side.
    and Res diff respectively. Tab and scroll to check both panes.
 4. Refresh. Equal-length pairs must return to Sizes. Choose the same
    folder in both panes and verify that Command-V refuses a self-comparison.
+
+For a group check, use a separate fresh trial. Put Alpha, Bravo and
+Charlie in Left and a different file named alpha in Right. Select Alpha
+and check that Copy is dimmed. Press Command-A then Command-K and confirm
+that no files are copied. Activate Right, rename alpha to Preserved,
+then switch back to Left and repeat the group copy. Check that Right
+contains all three copies and the unchanged Preserved file. Create a
+folder, then try renaming it to Bravo. Check the message, cancel with
+Escape and confirm both items still have their original names.
 
 For the host comparison checks, run from the Apps checkout.
 

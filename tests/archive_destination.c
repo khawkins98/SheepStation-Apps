@@ -105,7 +105,7 @@ static OSErr PBSetCatInfoSync(CInfoPBRec *pb){(void)pb;metadataWrites++;return 0
 #define PARCEL_PREVIEW
 #include "../kit/SheepKit/Parcel.h"
 
-static OSErr streamParcel(int mode,int payload,const unsigned char *expected,unsigned char *hash){
+static OSErr streamParcel(int mode,int payload,const unsigned char *expected,unsigned char *hash,const char *download){
  Parcel job;
  FSSpec src={-9,472,{1,'A'}};
  Folder dest={-9,472};
@@ -115,7 +115,7 @@ static OSErr streamParcel(int mode,int payload,const unsigned char *expected,uns
  Digest digest;digestInit(&digest);digestAdd(&digest,parcelBytes,97);digestEnd(&digest,parcelBytes+97);
  cursor=0;
  assert(!parcelStart(&job,mode,src,dest,1));
- job.expected=expected;
+ job.expected=expected;job.expectedFile=download;
  OSErr e=0;
  while(job.active&&!e)e=parcelStep(&job);
  assert(!job.active&&!job.cleanup&&cursor==sizeof parcelBytes);
@@ -125,14 +125,21 @@ static OSErr streamParcel(int mode,int payload,const unsigned char *expected,uns
 static void previewSubstitution(void){
  unsigned char expected[32];char hex[65],replacement[65];
  deletes=renames=0;
- assert(!streamParcel(CheckOne,1,NULL,expected));
- digestHex(hex,expected);
- assert(streamParcel(ExtractOne,2,expected,NULL)==SourceChanged);
+ assert(!streamParcel(CheckOne,1,NULL,expected,NULL));
+ /* Fetch hashes the trailer too. Reject an internally valid replacement
+    and a payload digest passed where the full-file digest is required. */
+ Digest file;unsigned char full[32];char download[65];
+ digestInit(&file);digestAdd(&file,parcelBytes,sizeof parcelBytes);digestEnd(&file,full);
+ digestHex(download,full);digestHex(hex,expected);
+ assert(!streamParcel(CheckOne,1,NULL,NULL,download));
+ assert(streamParcel(CheckOne,1,NULL,NULL,hex)==SourceChanged);
+ assert(streamParcel(CheckOne,2,NULL,NULL,download)==SourceChanged);
+ assert(streamParcel(ExtractOne,2,expected,NULL,NULL)==SourceChanged);
  digestHex(replacement,parcelBytes+97);assert(strcmp(hex,replacement));
  assert(deletes==1&&!renames&&!metadataWrites);
- assert(!streamParcel(ExtractOne,1,expected,NULL));
+ assert(!streamParcel(ExtractOne,1,expected,NULL,NULL));
  assert(deletes==1&&renames==1&&metadataWrites==1);
- assert(!streamParcel(ExtractOne,2,NULL,NULL));
+ assert(!streamParcel(ExtractOne,2,NULL,NULL,NULL));
  assert(deletes==1&&renames==2&&metadataWrites==2);
 }
 

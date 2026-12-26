@@ -34,6 +34,8 @@ static void loadSearches(void){
 }
 static void changeSaved(int remove){
     Search s={{'S','c','S','1'},channel,!!LabValue(BothForks),""};
+    s.both|=tree<<1|sizeFilter<<2|ageFilter<<4;
+    if(s.both>1)s.signature[3]='2';
     strcpy(s.name,query);
     if(!validSearch(&s)){strcpy(statusLine,"Use a single-line name.");return;}
     loadSearches();
@@ -66,7 +68,9 @@ static void applySearch(int i){
     Search *s=saved+i;
     if(!validSearch(s))return;
     EditSet(s->name);strcpy(query,s->name);
-    channel=s->channel;LabSet(BothForks,s->both);
+    channel=s->channel;LabSet(BothForks,s->both&1);
+    tree=(s->both>>1)&1;sizeFilter=(s->both>>2)&3;ageFilter=s->both>>4;
+    updateMenus();
     refresh();
 }
 static void clickSearch(Point pt){
@@ -84,8 +88,11 @@ static void drawSaved(void){
             font(10,0,muted);label(32,y+14,blocked[i]?"Unavailable":"Empty");continue;
         }
         font(10,bold,ink);clipped(32,y+14,190,s->name[0]?s->name:"Any name");
-        font(10,0,muted);label(32,y+28,names[s->channel]);
-        if(s->both)label(131,y+28,"Both forks");
+        font(10,0,muted);char desc[96];
+        snprintf(desc,sizeof desc,"%s%s%s %s %s",names[s->channel],
+                 s->both&1?" +forks":"",s->both&2?" +tree":"",
+                 sizes[(s->both>>2)&3],ages[s->both>>4]);
+        clipped(32,y+28,190,desc);
     }
     if(searches.bounds.bottom<180)return;
     font(10,0,LabText());label(8,175,"Command-K saves the current search.");

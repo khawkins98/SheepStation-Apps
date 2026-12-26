@@ -15,6 +15,8 @@ enum { Catalog=FIRST_COMMAND,Target,Install,Rollback,Verify,Stop,Refresh,Depot,L
 static short W=714,H=440;
 typedef struct {FSSpec file;char name[32],leaf[32];unsigned char head[96];uint32_t version;Verification verified;} Package;
 static Package items[Limit];
+static char reviewHash[65];
+static RestoreTarget reviewTarget;
 static PackageSelection choice;
 static int count,partial,staged,extracted,written;
 static Folder library,destination,stage;
@@ -37,7 +39,7 @@ static int byTitle(const void *p,const void *q){
  return a->version==b->version?strcmp(a->leaf,b->leaf):a->version<b->version?-1:1;
 }
 static void discover(void){
- count=partial=0;
+ reviewHash[0]=0;count=partial=0;
  selectPackage(&choice,0);
  if(!library.id||!destination.id){
   if(library.id)dirName(library,libraryName);else strcpy(libraryName,"Choose a catalog");
@@ -62,18 +64,25 @@ static void discover(void){
  }
  qsort(items,count,sizeof(Package),byTitle);
 }
+static int canInstall(void){
+ return count&&destination.id&&!job.active&&(!reviewHash[0]||items[0].verified.present);
+}
 static void update(void){
  version=backup=0;
- if(count){
+ if(count&&destination.id){
   RecordV1 r;
   if(!installed(destination,items[choice.row].name,0,&r,0))version=read32(r.head+68);
   if(!installed(destination,items[choice.row].name,1,&r,0))backup=read32(r.head+68);
  }
  LabEnable(Catalog,!job.active);LabEnable(Target,!job.active);
- LabEnable(Install,count&&!job.active);LabEnable(Verify,count&&!job.active);
- LabEnable(Rollback,version&&backup&&!job.active);LabEnable(Stop,job.active);
+#ifdef SHEEP_CENTER
+ manualInstallMenu(canInstall());
+#endif
+ LabEnable(Install,canInstall());LabEnable(Verify,count&&!job.active);
+ LabEnable(Rollback,!reviewHash[0]&&version&&backup&&!job.active);LabEnable(Stop,job.active);
  LabRefresh();
 }
+#include "Review.h"
 static void display(void){
  ListPage layout=manualPage(W);
  int top=pageStart(layout,choice.row);
@@ -118,7 +127,8 @@ static void display(void){
  if(job.active)meter(16,351,W-34,12,job.done,job.size[0]+job.size[1]-job.done);
  else{font(10,0,fg);label(16,361,"Advanced package tools. Use Software Update for recommended releases.");}
  font(10,0,fg);label(16,379,"Use trusted packages. A checksum detects damage but cannot identify the publisher.");
- label(16,397,"Command-H opens SheepFetch downloads. Command-U rescans. Escape cancels a transfer.");
+ if(reviewHash[0])label(16,397,"Single package. Choose Catalog or SheepFetch Downloads to leave this review.");
+ else label(16,397,"Command-H opens SheepFetch downloads. Command-U rescans. Escape cancels a transfer.");
 }
 static void cleanup(void){
  if(!staged)return;
@@ -131,10 +141,15 @@ static void cleanup(void){
  staged=written=extracted=0;
 }
 static void result(OSErr e,const char *success){
+ if(reviewHash[0]&&(e==BadDigest||e==SourceChanged)){
+  items[0].verified.present=0;choice.digest[0]=0;
+ }
  if(e==Interrupted)staged=written=extracted=0;else if(e)cleanup();
  if(e==Interrupted)strcpy(message,"Rename recovery incomplete. Inspect the retained folders before continuing.");
  else if(job.cleanup)strcpy(message,"Check the staging folder. Temporary files could not be removed.");
  else if(e==WrongVersion)strcpy(message,"Version or creator conflict. Choose a newer release or use Roll Back.");
+ else if(reviewHash[0]&&(e==BadDigest||e==SourceChanged))
+  strcpy(message,"Package changed or damaged. Verify it in SheepArchive and reopen for review.");
  else if(e==BadDigest)strcpy(message,"Checksum mismatch. No release changed.");
  else if(e==Unmanaged)strcpy(message,"Receipt or file identity mismatch. Existing folder preserved.");
  else if(e==TooLarge)strcpy(message,"This release exceeds the 4 MiB readback limit.");
@@ -145,26 +160,40 @@ static void result(OSErr e,const char *success){
 }
 static unsigned idle(void){
  if(!job.active)return 30;
+ if(staged&&!reviewTargetOK())return 30;
  OSErr e=parcelStep(&job);
  if(job.active){LabInvalidate(14,348,W-28,20);return 1;}
  if(e){result(e,"");return 30;}
  digestHex(choice.digest,job.hash);
  if(job.mode==CheckOne){
+  if(reviewHash[0]&&strcmp(reviewHash,choice.digest)){
+   choice.digest[0]=0;result(BadDigest,"");return 30;
+  }
   rememberPackage(&items[choice.row].verified,job.hash);
+  if(reviewHash[0]){
+   result(0,destination.id?"Verified. Install only if you trust this source.":"Verified. Choose Target to select an installation folder.");return 30;
+  }
   result(0,"Verified package contents. Compare this digest with a trusted source.");return 30;
  }
  extracted=1;
  if(!matchesPackage(&items[choice.row].verified,job.hash)){
   result(BadDigest,"");return 30;
  }
+ if(!reviewTargetOK())return 30;
  e=commitStaged(&job,stage,destination,items[choice.row].name,&pending,&written);
  if(!e)staged=written=extracted=0;
  result(e,"Installed. Verified both forks and saved the receipt.");return 30;
 }
 static void action(int id){
  if(job.active){if(id==Stop)result(parcelEnd(&job,userCanceledErr),"");return;}
- if(id==Stop)return;
- choice.digest[0]=0;job.cleanup=0;
+ if(id==Stop||(reviewHash[0]&&id==Rollback))return;
+ if(id==Install&&!canInstall()){
+  strcpy(message,"Choose Verify and Target before installing.");update();return;
+ }
+ if(reviewHash[0]&&id==Refresh)id=Verify;
+ if(reviewHash[0]&&id==Verify)items[0].verified.present=0;
+ if(!(reviewHash[0]&&id==Target))choice.digest[0]=0;
+ job.cleanup=0;
  if(id==Depot){
   Folder found,target;
   /* A manual package must never default to the managed Installed tree.
@@ -179,6 +208,15 @@ static void action(int id){
  if(id==Refresh||id==Catalog||id==Target){
   if(id!=Refresh&&chooseFolder(id==Target?&destination:&library,id==Target?"Choose installation folder":"Choose package catalog")){
    strcpy(message,"Folder unchanged.");LabRefresh();return;
+  }
+  if(reviewHash[0]&&id==Target){
+   if(inspectDestination(destination,&reviewTarget)){
+    destination=(Folder){0};strcpy(targetName,"Choose a target");
+    strcpy(message,"Choose a writable Target outside an installed application folder.");update();return;
+   }
+   dirName(destination,targetName);
+   strcpy(message,canInstall()?"Target selected. Install only if you trust this source.":"Choose Verify to check the selected package.");
+   update();return;
   }
   if(id==Catalog)destination=(Folder){0};
   discover();strcpy(message,destination.id?"Catalog refreshed.":"Choose Target before installing from this catalog.");update();return;
@@ -196,6 +234,7 @@ static void action(int id){
   result(e,"Rolled back. The displaced release is in a Retained folder.");return;
  }
  if(id==Install){
+  if(!reviewTargetOK())return;
   if((uint64_t)read32(p->head+60)+read32(p->head+64)>4*1024*1024){result(TooLarge,"");return;}
   if(version>=p->version){result(WrongVersion,"");return;}
   char leaf[32];sprintf(leaf,"Staging %08lx",TickCount());
@@ -242,21 +281,25 @@ int main(void){
  int stride=(W-144)/6;
  for(int i=0;i<6;i++)if(!LabButton(i+Catalog,names[i],137+stride*i,12,stride-6))return 1;
  discover();update();
+ listenReview('ShP1','pkgA',openReview);
  strcpy(message,count?"Select a local package to verify or install manually.":"Choose a catalog or press Command-H for SheepFetch downloads.");
 #ifdef SHEEP_CENTER
  return 0;
 }
 void manualEnter(void){
+ if(reviewHash[0]){update();return;}
  discover();update();
  strcpy(message,"Check the catalog and choose Target. Command-D returns to Discover.");
 }
 int manualBusy(void){return job.active;}
 void manualClose(void){
+ closeReview('ShP1','pkgA');
  if(job.active){parcelEnd(&job,userCanceledErr);cleanup();}
 }
 LabActions manualActions(void){return (LabActions){display,action,click,key,idle};}
 #else
  LabRun((LabActions){display,action,click,key,idle});
+ closeReview('ShP1','pkgA');
  if(job.active){parcelEnd(&job,userCanceledErr);cleanup();}
  return 0;
 }

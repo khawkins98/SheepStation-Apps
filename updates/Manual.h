@@ -6,3 +6,5 @@ void manualEnter(void);
 int manualBusy(void);
 void manualClose(void);
 LabActions manualActions(void);
+int manualReviewPage(void);
+void manualInstallMenu(int enabled);

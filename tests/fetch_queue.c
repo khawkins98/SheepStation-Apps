@@ -5,14 +5,25 @@ typedef struct {short vol;long id;} Folder;
 
 int main(void){
  /* Reject a valid prefix followed by an incomplete row. */
+ FetchProblem issue;
  FetchItem pending[FetchMax];
  char invalid[]="Other.txt\t9\tf10175e7bcf98839e39f7ab4eeae9832d039bb39edd22b5b4adbb5e652c06059"
                 "\thttps://example.invalid/Note.txt\rMissing fields\r";
  char valid[sizeof invalid];
  strcpy(valid,invalid);
- assert(parseList(pending,valid,strchr(valid,'\r')-valid)==1);
+ assert(parseList(pending,valid,strchr(valid,'\r')-valid,0,&issue)==1);
  assert(!strcmp(pending[0].name,"Other.txt"));
- assert(parseList(pending,invalid,sizeof invalid-1)<0);
+ assert(parseList(pending,invalid,sizeof invalid-1,0,&issue)<0);
+ assert(issue.line==2&&strstr(issue.reason,"tabs"));
+ char count[]="# header\r\n\r\nFile\t0\tx\turl";
+ assert(parseList(pending,count,sizeof count-1,0,&issue)<0);
+ assert(issue.line==3&&strstr(issue.reason,"byte count"));
+ char digest[]="File\t12\tx\turl";
+ assert(parseList(pending,digest,sizeof digest-1,0,&issue)<0);
+ assert(issue.line==1&&strstr(issue.reason,"SHA-256"));
+ char binary[]="# header\nabc\0d";
+ assert(parseList(pending,binary,sizeof binary-1,0,&issue)<0);
+ assert(issue.line==2&&strstr(issue.reason,"zero"));
 
  TransferRow rows[32]={0};
  assert(nextWaiting(rows,0,0)==-1);

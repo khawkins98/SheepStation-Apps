@@ -32,6 +32,10 @@ test:
 	build/manual_verify
 	cc -std=c11 -Wall -Wextra -Werror tests/fetch_queue.c -o build/fetch_queue
 	build/fetch_queue
+	cc -std=c11 -Wall -Werror -Wno-unused-function -Ikit/SheepKit tests/editor_replace.c -o build/editor_replace
+	build/editor_replace
+	cc -std=gnu11 -Wall -Wextra -Werror -Wno-trigraphs -Wno-multichar -Wno-unused-function tests/editor_save.c -o build/editor_save
+	build/editor_save
 	cc -std=c11 -Wall -Wextra -Werror tests/fetch_rate.c -o build/fetch_rate
 	build/fetch_rate
 	cc -std=c11 -Wall -Wextra -Werror -Wno-multichar tests/palette_layout.c -o build/palette_layout
@@ -49,6 +53,8 @@ test:
 	python3 tests/warm.py
 	cc -std=c11 -Wall -Wextra -Werror -Wno-multichar tests/archive_destination.c -o build/archive_destination
 	build/archive_destination
+	cc -std=c11 -Wall -Wextra -Werror -Wno-multichar tests/parcel_folder.c -o build/parcel_folder
+	build/parcel_folder
 	cc -std=c11 -Wall -Wextra -Werror tests/commander_compare.c -o build/commander_compare
 	build/commander_compare
 	cc -std=c11 -Wall -Wextra -Werror tests/scout_search.c -o build/scout_search

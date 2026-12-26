@@ -270,6 +270,19 @@ compact window. Start with Finder in front and a clean source document.
 5. Where DragLib is unavailable, confirm launch, Command-O, Finder Open
    Documents, Find Previous and Save a Copy still work.
 
+### Everyday tasks across apps
+
+Use a fresh writable copy of Applications. Follow the [search](search.md),
+[script](editor.md#run-a-script-and-find-an-error), [audio](wave-handoff.md)
+and [package](package-handoff.md) examples. Check the selected file in
+each receiving app before starting a copy, run, playback or installation.
+Repeat with the receiving app already open. Move the companion aside in
+a disposable copy and check that a failed handoff preserves your work.
+
+Try [group copying](commander-compare.md#copy-a-group) with a name conflict
+and [folder restore](archive-folders.md) with an occupied destination.
+Compare both forks of the originals after the refusals.
+
 ### Focus and command ownership
 
 Repeat at 640 by 480 in Platinum and Onyx with a private writable copy

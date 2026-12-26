@@ -31,6 +31,9 @@ See [upgrade instructions](updates.md#try-it-on-a-disposable-mac) and
 
 ### SheepDisk
 
+Press Return on a folder to look inside and Command-U to go back.
+Command-Y starts a [search in Scout](search.md) from the selection.
+
 1. Choose a folder with Command-O or drop it on the window. Wait for the
    scan to finish. An interrupted scan shows partial logical byte counts.
 2. Press Command-F to cycle between both forks, data only and resources
@@ -84,6 +87,9 @@ image details.
 
 ### SheepCommander
 
+To [copy a group](commander-compare.md#copy-a-group), Command-click files
+or press Command-A. Use Command-N for a new folder and Command-M to rename.
+
 1. Choose folders with Command-L and Command-R. Each pane scrolls
    independently. Click a heading, press Tab or use Left and Right to
    switch the source. Check the copy direction above the panes.
@@ -95,6 +101,8 @@ image details.
    is incomplete. Copy refuses an existing name.
 
 ### SheepArchive
+
+For a directory tree, follow [Pack and restore a folder](archive-folders.md).
 
 Try packing a copy of an application in a writable Inbox. Keep the
 destination outside Installed.
@@ -115,9 +123,11 @@ A matching digest checks integrity. Only open archives from trusted sources.
 
 Open a plain MacRoman text file with Command-O. Try Command-F to find a
 word, Return to select a match, then Escape to return to the document.
-Type the replacement and use **Save a Copy**. Choose a new name. The title
+Type the replacement. Command-S updates the file. To keep the original,
+use **Save a Copy** (Command-D) and choose a new name. The title
 changes to the copy and the original stays intact. [Scout](#scout) can
-find the new file on the Desktop.
+find the new file on the Desktop. See [Edit a text file](editor.md) to
+replace all matches, reopen recent files or run a script.
 
 - **Drop a file.** Close any Open or Save dialog and save modified text
   first. Drag one Finder file of type `TEXT` onto the white source pane.
@@ -160,10 +170,12 @@ find the new file on the Desktop.
 
 ### Scout
 
-Scout searches up to 256 catalog entries in the current folder. Click
+Scout checks up to 256 catalog entries per scan. Click
 **Desktop** (Command-D) to search the startup disk's Desktop folder. This
 keeps the name, channel and fork filters. Finder can show desktop items
-from several disks together. Scout searches one folder at a time.
+from several disks together. Press Command-U to include subfolders.
+See [Find a large file](search.md) to filter by size or date and open a
+result in SheepCommander.
 **Folder...** (Command-O) chooses another location.
 
 Command-1 through Command-4 choose All Files, Documents, Applications or Resources.
@@ -176,7 +188,7 @@ and Command-E to show it in Finder.
   aliases and hides samples with nonprinting bytes. Use Rescan after edits.
 - **Save Search** (Command-K) keeps up to four sets of criteria in the
   system Preferences folder. Show Saved Searches with Command-J. Click a
-  saved row to apply its name, channel and fork setting to the current
+  saved row to apply all its filters and subfolder setting to the current
   folder and rescan. To free a slot, apply it and choose File > Remove
   Current Search. This leaves the matching files alone.
 - **Export** (Command-S) writes a text report of the current matches.
@@ -199,6 +211,9 @@ in Vault are for [TimeCapsule](#timecapsule).
   Active ticks accumulate over time and do not give a CPU percentage.
 
 ### SheepFetch
+
+To check a download before installation, follow
+[Review a package in SheepArchive](package-handoff.md).
 
 Use a trusted Fetch List from a source independent of the download.
 Check the destination before starting a transfer.
@@ -236,6 +251,8 @@ SheepPkg. Use only trusted packages. The files are unsigned.
 ## Rehearsal and recovery
 
 ### WaveDeck
+
+To use part of a recording in a show, [send a selection to CueSheet](wave-handoff.md).
 
 Command-O adds a PCM WAV. The playlist holds one generated track and
 seven session files, each up to 524,288 frames and 3 MiB. Space plays,
@@ -284,6 +301,8 @@ the first missing cue.
   [Moving a CueSheet show](cue-recovery.md).
 
 ### ScriptDeck
+
+To work with a text script, [start in SheepEdit](editor.md#run-a-script-and-find-an-error).
 
 Run only scripts you trust. They use the guest's permissions.
 Command-period requests cancellation when the script cooperates.

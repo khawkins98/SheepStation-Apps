@@ -2,9 +2,40 @@
 #include <stdio.h>
 #include "../apps/SheepCommander/Comparison.h"
 
+#include "../apps/SheepCommander/Actions.h"
+
+static void selection(void){
+ Entry rows[]={{.name="A"},{.name="B",.dir=8},{.name="C"},{.name="D"}};
+ Group g;
+ single(&g,0);
+ int row=selectFile(&g,rows,0,3,1,0);
+ assert(row==3&&g.count==3&&g.mark[0]&&!g.mark[1]&&g.mark[2]&&g.mark[3]);
+ row=selectFile(&g,rows,row,2,1,0);
+ assert(row==2&&g.count==2&&!g.mark[3]);
+ row=selectFile(&g,rows,row,3,0,1);
+ assert(row==3&&g.count==3);
+ row=selectFile(&g,rows,row,3,0,1);
+ assert(row==0&&g.count==2&&g.mark[row]);
+ row=selectFile(&g,rows,row,0,0,1);
+ assert(row==2&&!g.count&&g.anchor==2);
+ row=selectFile(&g,rows,row,1,0,1);
+ assert(row==1&&!g.count);
+ assert(legalName("Hello there")&&legalName("1234567890123456789012345678901"));
+ assert(!legalName("")&&!legalName(" x")&&!legalName("x ")&&!legalName("Disk:file"));
+ assert(!legalName("12345678901234567890123456789012")&&!legalName("X\r"));
+}
+
 int main(void){
+ selection();
  Entry rows[]={{.name="Editor"},{.name="Index",.d=3,.r=12,.file=31,.modified=20},
                {.name="Notes"},{.name="Take 01"}};
+ assert(scoutResult(rows,4,"Index",31)==rows+1);
+ assert(!scoutResult(rows,4,"Missing",31));
+ assert(!scoutResult(rows,4,"Index",32));
+ assert(!scoutResult(rows,4,"Editor",0));
+ rows[1].dir=31;
+ assert(!scoutResult(rows,4,"Index",31));
+ rows[1].dir=0;
  assert(findEntry(rows,0,"Editor")==NULL);
  assert(findEntry(rows,4,"editor")==NULL);
  assert(findEntry(rows,4,"")==NULL);

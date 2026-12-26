@@ -28,6 +28,7 @@ static void selectNode(int i){
   else if(row>=top+pageRows())top=row-pageRows()+1;
   LabSet(Scroll,top);
  }
+ LabEnable(OpenSelection,!running&&!showing&&i!=scope&&nodes[i].dir);
  LabEnable(ShowItem,!offline&&!running&&i!=scope);
  LabRefresh();
 }

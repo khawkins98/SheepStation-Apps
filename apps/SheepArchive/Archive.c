@@ -14,6 +14,9 @@ static Folder input;
 static RestoreTarget target;
 static char here[256],there[256],message[160],hex[65];
 static Parcel job;
+enum { PackTree=100,InspectTree,RestoreTree };
+static int treeMode,treeView,treeTop;
+static int folderBusy(void){return treeMode||treeView;}
 /* A new destination must never inherit the previous restore confirmation. */
 static int restored,badDigest,previewed;
 static unsigned char previewHash[32];
@@ -57,7 +60,20 @@ static int scan(StringPtr keep){
  if(keep)for(int j=0;j<count;j++)if(keep[0]==strlen(rows[j].name)&&!memcmp(keep+1,rows[j].name,keep[0])){sel=j;position();return 1;}
  return 0;
 }
+#include "Folder.h"
+#include "Review.h"
 static void controls(void){
+ LabEnable(ReviewPackage,canReview());
+ LabEnable(PackTree,!job.active&&!folderBusy());
+ LabEnable(InspectTree,!job.active&&!folderBusy());
+ LabEnable(RestoreTree,treeView);
+ if(folderBusy()){
+  LabRange(Scroll,treeTop,treeView&&tree.count>Page?tree.count-Page:0);
+  LabEnable(Scroll,treeView&&tree.count>Page);
+  LabEnable(Refresh,treeView);LabEnable(To,treeView);LabEnable(From,0);
+  LabEnable(Pack,0);LabEnable(Verify,0);LabEnable(Restore,0);LabEnable(Stop,treeMode!=0);
+  LabPaletteRefresh(&info);LabRefresh();return;
+ }
  LabRange(Scroll,top,count>Page?count-Page:0);
  LabEnable(Scroll,!job.active&&count>Page);LabEnable(Refresh,!job.active);
  int ar=count&&rows[sel].archive;
@@ -93,6 +109,23 @@ static void fileMark(int x,int y,int archive){
 
 /* Keep the folder columns tied to the catalog, even while the inspector
    is showing a verified payload with quite different fork lengths. */
+static void treeBrowser(void){
+ LabFieldFrame(12,100,W-24,22+Page*Pitch,0);
+ bevel(12,100,W-24,22,platinum,0);
+ font(10,bold,ink);label(20,115,"#");label(59,115,"Parent");label(119,115,"Name");
+ label(336,115,"Kind");label(404,115,"Data bytes");label(495,115,"Resource bytes");
+ for(int i=treeTop;i<tree.count&&i<treeTop+Page;i++){
+  int y=ListY+Pitch*(i-treeTop);TreeNode *n=tree.nodes+i;
+  boxFill(12,y,W-40,Pitch,i%2?FamilyMist:paper);
+  font(10,0,ink);number(45,y+13,i+1);
+  if(i)number(96,y+13,n->parent+1);else label(59,y+13,"Root");
+  char name[32];memcpy(name,n->name+1,n->name[0]);name[n->name[0]]=0;
+  leaf(119,y+13,209,name);label(336,y+13,n->dir?"Folder":"File");
+  if(!n->dir){number(468,y+13,original[i].data);number(572,y+13,original[i].resource);}
+ }
+ font(10,bold,LabText());label(12,350,"Parent gives the containing folder number. Restore creates a new root in Target.");
+ font(10,0,LabText());label(12,367,"Command-E restores. Command-U returns to files.");
+}
 static void browser(void){
  char text[64];
  int end=W-28;
@@ -146,6 +179,11 @@ static void inspector(void){
  boxFill(0,0,w,InfoHeight,paper);
  boxFill(x,0,w,22,FamilyNight);
  font(10,bold,paper);
+ if(treeView){
+  label(left,15,"Folder preview");font(10,0,ink);
+  label(left,51,"Check the parent numbers in the main window.");
+  label(left,70,"Restore checks each file again before saving.");return;
+ }
  label(left,15,result?"Archive contents":count&&v->archive?"Archive on disk":"File on disk");
  font(10,0,FamilyBlue);label(right-79,15,"Logical bytes");
  if(!count){
@@ -229,11 +267,11 @@ static void drawPage(void){
  }else clipped(21,67,W-42,message[0]?message:!count?"Use Source to choose a folder.":
        rows[sel].archive?"Verify to preview the file. Restore checks it again before saving.":
        "Pack creates a .shp archive in the source folder.");
- font(10,bold,fg);label(12,91,"Source");label(286,91,"Restore to");
+ font(10,bold,fg);label(12,91,"Source");label(286,91,"Target");
  font(10,0,fg);leaf(66,91,200,here);
  leaf(359,91,W-371,there);
- browser();
- familyFooter(W,H,"Command-J toggles File Information. Use trusted archives.",hex[0]&&job.mode!=PackOne?FamilySage:FamilySky);
+ if(treeView)treeBrowser();else browser();
+ familyFooter(W,H,"File menu packs or inspects whole folders. Command-J toggles File Information.",hex[0]&&job.mode!=PackOne?FamilySage:FamilySky);
 }
 static void clearTarget(void){
  restored=0;target.folder.id=0;
@@ -251,14 +289,14 @@ static void writeError(OSErr e,int packing){
 }
 static int chooseTarget(void){
  Folder folder;
- OSErr e=chooseFolder(&folder,"Restore into a writable folder");
+ OSErr e=chooseFolder(&folder,"Choose a writable target folder");
  if(e==userCanceledErr){strcpy(message,"Canceled. Target unchanged.");return 0;}
  RestoreTarget next={0};
  if(!e)e=inspectDestination(folder,&next);
  if(e){clearTarget();writeError(e,0);return 0;}
  restored=0;target=next;
  memcpy(there,target.name+1,target.name[0]);there[target.name[0]]=0;
- strcpy(message,"New restore target selected.");
+ strcpy(message,"New target selected.");
  return 1;
 }
 static void complete(OSErr e){
@@ -268,6 +306,7 @@ static void complete(OSErr e){
  else if(e==BadParcel||e==eofErr)strcpy(message,"Invalid archive name, size or header. Check the original file.");
  else if(e==dupFNErr)strcpy(message,job.mode==PackOne?"Name in use. Move the old archive before packing again.":"Name in use. Nothing replaced. Choose a different Target.");
  else if(e==userCanceledErr)strcpy(message,"Stopped. Nothing saved. Repeat the command to start over.");
+ else if(e==SourceChanged&&job.expectedFile)strcpy(message,"Download changed. Verify Local in SheepFetch and inspect again.");
  else if(e==SourceChanged)strcpy(message,"Source changed. Refresh and retry. No output published.");
  else if(e)writeError(e,job.mode==PackOne);
  else{
@@ -283,13 +322,16 @@ static void complete(OSErr e){
   digestHex(hex,job.hash);
   memcpy(previewHash,job.hash,sizeof previewHash);
   previewed=1;
+  if(canReview())strcpy(message,"Verified app package. Command-K opens it for review in SheepPkg.");
  }
  if(!e&&!found)strcat(message," Archive no longer listed.");
  controls();
 }
+#include "FolderUI.h"
 static unsigned idle(void){
  static int prepared;
  if(!prepared){prepared=1;prepareInfo();}
+ if(treeMode)return treeIdle();
  if(!job.active)return 30;
  OSErr e=parcelStep(&job);
  if(!job.active){complete(e);return 30;}
@@ -300,6 +342,8 @@ static unsigned idle(void){
 }
 static void action(int id){
  if(job.active){if(id==Stop)complete(parcelEnd(&job,userCanceledErr));return;}
+ if(folderBusy()||id==PackTree||id==InspectTree||id==RestoreTree){treeAction(id);return;}
+ if(id==ReviewPackage){reviewPackage();return;}
  if(id==Stop)return;
  if(id==Scroll){top=LabValue(Scroll);LabRefresh();return;}
  if(id==To){chooseTarget();controls();return;}
@@ -330,24 +374,30 @@ static void action(int id){
  FSSpec src={0};src.vRefNum=input.vol;src.parID=input.id;
  src.name[0]=strlen(rows[sel].name);memcpy(src.name+1,rows[sel].name,src.name[0]);
  OSErr e=parcelStart(&job,id==Pack?PackOne:id==Verify?CheckOne:ExtractOne,src,id==Restore?target.folder:input,1);
+ if(!e&&id!=Pack)bindDownload(&src);
  if(!e&&id==Restore&&previewed)job.expected=previewHash;
  if(e)complete(e);else controls();
 }
 static void key(int c){
  if(c==27){action(Stop);return;}
- if(job.active||!count)return;
+ if(treeView){
+  if(c==30&&treeTop)treeTop--;
+  else if(c==31&&treeTop+Page<tree.count)treeTop++;
+  controls();return;
+ }
+ if(folderBusy()||job.active||!count)return;
  if(c==30&&sel)sel--;
  else if(c==31&&sel+1<count)sel++;
  else return;
  forgetResult();position();controls();
 }
 static void click(Point pt){
- if(job.active||pt.h<12||pt.h>=W-28||pt.v<ListY||pt.v>=ListY+Page*Pitch)return;
+ if(folderBusy()||job.active||pt.h<12||pt.h>=W-28||pt.v<ListY||pt.v>=ListY+Page*Pitch)return;
  int i=top+(pt.v-ListY)/Pitch;
  if(i<count&&sel!=i){sel=i;forgetResult();controls();}
 }
 int main(void){
- static const LabItem menu[]={{"Source Folder...",'O',From},{"Destination...",'D',To},{"Pack",'P',Pack},{"Verify",'V',Verify},{"Restore",'R',Restore},{"Stop",'.',Stop},{"Refresh",'U',Refresh},{"Quit",'Q',LabQuit},{NULL,0,0}};
+ static const LabItem menu[]={{"Source Folder...",'O',From},{"Destination...",'D',To},{"Pack",'P',Pack},{"Verify",'V',Verify},{"Restore",'R',Restore},{"Review in SheepPkg",'K',ReviewPackage},{"Pack Folder...",'B',PackTree},{"Inspect Folder",'I',InspectTree},{"Restore Folder...",'E',RestoreTree},{"Stop",'.',Stop},{"Refresh",'U',Refresh},{"Quit",'Q',LabQuit},{NULL,0,0}};
  if(!LabBeginSized("SheepArchive",&W,&H,624,408,menu))return 1;
  Folder base;if(appFolder(&base))return 1;
  input=nearby(base,"Inbox");clearTarget();
@@ -356,7 +406,10 @@ int main(void){
  for(int i=0;i<6;i++)if(!LabButton(i+1,names[i],151+stride*i,12,stride-5))return 1;
  if(!LabScroll(Scroll,W-28,ListY,Page*Pitch,Page))return 1;
  scan(NULL);controls();
+ listenReview('ShA1','pkgF',inspectDownload);
  LabRun((LabActions){drawPage,action,click,key,idle});
+ closeReview('ShA1','pkgF');
+ if(piece.active)parcelEnd(&piece,userCanceledErr);
  if(job.active)parcelEnd(&job,userCanceledErr);
  return 0;
 }
