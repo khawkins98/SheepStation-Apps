@@ -20,7 +20,6 @@ extern pascal long OSASetActiveProc(ComponentInstance, UniversalProcPtr, long);
 extern pascal long OSAScriptError(ComponentInstance, OSType, DescType,
                                   AEDesc *);
 #include "Workspace.h"
-#include "SourceRevision.h"
 static pascal OSErr active(long ref) {
   EventRecord ev;
   (void)ref;
@@ -93,10 +92,12 @@ static pascal OSErr takeSource(const AppleEvent *event, AppleEvent *reply, long 
   if (AEGetParamPtr((AppleEvent *)event,'pick',typeChar,&type,(Ptr)requested,64,&length) ||
       length != 64 || memcmp(requested,actual,64)) return paramErr;
   int index = remember(&file);
-  sourceMode[index] = 1;
-  arm(index);
-  if (ready && strcmp(candidateText,source)) ready = 0;
-  return ready ? noErr : paramErr;
+  strcpy(sent[index].revision,actual);
+  strcpy(source,candidateText);
+  reviewed = proposed;
+  ready = 1;
+  showTarget(index);
+  return noErr;
 }
 #include "Dictionary.h"
 static void choose(int dictionary) {
@@ -187,13 +188,13 @@ static void run(void) {
   /* Detect ordinary changes since selection. Catalog metadata cannot
      authenticate a script or prevent a concurrent replacement. */
   Review now;
-  int fromEditor = sourceMode[target];
+  int fromEditor = sent[target].revision[0];
   if (!ready || (fromEditor ? (!readSourceText(&chosen,&now,candidateText) ||
       strcmp(source,candidateText)) : !reviewFile(&chosen,&now)) || now.node != reviewed.node ||
       now.modified != reviewed.modified || now.data != reviewed.data ||
       now.resource != reviewed.resource) {
     ready = 0;
-    strcpy(status,"File changed or unavailable. Select it again before running.");
+    strcpy(status,fromEditor ? resend : "File changed or unavailable. Select it again before running.");
     refreshDeck();
     return;
   }
@@ -369,7 +370,7 @@ static void examples(int workflow) {
         selectionFailed = !selectScript(&file) || !ready;
         if (selectionFailed) ready = 0;
       }
-      else sourceMode[remember(&file)] = 0;
+      else sent[remember(&file)].revision[0] = 0;
     }
     if (id)
       OSADispose(c, id);

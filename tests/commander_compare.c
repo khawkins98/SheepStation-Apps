@@ -4,6 +4,28 @@
 
 #include "../apps/SheepCommander/Actions.h"
 
+/* A stale destination must block cleanup as well as publication. */
+typedef int OSErr;
+enum {ChangedFolder=-31884,userCanceledErr=-128};
+typedef struct {int created,cleanup,steps,deletes;} Transfer;
+static OSErr finishTransfer(Transfer *t,OSErr error){
+ if(t->created)t->deletes++;
+ return error;
+}
+static OSErr stepTransfer(Transfer *t){t->steps++;return 0;}
+#include "../apps/SheepCommander/Guard.h"
+static void transferGuards(void){
+ Transfer t={.created=1};
+ assert(!continueTransfer(&t,1,1,0)&&t.steps==1&&!t.deletes);
+ assert(continueTransfer(&t,0,1,0)==ChangedFolder&&t.steps==1&&t.deletes==1);
+ for(int cancel=0;cancel<=1;cancel++){
+  t=(Transfer){.created=1};
+  assert(continueTransfer(&t,1,0,cancel)==ChangedFolder);
+  assert(!t.deletes&&!t.steps&&t.cleanup==ChangedFolder);
+ }
+ t=(Transfer){.created=1};
+ assert(continueTransfer(&t,1,1,1)==userCanceledErr&&t.deletes==1&&!t.steps);
+}
 static void selection(void){
  Entry rows[]={{.name="A"},{.name="B",.dir=8},{.name="C"},{.name="D"}};
  Group g;
@@ -26,7 +48,7 @@ static void selection(void){
 }
 
 int main(void){
- selection();
+ selection();transferGuards();
  Entry rows[]={{.name="Editor"},{.name="Index",.d=3,.r=12,.file=31,.modified=20},
                {.name="Notes"},{.name="Take 01"}};
  assert(scoutResult(rows,4,"Index",31)==rows+1);

@@ -36,6 +36,8 @@ test:
 	build/editor_replace
 	cc -std=gnu11 -Wall -Wextra -Werror -Wno-trigraphs -Wno-multichar -Wno-unused-function tests/editor_save.c -o build/editor_save
 	build/editor_save
+	cc -std=c11 -Wall -Wextra -Werror tests/vault_recovery.c -o build/vault_recovery
+	build/vault_recovery
 	cc -std=c11 -Wall -Wextra -Werror tests/fetch_rate.c -o build/fetch_rate
 	build/fetch_rate
 	cc -std=c11 -Wall -Wextra -Werror -Wno-multichar tests/palette_layout.c -o build/palette_layout

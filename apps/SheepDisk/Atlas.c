@@ -217,8 +217,9 @@ static void findInScout(void){
  }
  FSSpec folder={0};folder.vRefNum=volume;folder.parID=pb.dirInfo.ioDrParID;
  memcpy(folder.name,name,name[0]+1);
- e=sendSibling("Scout",'ScOt','find',&folder);
- if(e)snprintf(notice,sizeof notice,"Cannot open folder in Scout (%d). Check the suite or use Reveal.",e);
+ e=sendSiblingItem("Scout",'ScOt','find',&folder,NULL,nodes[i].id);
+ if(e==dirNFErr)strcpy(notice,"Folder changed. Rescan before searching.");
+ else if(e)snprintf(notice,sizeof notice,"Cannot open folder in Scout (%d). Check the suite or use Reveal.",e);
  else snprintf(notice,sizeof notice,"Sent %.60s to Scout.",nodes[i].name);
  LabRefresh();
 }

@@ -2,6 +2,7 @@
 #include "Family.h"
 #include "Selection.h"
 #include "Transfer.h"
+#include "Destination.h"
 #include "Comparison.h"
 #include <stdlib.h>
 #include "Edit.h"
@@ -10,7 +11,7 @@ enum {LeftPane=1,RightPane,Parent,Refresh,CopyOne,CompareOne,CancelCopy,ScrollLe
 static short W=756,H=480;
 static int Page,span;
 static LabPalette inspector;
-typedef struct {Folder dir;long parent;char title[256];Entry rows[Limit];int count,sel,top,err;Group group;} Pane;
+typedef struct {Folder dir;RestoreTarget location;long parent;char title[256];Entry rows[Limit];int count,sel,top,err;Group group;} Pane;
 static Pane panes[2];static int side,copying,naming,batching,batchNext,batchDone;
 static Transfer task;static char message[180];
 static int alphabet(const void *a,const void *b){return strcmp(((Entry*)a)->name,((Entry*)b)->name);}
@@ -31,8 +32,9 @@ static void listPane(Pane *p){
  Str255 name;CInfoPBRec pb;
  single(&p->group,0);
  p->count=p->top=p->sel=0;p->title[0]=0;p->parent=0;
- p->err=catalog(p->dir.vol,p->dir.id,name,-1,&pb);if(p->err)return;
- p->parent=pb.dirInfo.ioDrParID;memcpy(p->title,name+1,name[0]);p->title[name[0]]=0;
+ p->err=inspectLocation(p->dir,&p->location,0);if(p->err)return;
+ p->parent=p->location.parent;
+ memcpy(p->title,p->location.name+1,p->location.name[0]);p->title[p->location.name[0]]=0;
  for(int k=1;k<=Limit+1;k++){
   OSErr e=catalog(p->dir.vol,p->dir.id,name,k,&pb);
   if(e){if(e!=fnfErr)p->err=e;break;}
@@ -66,6 +68,9 @@ static Comparison resultFor(int side,Entry *v){
 }
 static int sameFolder(void){
  return panes[0].dir.vol==panes[1].dir.vol&&panes[0].dir.id==panes[1].dir.id;
+}
+static int currentPane(const Pane *p){
+ return p->parent&&!checkLocation(&p->location,0);
 }
 static OSErr checkTarget(Folder,const char *);
 static void syncPanes(void){
@@ -263,9 +268,12 @@ static void done(OSErr e){
    a->check=b->check=CheckedEqual;
    strcpy(message,"Copied and verified both forks and Finder details.");
   }else strcpy(message,"Copy completed. Refresh and verify the current listing.");
+ }else if(task.cleanup==ChangedFolder){
+  strcpy(message,"Destination changed. Check the original folder for a partial copy.");
  }else if(task.cleanup){
   refresh();snprintf(message,sizeof message,"Cleanup error %d. Check the destination for a partial copy.",task.cleanup);
- }else if(e==userCanceledErr)strcpy(message,copying?"Copy canceled. No file published.":"Verification canceled.");
+ }else if(e==ChangedFolder)strcpy(message,"Folder changed. Choose both folders again before retrying.");
+ else if(e==userCanceledErr)strcpy(message,copying?"Copy canceled. No file published.":"Verification canceled.");
  else if(copying&&(e==wPrErr||e==vLckdErr))
   strcpy(message,"Destination disk is locked. Choose a writable folder.");
  else if(copying&&e==dupFNErr){
@@ -284,12 +292,16 @@ static void done(OSErr e){
  buttons();
 }
 #include "Events.h"
+#include "Guard.h"
+static OSErr transferTurn(int cancel){
+ return continueTransfer(&task,currentPane(panes+side),currentPane(panes+1-side),cancel);
+}
 static unsigned idle(void){
  static int prepared;
  if(!prepared){prepared=1;prepareInspector();}
  recordIdle();
  if(!task.active)return 30;
- OSErr e=stepTransfer(&task);
+ OSErr e=transferTurn(0);
  if(!task.active){done(e);return 30;}
  sprintf(message,"%s %s fork     %lu KiB processed",task.phase>=2?"Checking":"Copying",task.phase&1?"resource":"data",(unsigned long)(task.bytes/1024));
  LabInvalidate(12,H-26,W-24,25);return 1;
@@ -304,7 +316,7 @@ static void command(int id){
   else if(id>=FieldCut&&id<=FieldClear)EditCommand(id);
   return;
  }
- if(task.active){if(id==CancelCopy)done(finishTransfer(&task,userCanceledErr));return;}
+ if(task.active){if(id==CancelCopy)done(transferTurn(1));return;}
  if(id==CancelCopy||id==ConfirmName||id==CancelName)return;
  if(id==NewFolder||id==RenameItem){beginName(id);return;}
  if(id==FieldSelect){
@@ -316,6 +328,9 @@ static void command(int id){
   if(p->group.count==1)single(&p->group,p->sel);
   p->top=p->sel>=Page?p->sel-Page+1:0;
   message[0]=0;syncPanes();return;
+ }
+ if((id==CopyOne||id==CompareOne)&&(!currentPane(panes)||!currentPane(panes+1))){
+  strcpy(message,"Folder changed. Choose both folders again before retrying.");LabRefresh();return;
  }
  if(id==CopyOne&&panes[side].group.count){beginBatch();return;}
  if(id==CompareOne&&panes[side].group.count)return;
@@ -349,7 +364,10 @@ static void command(int id){
     }
     v->check=b->check=Unchecked;
    }
-   FSSpec f={0};f.vRefNum=p->dir.vol;f.parID=p->dir.id;f.name[0]=strlen(v->name);memcpy(f.name+1,v->name,strlen(v->name));
+   FSSpec f=named(p->dir,v->name);
+   if(!unchanged(v,f)){
+    strcpy(message,"Source changed. Refresh and select the file again.");LabRefresh();return;
+   }
    copying=id==CopyOne;OSErr e=startTransfer(&task,f,panes[1-side].dir,copying);
    if(e){done(e);return;}
    strcpy(message,copying?"Starting copy...":"Starting verification...");
@@ -415,6 +433,6 @@ int main(void){
  if(recordBegin('CmD1',verbs,sizeof verbs/sizeof verbs[0],paneEvent))
   strcpy(message,"Apple Events unavailable. Recording disabled.");
  LabRun((LabActions){drawCmd,command,click,key,idle});recordEnd();
- if(task.active)finishTransfer(&task,userCanceledErr);
+ if(task.active)transferTurn(1);
  return 0;
 }

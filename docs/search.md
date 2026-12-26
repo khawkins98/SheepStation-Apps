@@ -11,7 +11,9 @@ whole trip on a copy of the standard suite without copying or moving a file.
 2. Press Command-U to return to the parent. Cues stays selected.
 3. Choose **File > Search in Scout** (Command-Y). Scout opens the selected
    folder. With a file selected, SheepDisk sends its containing folder.
-   A saved snapshot needs its original volume online.
+   A saved snapshot needs its original volume online. If the folder
+   changed while Scout opened, rescan in SheepDisk and select it again.
+   Keep the two apps from the same suite together.
 
 ## Narrow the results
 

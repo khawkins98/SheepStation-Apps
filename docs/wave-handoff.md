@@ -25,7 +25,9 @@ recording stays intact.
   file, free space and write access before retrying with a new name.
 - **WAV saved** means you can finish in CueSheet. Open the intended show
   and check the last cue before adding anything. A delayed reply could
-  leave the cue in place. If it's missing, close any dialog, press Escape,
+  leave the cue in place. If it's missing, check that the saved file is
+  still your clip. If another file took its name, export again under a
+  fresh name. Otherwise close any dialog, press Escape,
   then choose **Add WAV…** (Command-N) and pick the saved file. A show
   holds 24 cues. If it's full, open another show or remove an unwanted
   cue. If the path is too long, move the WAV closer to the disk's root.

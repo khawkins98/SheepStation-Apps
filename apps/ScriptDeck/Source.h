@@ -4,7 +4,9 @@
 
 /* Only an explicit SheepEdit handoff can add source to the library.
    Preserve Choose and Finder's compiled-script contract. */
-static unsigned char sourceMode[shelfLimit];
+#include "SourceShelf.h"
+static SourceSlot sent[shelfLimit];
+static const char resend[] = "Source changed or unavailable. Review in SheepEdit and send again with Command-T.";
 static char source[DocCap+1], candidateText[DocCap+1];
 static int readSourceText(FSSpec *file, Review *out, char *bytes) {
   CInfoPBRec pb;
