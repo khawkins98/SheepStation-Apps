@@ -72,7 +72,8 @@ palette to finish or confirm the outcome, record where you got stuck.
 - **SheepDisk.** Scan a folder with two files whose different byte counts
   round to the same share. Identify the larger file by its exact size.
   Cycle through both forks, data and resource. Check the column heading,
-  sort order and selected row contrast.
+  sort order and selected row contrast. For a known two-byte difference,
+  [build a test disc and follow Sample](disk-guest.md).
 - **SheepEdit.** Create a plain text file named Dispatch.txt. Open it and make an edit. Save a Copy should
   suggest Dispatch copy.txt. Cancel and check the document title and edits.
   Try an existing destination.
