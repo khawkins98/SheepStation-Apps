@@ -294,6 +294,11 @@ static pascal OSErr fromDisk(const AppleEvent *event,AppleEvent *reply,long ref)
     OSErr e=siblingFile(event,&f);
     if(!e)e=usageFolder(&f,&id);
     if(e)return e;
+    /* A cold launch can outlive a Finder rename and replacement. */
+    DescType type;Size length;long selectedID;
+    e=AEGetParamPtr((AppleEvent *)event,'cnid',typeWildCard,&type,(Ptr)&selectedID,sizeof selectedID,&length);
+    if(e||type!=typeSInt32||length!=sizeof selectedID)return paramErr;
+    if(id!=selectedID)return dirNFErr;
     directory=(Folder){f.vRefNum,id};startupDesktop=0;
     refresh();
     return noErr;

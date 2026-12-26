@@ -131,12 +131,16 @@ static OSErr treeBegin(int id){
 static Folder nodeParent(int i){
  return (Folder){stage.vol,written[tree.nodes[i].parent].id};
 }
-static OSErr checkParents(int i){
+/* A directory ID survives a move. Resolve each inventoried child
+   under its expected parent before reading it or writing through it. */
+static OSErr checkParents(int i,short volume,const Witness *nodes){
  while(i){
-  FSSpec path=treePath(nodeParent(i),tree.nodes[i].name);
-  OSErr e=checkStage((Folder){stage.vol,written[i].id},nodeParent(i),&path);
+  int parent=tree.nodes[i].parent;
+  Folder dir={volume,nodes[parent].id};
+  FSSpec path=treePath(dir,tree.nodes[i].name);
+  OSErr e=checkStage((Folder){volume,nodes[i].id},dir,&path);
   if(e)return e;
-  i=tree.nodes[i].parent;
+  i=parent;
  }
  return 0;
 }
@@ -144,7 +148,11 @@ static OSErr guardTree(void){
  OSErr e=checkLocation(&treeSource,0);
  if(!e&&stage.id)e=checkDestination(&target);
  if(!e&&stage.id)e=checkStage(stage,target.folder,&stagePath);
- if(!e&&treeMode==RestoreTree&&slot<tree.count)e=checkParents(tree.nodes[slot].parent);
+ if(!e&&slot<tree.count){
+  int parent=tree.nodes[slot].parent;
+  if(treeMode==RestoreTree)e=checkParents(parent,stage.vol,written);
+  if(treeMode==PackTree&&checkParents(parent,input.vol,original))e=SourceChanged;
+ }
  return e;
 }
 static OSErr treeStep(void){
@@ -161,6 +169,11 @@ static OSErr treeStep(void){
   if(!piece.active){
    Folder src={input.vol,original[n->parent].id};
    FSSpec path=packing?treePath(src,n->name):partPath(input,slot);
+   if(packing){
+    CInfoPBRec pb;e=fileInfo(&path,&pb);
+    if(e)return e;
+    if(is_directory(&pb)||changed(original[slot],observe(&pb)))return SourceChanged;
+   }
    FSSpec part=partPath(stage,slot);
    e=parcelStartNamed(&piece,packing?PackOne:restoring?ExtractOne:CheckOne,
                  path,restoring?nodeParent(slot):stage,1,packing?part.name:NULL);

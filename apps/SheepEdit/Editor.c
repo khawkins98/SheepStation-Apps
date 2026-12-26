@@ -185,6 +185,10 @@ static void saveText(int mode){
    note(finish?"File written. Check the destination in Finder.":replacing?"Saved changes.":"Saved a new Mac text file.");
   }
  }else if(e==dupFNErr)note("Name in use. Try a new name or replace with Save As.");
+ else if(e==CheckExchange){
+  current.id=0;
+  snprintf(status,sizeof status,"Check %s beside the saved file. Save a Copy before continuing.",backupLeaf);LabRefresh();
+ }
  else if(e==StaleSource)note("File changed on disk. Save a Copy under a new name before reopening.");
  else if(e==NotPlain)note("Cannot replace this file or its resources. Save a Copy with a new name.");
  else if(e==userCanceledErr)note("Save canceled. Changes retained.");

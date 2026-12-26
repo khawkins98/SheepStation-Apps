@@ -30,7 +30,8 @@ static OSErr readSource(FSSpec *f,char *dst,LONGINT *size){
  if(!e&&*size)e=readExact(ref,dst,*size);
  return closeRef(&ref,e);
 }
-enum {StaleSource=-31001,NotPlain=-31002};
+enum {StaleSource=-31001,NotPlain=-31002,CheckExchange=-31003};
+static char backupLeaf[32];
 static char initialTarget[DocCap+1];
 static LONGINT initialLength;
 static OSErr inspectTarget(FSSpec *f,int direct,CInfoPBRec *pb,int stage){
@@ -86,8 +87,24 @@ static OSErr publishText(FSSpec *f,int replacing,int direct,int length){
   e=inspectTarget(f,direct,&now,2);
   if(!e&&(now.hFileInfo.ioDirID!=old.hFileInfo.ioDirID||
           now.hFileInfo.ioFlMdDat!=old.hFileInfo.ioFlMdDat||!sameMetadata(&old,&now)))e=StaleSource;
+  if(!e&&!ownTemp(&temp,tempID))e=StaleSource;
   if(!e)e=FSpExchangeFiles(&temp,f);
+  if(!e){
+   /* An external writer can still win the interval between inspection
+      and exchange. Never discard such a write as our temporary file. */
+   CInfoPBRec displaced;
+   LONGINT n=0;
+   if(readSource(f,scratch,&n)||n!=length||memcmp(scratch,text,n)||
+      fileInfo(&temp,&displaced)||is_directory(&displaced)||
+      displaced.hFileInfo.ioDirID!=tempID||displaced.hFileInfo.ioFlRLgLen||
+      readSource(&temp,scratch,&n)||n!=initialLength||memcmp(scratch,initialTarget,n)||
+      !ownTemp(&temp,tempID)||FSpDelete(&temp)){
+    snprintf(backupLeaf,sizeof backupLeaf,"%.*s",temp.name[0]>31?31:(int)temp.name[0],temp.name+1);
+    return CheckExchange;
+   }
+   return 0;
+  }
  }else if(!e)e=FSpRename(&temp,f->name);
- if((e||replacing)&&ownTemp(&temp,tempID))FSpDelete(&temp);
+ if(e&&ownTemp(&temp,tempID))FSpDelete(&temp);
  return e;
 }

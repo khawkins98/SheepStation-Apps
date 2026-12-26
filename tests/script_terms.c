@@ -3,6 +3,18 @@
 #include <stdlib.h>
 #include "../apps/ScriptDeck/Terms.h"
 #include "../apps/ScriptDeck/Session.h"
+#include "../apps/ScriptDeck/SourceShelf.h"
+
+static void checkSource(void) {
+  SourceSlot slot = {0};
+  assert(!matchesSource(&slot,"return 42"));
+  sourceRevision("return 42",slot.revision);
+  assert(matchesSource(&slot,"return 42"));
+  assert(!matchesSource(&slot,"return 43"));
+  assert(!matchesSource(&slot,"return 43")); /* reselection cannot update the pin */
+  sourceRevision("return 43",slot.revision);
+  assert(matchesSource(&slot,"return 43"));
+}
 
 static void checkHistory(void) {
   History h = {0};
@@ -23,6 +35,7 @@ static void checkHistory(void) {
 }
 
 int main(int argc,char **argv){
+  checkSource();
   checkHistory();
   static Dictionary d;
   unsigned char data[32768];

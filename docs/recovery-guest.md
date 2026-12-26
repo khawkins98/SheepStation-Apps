@@ -40,6 +40,11 @@ later Ready stage, follow [Recover an update](utility-guest.md#recover-an-update
    SheepCommander, press Command-U then Command-K. Expect **Verified**
    beside both copies of CueSheet. Quit SheepCommander.
 
+If the staged release changes between preview and recovery, TimeCapsule
+stops and refreshes the preview. Check the version and next entry number
+before pressing R again. If you did not expect the change, quit and keep
+the whole Vault for inspection.
+
 ## Reject an incomplete Draft
 
 Use only the empty folder you create below. If Vault already has a Draft,
@@ -48,8 +53,9 @@ preserve the entire Vault and start again on a fresh clone.
 1. In Finder open the copied Vault. Check for Entry 001 and Entry 002.
    Create an empty folder called `Draft` beside them. This simulates the
    state after creating the folder but before writing either file.
-2. Open TimeCapsule. Check for **Draft**, an error number, advice to check SheepMonitor and SheepPkg Receipt, and
-   disabled Install and Recover buttons. Press R then I. Check the warning
+2. Open TimeCapsule. Check that **Draft** and the error number
+   appear with the full instruction to check SheepMonitor and SheepPkg
+   Receipt. Install and Recover should be disabled. Press R then I. Check the warning
    remains and no installation starts. Quit.
 3. Rename **only your empty test folder** to `Incomplete`. Reopen
    TimeCapsule. Check version 2 remains current in entry 002 with entry
