@@ -7,13 +7,7 @@ from pathlib import Path
 import struct
 import subprocess
 import sys
-import tempfile
-
-ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / 'tools'))
-from catalog import inventory
-from disc import wrap
-from verify import sha
+from trial_image import ROOT, build_trial, sha
 
 
 def sample(data_size, resource_size):
@@ -34,40 +28,8 @@ def sample(data_size, resource_size):
     return bytes(mb) + data + bytes(-len(data) % 128) + resource + bytes(-len(resource) % 128)
 
 
-def forks(binary):
-    d, r = struct.unpack_from('>II', binary, 83)
-    start = 128 + d + (-d % 128)
-    return sha(binary[128:128+d]), sha(binary[start:start+r])
-
-
 def build(app, other):
-    with tempfile.TemporaryDirectory() as temp:
-        home = Path(temp)
-
-        def h(*args):
-            subprocess.run(args, cwd=home, env=dict(os.environ, HOME=temp), check=True)
-
-        volume = home / 'volume'
-        volume.write_bytes(bytes(4 * 1024 * 1024))
-        h('hformat', '-l', 'Disk Trial', volume)
-        try:
-            h('hmkdir', ':Applications')
-            for name, binary in [('SheepDisk', app), ('Sample', other)]:
-                source = home / (name + '.bin')
-                source.write_bytes(binary)
-                h('hcopy', '-m', source, ':Applications:' + name)
-        finally:
-            h('humount')
-        image = wrap(volume.read_bytes(), 'Disk Trial')
-    files = inventory(image[32768:])
-    expected = {'Applications:SheepDisk': app, 'Applications:Sample': other}
-    if files.keys() != expected.keys():
-        raise ValueError('Unexpected trial inventory')
-    for path, binary in expected.items():
-        meta, hashes = files[path]
-        if meta[4:14] != binary[65:74] + binary[101:102] or hashes != forks(binary):
-            raise ValueError('Fork or Finder metadata mismatch for ' + path)
-    return image
+    return build_trial('Disk Trial', {'SheepDisk': app, 'Sample': other})
 
 
 def main():
