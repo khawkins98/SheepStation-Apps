@@ -85,10 +85,11 @@ static void terrain(int col,int row){
         }
     }
 }
+#include "Shot.h"
 static void chart(void){
     for(int row=0;row<Rows;row++)for(int col=0;col<Cols;col++)terrain(col,row);
     for(int i=0;i<game.count;i++){
-        Squall s=game.squall[i];
+        Squall s=flash&&flash<=FlightTicks?past[depth-1].squall[i]:game.squall[i];
         if(!s.active)continue;
         int x=X0+24*s.hit.x,y=Y0+24*s.hit.y;
         int target=aiming&&game.phase==Signal&&game.shots&&inBurst(&s,aimX,aimY)&&aimX<beach[aimY];
@@ -117,9 +118,5 @@ static void chart(void){
         if(y+h>Y0+BH)h=Y0+BH-y;
         chartFrame(x,y,w,h,Sun);chartFrame(x+1,y+1,w-2,h-2,Sun);
     }
-    if(flash)for(int j=-1;j<=1;j++)for(int k=-1;k<=1;k++){
-        if(!inside(burstX+j,burstY+k))continue;
-        int x=X0+24*(burstX+j)+12,y=Y0+24*(burstY+k)+12;
-        fill(x-7,y-1,15,3,Sun);fill(x-1,y-7,3,15,Snow);
-    }
+    if(game.phase==Signal)guns();
 }

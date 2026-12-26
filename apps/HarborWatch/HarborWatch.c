@@ -1,3 +1,4 @@
+#include "ToolboxPPC.h"
 #include "LabKit.h"
 #include "Platinum.h"
 #include "Watch.h"
@@ -10,19 +11,44 @@ static void say(int x,int y,int size,int strong,unsigned rgb,const char *s){
 #include "Chart.h"
 #include "Panel.h"
 
-static unsigned long hideAt;
+static unsigned long firedAt;
+static unsigned played;
+static SndChannelPtr channel;
+static ExtSoundHeader hdr;
+static void silence(void){
+    if(channel)SndDisposeChannel(channel,true);
+    channel=NULL;
+}
+static void fireSound(void){
+    silence();
+    if(shotMuted)return;
+    hdr.samplePtr=(Ptr)shotPCM;hdr.numChannels=2;hdr.sampleRate=(Fixed)(ShotRate<<16);
+    hdr.baseFrequency=60;hdr.encode=extSH;hdr.numFrames=ShotFrames;hdr.sampleSize=16;
+    SndCommand cmd={bufferCmd,0,(LONGINT)&hdr};
+    if(SndNewChannel(&channel,sampledSynth,0xc0,NULL)||SndDoCommand(channel,&cmd,true)){
+        silence();shotMuted=1;
+    }
+}
 static int lastX=-1,lastY=-1;
 static void syncGame(void){
     LabTitle(Advance,advanceText());
     for(int i=Advance;i<=Guide;i++)LabEnable(i,enabled(i));
-    if(flash)hideAt=TickCount()+14;
+    if(played!=shotNumber){
+        played=shotNumber;fireSound();firedAt=TickCount();
+    }else if(!flash||shotMuted)silence();
+    LabTitle(ToggleSound,soundText());
     LabRefresh();
 }
 static void command(int id){act(id,TickCount());syncGame();}
 static void click(Point p){point(p.h,p.v);syncGame();}
 static void key(int c){keyPress(c,TickCount());syncGame();}
 static unsigned idle(void){
-    if(flash&&(long)(TickCount()-hideAt)>=0){flash=0;LabRefresh();}
+    if(flash){
+        int previous=flash;
+        animateShot(TickCount()-firedAt);
+        if(previous!=flash)LabInvalidate(X0,Y0,BW,BH);
+        if(!flash)silence();
+    }
     if(!LabDocumentFront()||overlay||game.phase>=Report)return 12;
     Point p;GetMouse(&p);
     int x=p.h<X0?-1:(p.h-X0)/Tile,y=p.v<Y0?-1:(p.v-Y0)/Tile;
@@ -32,7 +58,7 @@ static unsigned idle(void){
         aim(x,y);
         if(was||aiming)LabInvalidate(X0,Y0,BW,BH);
     }
-    return 3;
+    return flash?1:3;
 }
 int main(void){
     static const LabItem menu[]={
@@ -46,7 +72,9 @@ int main(void){
        !LabButton(Undo,"Undo",534,258,74)||
        !LabButton(Guide,"How to play",456,287,100)||
        !LabButton(NewVoyage,"New",560,287,48))return 1;
-    start(TickCount());syncGame();
+    if(!LabButton(ToggleSound,soundText(),456,316,152))return 1;
+    makeShot();start(TickCount());syncGame();
     LabRun((LabActions){paintGame,command,click,key,idle});
+    silence();
     return 0;
 }

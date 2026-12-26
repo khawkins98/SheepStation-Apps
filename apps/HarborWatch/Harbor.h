@@ -3,7 +3,7 @@
    live in Voyage so undo and replay do not depend on the clock. */
 enum { Cols=18, Rows=13, Cells=Cols*Rows, Tides=7, Lives=4, MaxSqualls=7 };
 enum { Build, Signal, Report, Won, Lost };
-enum { Advance=1, Rotate, Undo, NewVoyage, Guide };
+enum { Advance=1, Rotate, Undo, NewVoyage, Guide, ToggleSound };
 typedef struct { int x,y; } ChartCell;
 typedef struct { ChartCell cloud, hit; int active; } Squall;
 typedef struct {

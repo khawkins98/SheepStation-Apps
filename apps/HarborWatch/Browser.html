@@ -21,7 +21,7 @@ output{position:absolute;clip-path:inset(100%)}
 <header>Harbor Watch</header>
 <section>
 <canvas width="620" height="394" tabindex="0" aria-label="Harbor chart. Arrow keys aim, Space plays, R rotates, Z undoes, Return advances."></canvas>
-<button id="advance">Launch flares</button><button>Rotate</button><button>Undo</button><button>New</button><button>How to play</button>
+<button id="advance">Launch flares</button><button>Rotate</button><button>Undo</button><button>New</button><button>How to play</button><button>Sound on (M)</button>
 <output aria-live="polite"></output>
 </section>
 </main>
@@ -43,15 +43,55 @@ const game=new WebAssembly.Instance(new WebAssembly.Module(bytes),{env:{
     ctx.fillStyle=color(c);ctx.fillText(str(s),x,y);
   }
 }}).exports;
-let timer;
+let audio,clip,source,frame,started,lastShot=0;
+function stopSound(){
+  if(source){source.stop();source=null}
+}
+function playShot(){
+  stopSound();
+  if(game.silent())return;
+  try{
+    audio??=new AudioContext();
+    if(audio.state==='suspended')audio.resume().catch(console.warn);
+    if(!clip){
+      const n=game.frameCount();
+      clip=audio.createBuffer(1,n,game.sampleRate());
+      const pcm=new Int16Array(game.memory.buffer,game.samples(),2*n);
+      const data=clip.getChannelData(0);
+      for(let i=0;i<n;i++)data[i]=pcm[2*i]/32768;
+    }
+    source=audio.createBufferSource();
+    source.buffer=clip;
+    source.connect(audio.destination);
+    source.start();
+  }catch(error){
+    console.warn(error);
+    game.playCommand(6,0);
+  }
+}
 function draw(){
-  if(game.render()&&!timer)timer=setTimeout(()=>{timer=0;game.hideBurst();draw()},235);
+  if(lastShot!==game.fired()){
+    lastShot=game.fired();
+    playShot();
+    started=performance.now();
+  }
+  if(game.silent())stopSound();
+  if(game.render()){
+    if(!frame)frame=requestAnimationFrame(()=>{
+      frame=0;
+      game.stepShot(Math.floor((performance.now()-started)*60/1000));
+      draw();
+    });
+  }else{
+    cancelAnimationFrame(frame);frame=0;stopSound();
+  }
+  buttons[5].textContent=str(game.soundLabel());
   buttons[0].textContent=str(game.primary());
   for(const [i,b] of buttons.entries())b.disabled=!game.canPlay(i+1);
   const msg=str(game.statusText());
   if(msg!==out.textContent)out.textContent=msg;
 }
-for(const [i,[x,y,w]] of [[456,229,152],[456,258,74],[534,258,74],[560,287,48],[456,287,100]].entries()){
+for(const [i,[x,y,w]] of [[456,229,152],[456,258,74],[534,258,74],[560,287,48],[456,287,100],[456,316,152]].entries()){
   const b=buttons[i];
   Object.assign(b.style,{left:x/6.2+'%',top:y/3.94+'%',width:w/6.2+'%'});
   b.onclick=()=>{game.playCommand(i+1,seed());canvas.focus({preventScroll:true});draw()};
@@ -66,7 +106,7 @@ canvas.onpointermove=e=>{
 };
 canvas.onpointerleave=()=>{game.hover(-1,-1);draw()};
 canvas.onclick=e=>{game.tap(...pos(e));draw()};
-const keys={ArrowLeft:28,ArrowRight:29,ArrowUp:30,ArrowDown:31,Enter:13,Escape:27,' ':32,r:114,z:122,'?':63};
+const keys={ArrowLeft:28,ArrowRight:29,ArrowUp:30,ArrowDown:31,Enter:13,Escape:27,' ':32,r:114,z:122,m:109,M:77,'?':63};
 window.onkeydown=e=>{
   if(e.metaKey||e.ctrlKey||e.altKey||!(e.key in keys))return;
   if(e.target.tagName==='BUTTON'&&(e.key===' '||e.key==='Enter'))return;

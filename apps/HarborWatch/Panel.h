@@ -39,7 +39,6 @@ static void panel(void){
         integer(584,189,11,Snow,game.damage);
         say(468,207,10,0,Snow,game.damage?"Patch the gaps":"Both lights safe");
     }
-    say(459,334,10,1,textColor(),"SEA CHART");
     fill(459,341,10,10,SignalRed);say(476,351,10,0,textColor(),"Strike");
     fill(531,341,10,10,0xe9ce87);say(548,351,10,0,textColor(),"Dry");
 }

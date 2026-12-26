@@ -1,10 +1,15 @@
 #pragma once
 #include "Harbor.h"
+#include "Cannon.h"
 
 enum { Width=620, Height=394, X0=12, Y0=46, Tile=24, BW=Cols*Tile, BH=Rows*Tile };
 enum { Map, Instructions, Confirm };
 static Voyage game,past[MaxSqualls+2];
+static unsigned shotNumber;
+static int shotMuted;
+static const char *soundText(void){return shotMuted?"Sound off (M)":"Sound on (M)";}
 static int best,depth,overlay,aimX,aimY,aiming,flash,burstX,burstY;
+static void animateShot(unsigned ticks){flash=ticks<ShotTicks?(int)ticks+1:0;}
 static const char *notice;
 static const char *phases[]={"Build","Signal","Tide report","Dawn","Lights out"};
 static const char *advanceText(void){
@@ -15,7 +20,7 @@ static const char *advanceText(void){
     return game.phase==Report?"Next tide":"Play again";
 }
 static int enabled(int id){
-    if(id==Advance)return 1;
+    if(id==Advance||id==ToggleSound)return 1;
     if(id==Guide||id==NewVoyage)return !overlay;
     if(overlay||game.phase>=Report)return 0;
     if(id==Undo)return depth>0;
@@ -44,7 +49,7 @@ static void selectCell(int x,int y){
     past[depth++]=before;
     aiming=0;
     if(game.phase==Signal){
-        burstX=x;burstY=y;flash=1;
+        burstX=x;burstY=y;shotNumber++;animateShot(0);
         notice=game.cleared==game.count?"Clear sky! Take tide to bank unused flares.":
                !game.shots?"Out of flares. Take tide or undo your last shot.":"A flare clears every cloud inside its 3 by 3 square.";
     }else if(game.placed==2)
@@ -53,6 +58,7 @@ static void selectCell(int x,int y){
 }
 static void act(int id,unsigned seed){
     if(!enabled(id))return;
+    if(id==ToggleSound){shotMuted=!shotMuted;return;}
     flash=0;
     if(id==Guide){overlay=Instructions;return;}
     if(id==NewVoyage&&game.phase<Won){overlay=Confirm;return;}
@@ -81,6 +87,7 @@ static void point(int x,int y){
     if(x>=X0&&x<X0+BW&&y>=Y0&&y<Y0+BH)selectCell((x-X0)/Tile,(y-Y0)/Tile);
 }
 static void keyPress(int c,unsigned seed){
+    if(c==109||c==77){act(ToggleSound,seed);return;}
     if(c==27){overlay=Map;aiming=0;return;}
     if(c==13||c==3){act(Advance,seed);return;}
     if(overlay)return;

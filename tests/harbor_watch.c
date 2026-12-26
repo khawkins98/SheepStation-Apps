@@ -3,7 +3,19 @@
 #include "../apps/HarborWatch/Watch.h"
 
 static void controls(void){
+    makeShot();
+    int boom=0,splash=0;
+    for(int i=0;i<ShotFrames;i++){
+        assert(shotPCM[2*i]==shotPCM[2*i+1]);
+        if(i<ShotRate*FlightTicks/60)boom+=magnitude(shotPCM[2*i]);
+        else splash+=magnitude(shotPCM[2*i]);
+    }
+    assert(boom>splash&&splash>0&&shotPCM[2*ShotFrames-1]==0);
     start(1);
+    keyPress('m',1);
+    assert(*soundText()&&shotMuted);
+    act(ToggleSound,1);
+    assert(!shotMuted);
     assert(*advanceText()&&!enabled(Undo));
     keyPress('?',1);
     assert(overlay==Instructions&&!enabled(Rotate));
@@ -19,6 +31,13 @@ static void controls(void){
     keyPress(13,1);
     keyPress(' ',1);
     assert(flash&&game.score>0&&game.shots==2);
+    assert(shotNumber==1);
+    selectCell(10,3);
+    assert(shotNumber==1);
+    animateShot(FlightTicks);
+    assert(flash==FlightTicks+1);
+    animateShot(ShotTicks);
+    assert(!flash);
     keyPress('z',1);
     assert(!flash&&game.score==0&&game.shots==3);
     keyPress('z',1);
