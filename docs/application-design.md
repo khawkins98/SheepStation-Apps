@@ -22,7 +22,7 @@ Start by writing down what the user wants to do, what they must see at the same 
 
 1. Start clean. Identify the selected object, the enabled action and the result without reading the manual. Try the same job by mouse and keyboard.
 2. Use Platinum and another appearance such as Onyx. Try 640 × 480, 800 × 600 and 1024 × 768. Record the actual window bounds. Include the menu bar, borders, Control Strip and any overlap.
-3. Cover and expose the document. Switch to Finder and back. Close each accessory and repeat the primary task. Reopen after moving a palette to the far edge and reducing the screen size.
+3. Cover and expose the document. Switch to Finder and back. [Close every palette](regression.md#compact-desktop-checks). Can you still choose the target, finish the primary task and tell whether it worked? Then reopen a palette, move it to the far edge and relaunch on a smaller desktop.
 4. Force a realistic failure on disposable data. Verify what survived, what changed and how to retry. Check the actual result separately from the message.
 5. Record the revision, scenario, observations and untested cases. Use the [classic checks](classic-practice.md#design-the-window-before-drawing-it) and [regression guide](regression.md) for implementation checks. Keep guest captures local.
 
