@@ -25,28 +25,36 @@ static int isBreachRim(int col,int row,const Voyage *v){
 static int wallTileId(int col,int row,const Voyage *v){
     int n=hasWall(v,col,row-1),e=hasWall(v,col+1,row);
     int s=hasWall(v,col,row+1),w=hasWall(v,col-1,row);
-    int bs=!s&&isBreachRim(col,row+1,v);
-    int bn=!n&&isBreachRim(col,row-1,v);
-    int d0=magnitude(col-lights[0].x)+magnitude(row-lights[0].y);
-    int d1=magnitude(col-lights[1].x)+magnitude(row-lights[1].y);
-    int k=d1<d0?1:0;
-    if(bs)return ATLAS_WALL_CRUMBLE_S;
-    if(bn)return ATLAS_WALL_CRUMBLE_N;
-    if(!n&&!s&&!e&&!w)return ATLAS_WALL_ISO;
-    if(!n&&!w&&s&&e)return ATLAS_WALL_NW;
-    if(!n&&!e&&s&&w)return ATLAS_WALL_NE;
-    if(!s&&!w&&n&&e)return ATLAS_WALL_SW;
-    if(!s&&!e&&n&&w)return ATLAS_WALL_SE;
-    if(!n&&!s&&(e||w))return row>lights[k].y?ATLAS_WALL_S:ATLAS_WALL_N;
-    if(!w&&!e&&(n||s))return col>lights[k].x?ATLAS_WALL_E:ATLAS_WALL_W;
-    if(!n)return ATLAS_WALL_N;
-    if(!s)return ATLAS_WALL_S;
-    if(!w)return ATLAS_WALL_W;
-    if(!e)return ATLAS_WALL_E;
-    return ATLAS_WALL_SOLID;
+    int mask=n|(e<<1)|(s<<2)|(w<<3);
+    if(!s&&!e&&!w&&n&&isBreachRim(col,row+1,v))return ATLAS_WALL_CRUMBLE_S;
+    if(!n&&!e&&!w&&s&&isBreachRim(col,row-1,v))return ATLAS_WALL_CRUMBLE_N;
+    return ATLAS_WALL_0+mask;
+}
+static void blitDeckRect(int dx,int dy,int sx,int sy,int rw,int rh){
+    AtlasEntry e=atlasTable[ATLAS_WALL_DECK];
+    const unsigned char *src=atlasData+e.off;
+    for(int j=0;j<rh;j++){
+        int py=dy+sy+j;
+        if(py<0||py>=BH)continue;
+        const unsigned char *row=src+(sy+j)*e.w;
+        for(int i=0;i<rw;i++){
+            int px=dx+sx+i;
+            unsigned char idx=row[sx+i];
+            if(idx&&px>=0&&px<BW)chartRGB[py][px]=atlasPal[idx];
+        }
+    }
 }
 static void wallTile(int col,int row,const Voyage *v,int x,int y){
-    blitAtlasChart(x,y,wallTileId(col,row,v));
+    int id=wallTileId(col,row,v);
+    blitAtlasChart(x,y,id);
+    if(id==ATLAS_WALL_CRUMBLE_S||id==ATLAS_WALL_CRUMBLE_N)return;
+    int n=hasWall(v,col,row-1),e=hasWall(v,col+1,row);
+    int s=hasWall(v,col,row+1),w=hasWall(v,col-1,row);
+    /* Fuse concave inner corners on solid 2x2+ bastions into one flat stone deck. */
+    if(n&&w&&hasWall(v,col-1,row-1))blitDeckRect(x,y,0,0,7,5);
+    if(n&&e&&hasWall(v,col+1,row-1))blitDeckRect(x,y,17,0,7,5);
+    if(s&&w&&hasWall(v,col-1,row+1))blitDeckRect(x,y,0,13,7,11);
+    if(s&&e&&hasWall(v,col+1,row+1))blitDeckRect(x,y,17,13,7,11);
 }
 static void cornerBrackets(int x,int y,int w,int h,int arm,unsigned outer,unsigned inner){
     fillChart(x,y,arm,3,outer);fillChart(x,y,3,arm,outer);
@@ -108,27 +116,28 @@ static void animateSeaShimmer(void){
     }
 }
 
+static int courtTileAt(int col,int row){
+    return ATLAS_COURT_0+(((row&1)<<1)|(col&1));
+}
 static void chart(void){
     initAtlas();
     const Voyage *view=incoming()?&beforeVolley:&game;
-    /* 1. Extracted ocean, bathymetry contours, compass rose, and rocky bluffs. */
-    blitAtlasChart(0,0,ATLAS_SEA);
-    animateSeaShimmer();
-    /* 2. Ground tiles (grass / sunlit courtyard) + coastal bluff lip overlay. */
+    /* 1. Seamless grass / interlocking 2x2 courtyard ground across land and coast lip. */
     for(int row=0;row<Rows;row++){
-        for(int col=beach[row];col<Cols;col++){
+        int startCol=beach[row]>0?beach[row]-1:0;
+        for(int col=startCol;col<Cols;col++){
             int i=indexAt(col,row),x=col*Tile,y=row*Tile;
-            int h=(col*13+row*29+col*row*7);
-            if(view->exposed[i]||view->wall[i]){
-                blitAtlasChart(x,y,ATLAS_GRASS_0+(h&3));
+            int gh=(col*7+row*13+col*row*3)&3;
+            if(view->exposed[i]||view->wall[i]||col<beach[row]){
+                blitAtlasChart(x,y,ATLAS_GRASS_0+gh);
                 if(view->wall[i]){
-                    AtlasEntry ce=atlasTable[ATLAS_COURT_0+((h%6+6)%6)];
-                    const unsigned char *csrc=atlasData+ce.off;
                     int sl=inside(col-1,row)&&!view->wall[indexAt(col-1,row)]&&!view->exposed[indexAt(col-1,row)];
                     int sr=inside(col+1,row)&&!view->wall[indexAt(col+1,row)]&&!view->exposed[indexAt(col+1,row)];
                     int st=inside(col,row-1)&&!view->wall[indexAt(col,row-1)]&&!view->exposed[indexAt(col,row-1)];
                     int sb=inside(col,row+1)&&!view->wall[indexAt(col,row+1)]&&!view->exposed[indexAt(col,row+1)];
                     if(sl||sr||st||sb){
+                        AtlasEntry ce=atlasTable[courtTileAt(col,row)];
+                        const unsigned char *csrc=atlasData+ce.off;
                         for(int py=0;py<Tile;py++){
                             const unsigned char *crow=csrc+py*ce.w;
                             for(int px=0;px<Tile;px++){
@@ -141,37 +150,31 @@ static void chart(void){
                     }
                 }
             }else{
-                blitAtlasChart(x,y,ATLAS_COURT_0+((h%6+6)%6));
+                blitAtlasChart(x,y,courtTileAt(col,row));
             }
         }
     }
-    /* Re-composite the extracted rocky headland/sand lip cleanly along coast. */
-    for(int row=0;row<Rows;row++){
-        int coastX=beach[row]*Tile;
-        int y0=row*Tile,y1=y0+Tile;
-        AtlasEntry e=atlasTable[ATLAS_SEA];
-        for(int py=y0;py<y1;py++){
-            const unsigned char *srow=atlasData+e.off+py*e.w;
-            for(int px=coastX;px<216;px++){
-                unsigned char idx=srow[px];
-                if(idx)chartRGB[py][px]=atlasPal[idx];
-            }
-        }
-    }
+    /* 2. Smooth organic ocean backdrop & coastal bluff lip composited cleanly once. */
+    blitAtlasChart(0,0,ATLAS_SEA);
+    animateSeaShimmer();
     /* 3. Smooth radial lantern illumination inside sealed courtyards. */
     applyLanternGlow(view);
-    /* 4. Multi-step alpha-darkened SE cast shadows onto non-wall tiles. */
+    /* 4. Multi-step alpha-darkened SE cast shadows clipped to wall footprints. */
     for(int row=0;row<Rows;row++){
         for(int col=beach[row];col<Cols;col++){
             int i=indexAt(col,row),x=col*Tile,y=row*Tile;
             if(view->wall[i])continue;
             if(hasWall(view,col,row-1)){
-                darkenChart(x,y,24,2,66,100);
-                darkenChart(x,y+2,24,3,82,100);
+                int sx0=hasWall(view,col-1,row-1)?0:2;
+                int sx1=hasWall(view,col+1,row-1)?24:22;
+                darkenChart(x+sx0,y,sx1-sx0,2,66,100);
+                darkenChart(x+sx0,y+2,sx1-sx0,3,82,100);
             }
             if(hasWall(view,col-1,row)){
-                darkenChart(x,y,2,24,68,100);
-                darkenChart(x+2,y,2,24,84,100);
+                int sy0=hasWall(view,col-1,row-1)?0:2;
+                int sy1=hasWall(view,col-1,row+1)?24:22;
+                darkenChart(x,y+sy0,2,sy1-sy0,68,100);
+                darkenChart(x+2,y+sy0,2,sy1-sy0,84,100);
             }
         }
     }

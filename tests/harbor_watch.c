@@ -159,16 +159,25 @@ static void checkSprites(void){
     start(7);
     paintGame();
     assert(atlasReady&&hudIconFills>100);
-    /* Directional wall auto-tiling on open and sealed rings. */
-    assert(wallTileId(10,1,&game)==ATLAS_WALL_N);
-    assert(wallTileId(10,5,&game)==ATLAS_WALL_S);
-    assert(wallTileId(12,3,&game)==ATLAS_WALL_E);
+    /* 16-mask cardinal wall auto-tiling on open, sealed, and overlapped rings. */
+    assert(wallTileId(10,1,&game)==ATLAS_WALL_0+10);
+    assert(wallTileId(10,5,&game)==ATLAS_WALL_0+10);
+    assert(wallTileId(12,3,&game)==ATLAS_WALL_0+5);
+    assert(wallTileId(8,1,&game)==ATLAS_WALL_0+6);
+    assert(wallTileId(12,1,&game)==ATLAS_WALL_0+12);
+    assert(wallTileId(8,5,&game)==ATLAS_WALL_0+3);
+    assert(wallTileId(12,5,&game)==ATLAS_WALL_0+9);
     assert(wallTileId(8,2,&game)==ATLAS_WALL_CRUMBLE_S);
     assert(wallTileId(8,4,&game)==ATLAS_WALL_CRUMBLE_N);
     Voyage sealed=game;
     sealed.wall[indexAt(8,3)]=1;
     checkRings(&sealed);
-    assert(wallTileId(8,3,&sealed)==ATLAS_WALL_W);
+    assert(wallTileId(8,3,&sealed)==ATLAS_WALL_0+5);
+    sealed.wall[indexAt(9,2)]=1;
+    checkRings(&sealed);
+    assert(wallTileId(9,1,&sealed)==ATLAS_WALL_0+14);
+    assert(wallTileId(8,2,&sealed)==ATLAS_WALL_0+7);
+    assert(wallTileId(9,2,&sealed)==ATLAS_WALL_0+9);
     /* Regression checks: incoming volley masking/skip, 1x1 rotate disable,
        context-accurate Undo notices, and full paint-bounds coverage. */
     start(7);
