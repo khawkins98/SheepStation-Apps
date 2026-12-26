@@ -1,0 +1,63 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="362" viewBox="0 0 800 362" role="img" aria-labelledby="title description">
+  <title id="title">Where should file sizes go?</title>
+  <desc id="description">Four sketches show the same three files with Proof selected. Tabs hide the sizes. A side pane or a separate inspector shows only Proof at 400 bytes. A column lets you compare Proof with Draft at 398 and Notes at 102.</desc>
+  <style>
+    text { font-family: Helvetica, Arial, sans-serif; font-size: 16px; fill: #203042 }
+    .heading { font-weight: bold }
+    .frame { fill: white; stroke: #476988; stroke-width: 1.5 }
+    .selected { fill: #203042 }
+    .white { fill: white }
+  </style>
+  <rect width="800" height="362" fill="#eaf0f2"/>
+  <g transform="translate(24 30)">
+    <text class="heading">Tabs</text>
+    <rect class="frame" y="16" width="350" height="116"/>
+    <path d="M100 16H350V45H100Z" fill="#ddd"/>
+    <text x="12" y="36">Files</text>
+    <text x="112" y="36">Details</text>
+    <rect class="selected" y="74" width="350" height="28"/>
+    <text x="12" y="66">Draft</text>
+    <text class="white" x="12" y="94">Proof</text>
+    <text x="12" y="122">Notes</text>
+  </g>
+  <g transform="translate(426 30)">
+    <text class="heading">Side pane</text>
+    <rect class="frame" y="16" width="350" height="116"/>
+    <rect x="182" y="17" width="167" height="114" fill="#ddd"/>
+    <text class="heading" x="12" y="36">Files</text>
+    <rect class="selected" y="74" width="182" height="28"/>
+    <text x="12" y="66">Draft</text>
+    <text class="white" x="12" y="94">Proof</text>
+    <text x="12" y="122">Notes</text>
+    <text class="heading" x="196" y="36">Proof</text>
+    <text x="196" y="66">400 bytes</text>
+  </g>
+  <g transform="translate(24 206)">
+    <text class="heading">Inspector</text>
+    <rect class="frame" y="16" width="206" height="116"/>
+    <text class="heading" x="12" y="36">Files</text>
+    <rect class="selected" y="74" width="206" height="28"/>
+    <text x="12" y="66">Draft</text>
+    <text class="white" x="12" y="94">Proof</text>
+    <text x="12" y="122">Notes</text>
+    <rect class="frame" x="220" y="34" width="130" height="76"/>
+    <rect x="221" y="35" width="128" height="28" fill="#ddd"/>
+    <text class="heading" x="232" y="54">Proof</text>
+    <text x="232" y="90">400 bytes</text>
+  </g>
+  <g transform="translate(426 206)">
+    <text class="heading">List column</text>
+    <rect class="frame" y="16" width="350" height="116"/>
+    <text class="heading" x="12" y="36">Files</text>
+    <rect class="selected" y="74" width="350" height="28"/>
+    <text x="12" y="66">Draft</text>
+    <text class="white" x="12" y="94">Proof</text>
+    <text x="12" y="122">Notes</text>
+    <g text-anchor="end">
+      <text class="heading" x="338" y="36">Bytes</text>
+      <text x="338" y="66">398</text>
+      <text class="white" x="338" y="94">400</text>
+      <text x="338" y="122">102</text>
+    </g>
+  </g>
+</svg>

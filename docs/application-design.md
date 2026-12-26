@@ -13,7 +13,9 @@ Start by writing down what the user wants to do, what they must see at the same 
 | Decision | Open |
 | --- | --- |
 | How should it look under Platinum and another appearance? | [Visual foundations](design-foundations.md) |
+| Who draws each part of the window? | [Annotated File Info window and sample code](design-components.md#compose-a-reading) |
 | Which code can I reuse on this branch? | [Component catalogue](design-components.md) |
+| Where should file sizes go? | [Compare four layouts](design-gallery.md#compare-file-sizes) |
 | Should this stay in the document or open in a palette? | [Choose a window](design-interactions.md#decide-what-stays-in-view) |
 | How should selection, commands and recovery work? | [Interaction patterns](design-interactions.md) |
 | What did other designs gain or lose? | [Annotated gallery](design-gallery.md) and [window studies](design-studies.md) |

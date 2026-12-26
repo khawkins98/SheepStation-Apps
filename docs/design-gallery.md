@@ -2,6 +2,25 @@
 
 These sketches isolate decisions from private Mac OS 9 studies. They show the information to keep together. Use [visual foundations](design-foundations.md) for measurements and the [component catalogue](design-components.md) for available code. See [study notes](design-studies.md) for the experiments behind the choices.
 
+## Compare file sizes
+
+Which file is larger, Draft or Proof? Try answering without changing the
+selection. These sketches use the same folder and keep Proof selected.
+
+![Tabs hide sizes. The side pane and inspector show Proof alone. The list column shows Draft at 398 bytes, Proof at 400 and Notes at 102.](figures/file-sizes.svg)
+
+A Details tab costs a trip away from the list. A side pane leaves less room
+for long names. An inspector can move out of the way, but like the pane it
+shows only one total at a time. The column makes the two-byte difference
+visible in one glance.
+
+For [SheepDisk](family.md#sheepdisk), keep exact counts beside the bars.
+Save the [fork breakdown](design-components.md#compose-a-reading) for a
+closer look at one file. At 640 × 480, close the inspector with Command-J
+if it is open. Can you still rank the files and tell which forks count?
+See the [SheepDisk trials](design-studies.md#what-the-sheepdisk-trials-showed)
+for the cost of letting an inspector overlap the list.
+
 ## A document and its inspector
 
 [PressCheck](family.md#print-handoff) keeps removed rows in the list. Its [detached inspector](design-components.md#detached-inspectors) compares the baseline with the current scan.
@@ -62,6 +81,21 @@ The [SheepOverview experiment](sheep-overview.md) lets a person choose an applic
 ```
 
 A failure belongs to the previous request. Keep its page and card number visible when selection moves. After a refresh, discard that old address. If the selected document has gone, leave Switch disabled until the user chooses again.
+
+## Choose a classic Mac reference
+
+Pick a window that solves the same problem. These examples from
+[Ken’s Mac OS 9 studies](https://github.com/khawkins98/allaboutken-11ty/blob/49611a4589a023c837ef7b864ddd99e4b5f8a3ed/src/site/posts/20261225-what-makes-an-app-feel-like-mac-os-9.njk)
+suggest different tests for a sketch.
+
+| Task | Reference | What to check |
+| --- | --- | --- |
+| Make room for a document | Internet Explorer 5 folded its toolbars. AppleWorks 6 had a floating button bar. | Hide the tools. How many more lines can you read? |
+| Reveal transfer details | Transmit 1.6 shortened both file panes to expose details below. | Can you still see the source and destination? |
+| Group settings | The Appearance control panel used tabs. | Does a decision on one tab require a value from another? |
+| Resume a workspace | Photoshop 7 let people arrange palettes around a canvas. | After a display change, can you reach each tool? |
+| Compare export settings | ImageReady 7 showed four versions together. | Can you compare the same detail in each version? |
+| Choose a destination | Default Folder used open Finder windows. | Can you reuse the folder someone already found? |
 
 ## Try another comparison
 
