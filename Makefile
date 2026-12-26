@@ -14,6 +14,7 @@ verify:
 test:
 	python3 tests/volume_icons.py
 	python3 -B tests/test_fetch_guest.py
+	python3 -B tests/test_disk_guest.py
 	@mkdir -p build
 	cc -std=c11 -Wall -Wextra -Werror -Ikit/SheepKit tests/manual_verify.c -o build/manual_verify
 	build/manual_verify
