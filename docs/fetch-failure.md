@@ -35,7 +35,7 @@ a separate directory for each appearance. Park the pointer below the window.
 | --- | --- |
 | `changed.png` | Press Command-D and choose Changed inside the copied Applications folder. Check Save in and Waiting. |
 | `mismatch.png` | Press Command-V. Look for Bad hash, one item under Review and the warning “Do not use this copy.” |
-| `invalid.png` | Press Command-O and open Invalid in Applications. Look for the request to choose a valid Fetch List. The first row in Invalid names Other.txt, but a second row is incomplete. Note.txt and its Bad hash result must remain. |
+| `invalid.png` | Press Command-O and open Invalid in Applications. Look for **Line 2** and the instruction to separate fields with tabs. The first row in Invalid names Other.txt, but a second row is incomplete. Note.txt and its Bad hash result must remain. |
 | `original.png` | Press Command-D and choose Original. The row should return to Waiting and the attempt count to zero. |
 | `verified.png` | Press Command-V. Check Verified, one verified item and “Verified local file” with nine bytes. |
 

@@ -43,6 +43,17 @@ for digest in old_vault:
     assert digest.encode() in capsule
 for old in (
     *old_vault,
+    # Previous versions from 4ba91f9.
+    '374577a5f7725274a69547d948bb58e1b13c2fdd863d5b925f092c0c89cd096e',
+    '1a147ac989112112c02308eda67879cc979ddcef370742bd630d4d6c2865c279',
+    '43d4c3703db99ddb274fa4413412d7345221fbd0fc821b2bb9c9bf49d0699d99',
+    'a4269d5a77cb85acc8ae67de71fc9b63a413adb14b7407f775e28073c9b30486',
+    'c6f92a2210e4bfc07132722b3c21d57183b2b2b3f8fa165a88f1ec2f4ab4a716',
+    'b74dc0a617e07eef40ce0c271bdb8a52a1a6461ca9d64fb06c73a8f6b59e11fa',
+    '7a4803addb41871d820bb22bda7f7f3dba22f42cf1ad7faabb5c88a4a6cf62fa',
+    '9bcb29ebd3e95061f92ef22c262399365db68dfaca1d301e3f53f62bebcf32ef',
+    '75319ad8acb4788bc406c92d51e3fcfae97087f987c6581f83d572955271b818',
+    '79cb9fae2903df39c780040529222ee33a98d1b6efbb8899b84d6c273c3299fe',
     # Active packages from 500fba9 now authorize local receipt checks only.
     'b8ca08c4e1a5958ead9290daa431b12709b04e4088e56a165ffc4c424c770b49',
     '3b9a71b2bfbf78210f68cf3b3addcebb7058d89d73444c67eaffe72f70654d19',
@@ -130,10 +141,10 @@ for key, size in [(b'ICN#',256),(b'icl4',512),(b'icl8',1024),
 
 # Managed release versions are independent of the two practice slots.
 versions = {
-    'SheepMonitor': 7, 'SheepDisk': 7, 'SheepEdit': 5, 'SheepShell': 5,
-    'SheepCommander': 6, 'SheepArchive': 7, 'SheepFetch': 9, 'Scout': 5,
-    'ScriptDeck': 6, 'WaveDeck': 4, 'CueSheet': 6, 'PressCheck': 5,
-    'PressView': 3, 'TimeCapsule': 7,
+    'SheepMonitor': 7, 'SheepDisk': 8, 'SheepEdit': 6, 'SheepShell': 5,
+    'SheepCommander': 7, 'SheepArchive': 8, 'SheepFetch': 10, 'Scout': 6,
+    'ScriptDeck': 7, 'WaveDeck': 5, 'CueSheet': 7, 'PressCheck': 5,
+    'PressView': 3, 'TimeCapsule': 8,
 }
 assert set(versions) == (set(APPS) - {'SheepPkg'}) | {'PressView'}
 expected = {(n, v): 'MonitorLive' if n == 'SheepMonitor' else n for n, v in versions.items()}

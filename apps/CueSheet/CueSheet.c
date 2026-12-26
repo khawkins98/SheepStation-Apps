@@ -227,13 +227,25 @@ static OSErr openScore(FSSpec *file,int interactive){
 }
 static OSErr appendClip(FSSpec *file,int relink){
  char path[256];
- if(!relink&&count>=Max){msg("Show full. Up to 24 cues.");return paramErr;}
- if(!pathFor(file,path)||cueStreamCheck(file)){msg("Choose a supported PCM WAV.");return paramErr;}
+ if(!relink&&count>=Max){msg("All 24 slots used. Remove a cue or open another show.");return paramErr;}
+ if(!pathFor(file,path)){msg("Check the disk or move the WAV to a shorter path and try again.");return paramErr;}
+ if(cueStreamCheck(file)){msg("Check the file and choose a readable PCM WAV.");return paramErr;}
  if(!relink){sel=count++;show[sel].note[0]=0;}
  strcpy(show[sel].path,path);show[sel].unavailable=0;dirty=1;frames=0;selectCue(sel);
  msg(relink?"Relinked. Note preserved.":"Cue added.");return noErr;
 }
 #include "Drop.h"
+#include "Handoff.h"
+static pascal OSErr addSelection(const AppleEvent *event,AppleEvent *reply,long ref){
+ (void)reply;(void)ref;
+ if(inDialog||channel||editing)return errAEEventNotHandled;
+ FSSpec file;
+ OSErr e=siblingFile(event,&file);
+ if(e||!file.name[0])return paramErr;
+ e=appendClip(&file,0);
+ if(!e)msg("WaveDeck cue added. Save a copy of this show to keep it.");
+ return e;
+}
 static void action(int id){
  if(id==OrderScroll){top=LabValue(id);LabRefresh();return;}
  if(id==ArmLive){if(playing>=0)selectCue(playing);return;}
@@ -450,7 +462,12 @@ int main(void){
   AEInstallEventHandler('CuSh','next',ae,Next,false);
   AEInstallEventHandler('CuSh','stop',ae,Halt,false);
  }
+ AEEventHandlerUPP clip=NewAEEventHandlerUPP(addSelection);
+ if(clip&&AEInstallEventHandler('CuSh','clip',clip,0,false)){
+  DisposeAEEventHandlerUPP(clip);clip=NULL;
+ }
  openMonitor();
  LabRun((LabActions){draw,action,click,key,idle});
+ if(clip&&!AERemoveEventHandler('CuSh','clip',clip,false))DisposeAEEventHandlerUPP(clip);
  return 0;
 }

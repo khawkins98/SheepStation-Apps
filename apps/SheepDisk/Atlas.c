@@ -1,5 +1,6 @@
 #include "LabKit.h"
 #include "Record.h"
+#include "Handoff.h"
 #include "Family.h"
 #include "LabSave.h"
 #include "Reveal.h"
@@ -11,7 +12,7 @@
 #include "UsageFolder.h"
 typedef UsageBytes Bytes;
 typedef UsageNode Node;
-enum { Up=1,Scan,Stop,Mode,Choose,Export,Order,ShowItem,SaveTree,LoadTree,DiffTree,Changes,DiskInfo,HostReport,Scroll,SwitchView };
+enum { Up=1,Scan,Stop,Mode,Choose,Export,Order,ShowItem,SaveTree,LoadTree,DiffTree,Changes,DiskInfo,HostReport,Scroll,SwitchView,FindScout,OpenSelection };
 static short W=714,H=496;
 #include "ChangePage.h"
 #include "Pager.h"
@@ -52,6 +53,7 @@ static void list(void){
  n=0;selected=scope;prefix[0]=notice[0]=0;
  for(int i=1;i<size;i++)if(nodes[i].parent==scope)order[n++]=i;
  qsort(order,n,sizeof(int),compare);
+ LabEnable(FindScout,!running&&!offline&&!showing);LabEnable(OpenSelection,0);
  LabEnable(Up,!running&&scope!=0);LabEnable(Stop,running);LabEnable(Scan,!running&&!offline);
  LabEnable(Choose,!running);LabEnable(Export,!running);
  LabEnable(ShowItem,0);LabEnable(SwitchView,!running&&!showing);outlineRange();LabEnable(Mode,!running);LabEnable(Order,!running);
@@ -131,7 +133,7 @@ static void draw(void){
  boxFill(16,H-42,W-32,1,shade);
  font(10,bold,fg);label(16,H-17,"Snapshots");font(10,0,fg);
  if(!feedback[0]&&!running&&!showing&&!tiles)
-  clipped(16,H-50,W-32,"Longest bar = largest item. Share = percent of folder. Control-click a row for actions.");
+  clipped(16,H-50,W-32,"Return opens a folder. Left goes back. Control-click for actions including Search in Scout.");
 }
 #include "Commands.h"
 /* A chosen FSSpec describes the folder entry, so resolve its catalog ID before
@@ -201,11 +203,32 @@ static OSErr revealSelected(void){
  else snprintf(notice,sizeof notice,"Finder selection verified: %.56s  /  volume %d, parent %ld",v->name,volume,parent);
  LabRefresh();return e;
 }
+static void findInScout(void){
+ if(offline||running||showing)return;
+ int i=nodes[selected].dir?selected:scope;
+ CInfoPBRec pb={0};Str255 name;
+ pb.hFileInfo.ioNamePtr=name;pb.hFileInfo.ioVRefNum=volume;
+ pb.hFileInfo.ioDirID=nodes[i].id;pb.hFileInfo.ioFDirIndex=-1;
+ OSErr e=PBGetCatInfoSync(&pb);
+ if(e||!name[0]||name[0]>63||
+    (i&&(pb.dirInfo.ioDrParID!=nodes[nodes[i].parent].id||
+         name[0]!=strlen(nodes[i].name)||memcmp(name+1,nodes[i].name,name[0])))){
+  dropWarning("Folder moved or unavailable. Rescan before searching.");return;
+ }
+ FSSpec folder={0};folder.vRefNum=volume;folder.parID=pb.dirInfo.ioDrParID;
+ memcpy(folder.name,name,name[0]+1);
+ e=sendSibling("Scout",'ScOt','find',&folder);
+ if(e)snprintf(notice,sizeof notice,"Cannot open folder in Scout (%d). Check the suite or use Reveal.",e);
+ else snprintf(notice,sizeof notice,"Sent %.60s to Scout.",nodes[i].name);
+ LabRefresh();
+}
 static void command(int id){
  if(id==HostReport){strcpy(notice,sendHostReport());LabRefresh();return;}
  if(id==DiskInfo){stationReport(notice);LabRefresh();return;}
  if(id==Stop&&running){commitView('halt',NULL);return;}
  if(running)return;
+ if(id==FindScout){findInScout();return;}
+ if(id==OpenSelection&&!showing&&selected!=scope&&nodes[selected].dir){scope=selected;list();return;}
  if(id==Scroll){LabRefresh();return;}
  if(id==SwitchView&&!showing){
   tiles=!tiles;LabTitle(SwitchView,tiles?"Show List":"Show Map");
@@ -336,7 +359,7 @@ static OSErr folderDrop(FSSpec *file){
 }
 #include "Events.h"
 int main(void){
- static const LabItem menu[]={{"Choose Folder...",'O',Choose},{"Export Report...",'S',Export},{"Reveal in Finder",'E',ShowItem},{"Rescan",'R',Scan},{"Parent",'U',Up},{"Cycle Fork",'F',Mode},{"Sort by name or size",'T',Order},{"Stop",'.',Stop},{"Save Snapshot...",'B',SaveTree},{"Open Snapshot...",'L',LoadTree},{"Compare to Snapshot...",'K',DiffTree},{"Send Rows to Host",'H',HostReport},{"Station Disk Info",'I',DiskInfo},{"Show Map",'M',SwitchView},{"Show Changes",'G',Changes},{"Quit",'Q',LabQuit},{NULL,0,0}};
+ static const LabItem menu[]={{"Choose Folder...",'O',Choose},{"Export Report...",'S',Export},{"Reveal in Finder",'E',ShowItem},{"Rescan",'R',Scan},{"Open Folder",'D',OpenSelection},{"Parent",'U',Up},{"Search in Scout",'Y',FindScout},{"Cycle Fork",'F',Mode},{"Sort by name or size",'T',Order},{"Stop",'.',Stop},{"Save Snapshot...",'B',SaveTree},{"Open Snapshot...",'L',LoadTree},{"Compare to Snapshot...",'K',DiffTree},{"Send Rows to Host",'H',HostReport},{"Station Disk Info",'I',DiskInfo},{"Show Map",'M',SwitchView},{"Show Changes",'G',Changes},{"Quit",'Q',LabQuit},{NULL,0,0}};
  ProcessSerialNumber me={0,kCurrentProcess};ProcessInfoRec pi;FSSpec file;
  memset(&pi,0,sizeof pi);pi.processInfoLength=sizeof pi;pi.processAppSpec=&file;
  if(!LabBeginSized("SheepDisk",&W,&H,624,408,menu)||GetProcessInformation(&me,&pi))return 1;

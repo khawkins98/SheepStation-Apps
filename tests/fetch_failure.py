@@ -7,7 +7,7 @@ def check(frames):
     # Fetch.c draws the selected transfer at y=138 with a 65-pixel meter.
     for name, bar, low, high in [('changed', 'd8dce2', 450, 560),
                                  ('mismatch', 'b33e17', 900, 1000),
-                                 ('invalid', 'b33e17', 620, 710),
+                                 ('invalid', 'b33e17', 560, 800),
                                  ('original', 'd8dce2', 450, 560),
                                  ('verified', '197649', 300, 420)]:
         box, results[name] = compact(frames(name))

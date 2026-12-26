@@ -20,6 +20,7 @@ extern pascal long OSASetActiveProc(ComponentInstance, UniversalProcPtr, long);
 extern pascal long OSAScriptError(ComponentInstance, OSType, DescType,
                                   AEDesc *);
 #include "Workspace.h"
+#include "SourceRevision.h"
 static pascal OSErr active(long ref) {
   EventRecord ev;
   (void)ref;
@@ -78,6 +79,24 @@ static pascal OSErr openDocuments(const AppleEvent *event, AppleEvent *reply,
     refreshDeck();
   }
   return e;
+}
+static pascal OSErr takeSource(const AppleEvent *event, AppleEvent *reply, long ref) {
+  (void)reply; (void)ref;
+  FSSpec file;
+  Review proposed;
+  if (siblingFile(event, &file) || !file.name[0] ||
+      !readSourceText(&file, &proposed, candidateText)) return paramErr;
+  char requested[64], actual[65];
+  DescType type;
+  Size length;
+  sourceRevision(candidateText,actual);
+  if (AEGetParamPtr((AppleEvent *)event,'pick',typeChar,&type,(Ptr)requested,64,&length) ||
+      length != 64 || memcmp(requested,actual,64)) return paramErr;
+  int index = remember(&file);
+  sourceMode[index] = 1;
+  arm(index);
+  if (ready && strcmp(candidateText,source)) ready = 0;
+  return ready ? noErr : paramErr;
 }
 #include "Dictionary.h"
 static void choose(int dictionary) {
@@ -168,7 +187,9 @@ static void run(void) {
   /* Detect ordinary changes since selection. Catalog metadata cannot
      authenticate a script or prevent a concurrent replacement. */
   Review now;
-  if (!ready || !reviewFile(&chosen,&now) || now.node != reviewed.node ||
+  int fromEditor = sourceMode[target];
+  if (!ready || (fromEditor ? (!readSourceText(&chosen,&now,candidateText) ||
+      strcmp(source,candidateText)) : !reviewFile(&chosen,&now)) || now.node != reviewed.node ||
       now.modified != reviewed.modified || now.data != reviewed.data ||
       now.resource != reviewed.resource) {
     ready = 0;
@@ -191,9 +212,10 @@ static void run(void) {
                ? "Simulated absent component. No OSA execution attempted."
                : "AppleScript component unavailable. No execution attempted.");
   if (!r->error)
-    r->error = loadBytes(chosen, &data);
+    r->error = fromEditor ? AECreateDesc(typeChar,source,strlen(source),&data) :
+                            loadBytes(chosen, &data);
   if (!r->error)
-    r->error = OSALoad(c, &data, 0, &script);
+    r->error = fromEditor ? OSACompile(c, &data, 0, &script) : OSALoad(c, &data, 0, &script);
   if (!r->error) {
     cb = NewRoutineDescriptor((ProcPtr)active, 0x000000E0,
                               GetCurrentArchitecture());
@@ -213,6 +235,10 @@ static void run(void) {
   if (!r->error)
     textOf(&text, r->text, sizeof r->text);
   else if (c && r->error == -1753) {
+    if (fromEditor) {
+      r->line = diagnosticLine(c);
+      sourceRevision(source,r->revision);
+    }
     AEDesc number = {typeNull, NULL};
     if (!OSAScriptError(c, 'errn', typeSInt32, &number) && number.dataHandle &&
         GetHandleSize(number.dataHandle) == 4) {
@@ -248,6 +274,7 @@ static void run(void) {
            r->error, r->scriptError, r->elapsed, r->calls, r->reason,
            absent ? " | simulated absence" :
            r->truncated ? " | result truncated" : "");
+  if (r->line) snprintf(status,sizeof status,"Error on line %u. Command-L selects it in SheepEdit.",r->line);
   refreshDeck();
 }
 static void examples(int workflow) {
@@ -342,7 +369,7 @@ static void examples(int workflow) {
         selectionFailed = !selectScript(&file) || !ready;
         if (selectionFailed) ready = 0;
       }
-      else remember(&file);
+      else sourceMode[remember(&file)] = 0;
     }
     if (id)
       OSADispose(c, id);
@@ -368,6 +395,19 @@ static void examples(int workflow) {
 }
 static void command(int id) {
   Report *r = history.view;
+  if (id == 16 && r && r->line) {
+    FSSpec file = {0};
+    file.vRefNum = r->volume;
+    file.parID = r->parent;
+    file.name[0] = strlen(r->name);
+    memcpy(file.name+1, r->name, file.name[0]);
+    char line[80];
+    snprintf(line,sizeof line,"%s%u",r->revision,r->line);
+    if (sendSiblingPick("SheepEdit",'ShE1','line',&file,line))
+      strcpy(status,"Open the matching source in SheepEdit or send the edited file again.");
+    refreshDeck();
+    return;
+  }
   if (canCopy(id)) {
     OSErr e = ZeroScrap();
     if (!e) e = PutScrap(strlen(r->text),'TEXT',r->text);
@@ -430,6 +470,7 @@ int main(void) {
   const LabItem menu[] = {{"Choose compiled script...", 'O', 1},
                           {"Read Dictionary...", 'D', 15},
                           {"Run selected script", 'R', 2},
+                          {"Show Error in SheepEdit", 'L', 16},
                           {"Save Result...", 'S', 3},
                           {"Create Monitor and Commander check", 'V', 12},
                           {"Create rehearsal sample", 'N', 11},
@@ -453,11 +494,17 @@ int main(void) {
      !LabButton(6,"Previous",W-201,327,95)||
      !LabButton(7,"Next",W-98,327,82))return 1;
   refreshDeck();
+  AEEventHandlerUPP src = NewAEEventHandlerUPP(takeSource);
+  if (src && AEInstallEventHandler('ScD1','srcF',src,0,false)) {
+    DisposeAEEventHandlerUPP(src);
+    src = NULL;
+  }
   openHandler = NewAEEventHandlerUPP(openDocuments);
   if (!openHandler || AEInstallEventHandler(kCoreEventClass, kAEOpenDocuments,
                                             openHandler, 0, false))
     strcpy(status, "Document opening unavailable; use Choose.");
   LabRun((LabActions){draw, command, click, key, preparePalette});
+  if (src && !AERemoveEventHandler('ScD1','srcF',src,false)) DisposeAEEventHandlerUPP(src);
   if (openHandler) {
     AERemoveEventHandler(kCoreEventClass, kAEOpenDocuments, openHandler, false);
     DisposeAEEventHandlerUPP(openHandler);

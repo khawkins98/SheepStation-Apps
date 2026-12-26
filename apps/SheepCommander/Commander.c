@@ -4,12 +4,14 @@
 #include "Transfer.h"
 #include "Comparison.h"
 #include <stdlib.h>
-enum {LeftPane=1,RightPane,Parent,Refresh,CopyOne,CompareOne,CancelCopy,ScrollLeft,ScrollRight,Limit=512};
+#include "Edit.h"
+#include "Actions.h"
+enum {LeftPane=1,RightPane,Parent,Refresh,CopyOne,CompareOne,CancelCopy,ScrollLeft,ScrollRight,NewFolder,RenameItem,ConfirmName,CancelName};
 static short W=756,H=480;
 static int Page,span;
 static LabPalette inspector;
-typedef struct {Folder dir;long parent;char title[256];Entry rows[Limit];int count,sel,top,err;} Pane;
-static Pane panes[2];static int side,copying;
+typedef struct {Folder dir;long parent;char title[256];Entry rows[Limit];int count,sel,top,err;Group group;} Pane;
+static Pane panes[2];static int side,copying,naming,batching,batchNext,batchDone;
 static Transfer task;static char message[180];
 static int alphabet(const void *a,const void *b){return strcmp(((Entry*)a)->name,((Entry*)b)->name);}
 static void readDetails(Entry *v,CInfoPBRec *pb){
@@ -19,12 +21,15 @@ static void readDetails(Entry *v,CInfoPBRec *pb){
  v->type=f->ioFlFndrInfo.fdType;v->creator=f->ioFlFndrInfo.fdCreator;
  v->flags=f->ioFlFndrInfo.fdFlags;
 }
-static void readPane(Pane *p){
- Str255 name;CInfoPBRec pb;
+static void invalidatePeer(Pane *p){
  /* A collision is a fact about a particular destination. Opening either
     folder invalidates it, including on the side that was not rescanned. */
  Pane *other=p==panes?panes+1:panes;
  for(int k=0;k<other->count;k++)other->rows[k].check=Unchecked;
+}
+static void listPane(Pane *p){
+ Str255 name;CInfoPBRec pb;
+ single(&p->group,0);
  p->count=p->top=p->sel=0;p->title[0]=0;p->parent=0;
  p->err=catalog(p->dir.vol,p->dir.id,name,-1,&pb);if(p->err)return;
  p->parent=pb.dirInfo.ioDrParID;memcpy(p->title,name+1,name[0]);p->title[name[0]]=0;
@@ -38,6 +43,9 @@ static void readPane(Pane *p){
  }
  qsort(p->rows,p->count,sizeof(Entry),alphabet);
 }
+static void readPane(Pane *p){
+ invalidatePeer(p);listPane(p);
+}
 static void refresh(void){
  for(int s=0;s<2;s++){
   Pane *p=panes+s;char name[64]="";
@@ -45,6 +53,7 @@ static void refresh(void){
   readPane(p);
   Entry *keep=findEntry(p->rows,p->count,name);
   if(keep)p->sel=keep-p->rows;
+  single(&p->group,p->sel);
   if(p->sel>=Page)p->top=p->sel-Page+1;
  }
 }
@@ -58,14 +67,20 @@ static Comparison resultFor(int side,Entry *v){
 static int sameFolder(void){
  return panes[0].dir.vol==panes[1].dir.vol&&panes[0].dir.id==panes[1].dir.id;
 }
+static OSErr checkTarget(Folder,const char *);
 static void syncPanes(void){
  Pane *p=panes+side,*other=panes+1-side;
  Entry *a=p->count?p->rows+p->sel:NULL;
  Entry *b=a?otherEntry(side,a->name):NULL;
+ if(naming)return;
+ if(!task.active&&a&&!a->dir&&!b&&!other->err&&!p->group.count&&
+    checkTarget(other->dir,a->name)==dupFNErr)a->check=NameTaken;
+ LabEnable(NewFolder,!task.active&&p->parent);
+ LabEnable(RenameItem,!task.active&&a&&!p->group.count);
  int file=!task.active&&!sameFolder()&&a&&!a->dir;
  LabEnable(Parent,!task.active&&p->parent>1);
- LabEnable(CopyOne,file&&comparison(a,b,other->err)==OnlyHere);
- LabEnable(CompareOne,file&&b&&!b->dir&&a->d==b->d&&a->r==b->r);
+ LabEnable(CopyOne,file&&(p->group.count?!other->err:comparison(a,b,other->err)==OnlyHere));
+ LabEnable(CompareOne,file&&!p->group.count&&b&&!b->dir&&a->d==b->d&&a->r==b->r);
  for(int i=0;i<2;i++){
   Pane *p=panes+i;
   LabRange(ScrollLeft+i,p->top,p->count>Page?p->count-Page:0);
@@ -122,7 +137,7 @@ static void drawPane(int s,Entry *peer){
  for(int j=0;j<Page&&j+p->top<p->count;j++){
   int i=j+p->top,y=RowsY+RowH*j;
   Entry *v=p->rows+i;
-  int sel=i==p->sel&&side==s;
+  int sel=side==s&&(p->group.count?p->group.mark[i]:i==p->sel);
   Comparison c=resultFor(s,v);
   unsigned long fg=sel?labSelection(1):ink;
   boxFill(x,y,w,RowH,sel?labSelection(0):j%2?0xf0f4f7:paper);
@@ -156,6 +171,16 @@ static const char *forkStatus(Comparison c,int resource,int equal){
  }
 }
 static const char *decision(Entry *a,Comparison c){
+ static char prompt[144];
+ Pane *p=panes+side;
+ if(naming)return naming==NewFolder?"Create a folder in the source pane. Return creates it. Escape cancels.":
+   "Rename the selected item. Return saves the name. Escape cancels.";
+ if(p->group.count){
+  if(task.active)snprintf(prompt,sizeof prompt,"Copying %d of %d. Stop keeps completed files.",batchDone+1,p->group.count);
+  else if(sameFolder()||panes[1-side].err)return "Choose a different destination with a complete listing.";
+  else snprintf(prompt,sizeof prompt,"%d files selected. Command-K copies the group. Command-click to add or remove a file.",p->group.count);
+  return prompt;
+ }
  if(task.active)return copying?"Copying and verifying. Stop cancels the copy.":"Verifying both forks and Finder details. Stop cancels the check.";
  if(sameFolder())return "Both panes show the same folder. Choose a different folder to copy or verify.";
  if(!a)return "Choose a source folder with Left or Right, then select a file.";
@@ -182,16 +207,23 @@ static void drawCmd(void){
  Comparison c=a?comparison(a,b,panes[1-side].err):Unchecked;
  int y=H-PanelH;
  boxFill(0,0,W,H,LabSurface());
- familyBar(W,W==624?154:190,"SheepCommander",side?"Right to left":"Left to right");
+ if(naming){
+  font(12,bold,LabText());label(15,29,naming==NewFolder?"New folder name":"Rename to");
+  LabFieldFrame(161,13,W-367,22,1);
+ }else familyBar(W,W==624?154:190,"SheepCommander",side?"Right to left":"Left to right");
  drawPane(0,b);drawPane(1,b);
  font(10,bold,LabText());
  clipped(13,y+13,W-26,(char *)decision(a,c));
  familyRule(0,H-26,W);
  font(10,0,LabText());
  clipped(13,H-11,W-160,*message?message:"Select a name to compare it with the opposite folder.");
- rightText(W-13,H-11,"Tab switches panes");
+ rightText(W-13,H-11,naming?"Return or Escape":"Tab switches panes");
 }
 static void buttons(void){
+ if(naming){
+  for(int i=1;i<=RenameItem;i++)LabEnable(i,0);
+  LabPaletteRefresh(&inspector);LabRefresh();return;
+ }
  for(int i=1;i<=ScrollRight;i++)
   if(i!=Parent&&i!=CopyOne&&i!=CompareOne)LabEnable(i,i==CancelCopy?task.active:!task.active);
  syncPanes();
@@ -202,7 +234,9 @@ static int unchanged(Entry *v,FSSpec file){
  readDetails(&now,&pb);
  return sameSnapshot(v,&now);
 }
+#include "Operations.h"
 static void done(OSErr e){
+ if(batching){advanceBatch(e);return;}
  Entry *a=&panes[side].rows[panes[side].sel];
  Entry *b=otherEntry(side,a->name);
  if(!copying&&(e==noErr||e==Different)){
@@ -260,15 +294,38 @@ static unsigned idle(void){
  sprintf(message,"%s %s fork     %lu KiB processed",task.phase>=2?"Checking":"Copying",task.phase&1?"resource":"data",(unsigned long)(task.bytes/1024));
  LabInvalidate(12,H-26,W-24,25);return 1;
 }
+static int canEdit(int id){
+ return naming?EditAvailable(id):!task.active&&id==FieldSelect&&panes[side].count;
+}
 static void command(int id){
+ if(naming){
+  if(id==ConfirmName)finishName();
+  else if(id==CancelName){message[0]=0;nameMode(0);}
+  else if(id>=FieldCut&&id<=FieldClear)EditCommand(id);
+  return;
+ }
  if(task.active){if(id==CancelCopy)done(finishTransfer(&task,userCanceledErr));return;}
- if(id==CancelCopy)return;
+ if(id==CancelCopy||id==ConfirmName||id==CancelName)return;
+ if(id==NewFolder||id==RenameItem){beginName(id);return;}
+ if(id==FieldSelect){
+  Pane *p=panes+side;single(&p->group,p->sel);
+  for(int i=0;i<p->count;i++)if(!p->rows[i].dir){
+   if(!p->group.count)p->sel=p->group.anchor=i;
+   p->group.mark[i]=1;p->group.count++;
+  }
+  if(p->group.count==1)single(&p->group,p->sel);
+  p->top=p->sel>=Page?p->sel-Page+1:0;
+  message[0]=0;syncPanes();return;
+ }
+ if(id==CopyOne&&panes[side].group.count){beginBatch();return;}
+ if(id==CompareOne&&panes[side].group.count)return;
  if(id==ScrollLeft||id==ScrollRight){
   side=id-ScrollLeft;Pane *p=panes+side;
   p->top=LabValue(id);
+  if(p->group.count){syncPanes();return;}
   if(p->sel<p->top)p->sel=p->top;
   if(p->sel>=p->top+Page)p->sel=p->top+Page-1;
-  message[0]=0;syncPanes();return;
+  single(&p->group,p->sel);message[0]=0;syncPanes();return;
  }
  if(id==LeftPane||id==RightPane){
   int s=id-1;FSSpec file;OSErr e=chooseFolderSpec(&file,s?"Choose right folder":"Choose left folder");
@@ -302,6 +359,12 @@ static void command(int id){
  syncPanes();
 }
 static void key(int c){
+ if(naming){
+  if(c==13||c==3)command(ConfirmName);
+  else if(c==27)command(CancelName);
+  else EditType(c);
+  return;
+ }
  if(c==27){command(CancelCopy);return;}if(task.active)return;
  if(c==9||c==28||c==29){
   int next=c==9?!side:c==29;
@@ -310,14 +373,17 @@ static void key(int c){
  }
  if(c==8){command(Parent);return;}
  Pane *p=panes+side;if(!p->count)return;
- if(c==30&&p->sel)p->sel--;
- if(c==31&&p->sel+1<p->count)p->sel++;
+ if(c==30||c==31){
+  int row=p->sel+(c==30?-1:1);
+  if(row>=0&&row<p->count)p->sel=selectFile(&p->group,p->rows,p->sel,row,LabModifiers()&shiftKey,0);
+ }
  if(c==13&&p->rows[p->sel].dir){p->dir.id=p->rows[p->sel].dir;readPane(p);}
  if(p->sel<p->top)p->top=p->sel;
  if(p->sel>=p->top+Page)p->top=p->sel-Page+1;
  message[0]=0;syncPanes();
 }
 static void click(Point pt){
+ if(naming){EditClick(pt);return;}
  if(task.active||pt.v<51||pt.v>=RowsY+Page*RowH)return;
  int s=pt.h>=12+span+8,x=12+s*(span+8);
  if(pt.h<x||pt.h>=x+span)return;
@@ -326,12 +392,12 @@ static void click(Point pt){
  if(pt.v>=RowsY){
   int i=(pt.v-RowsY)/RowH+p->top;
   if(i>=p->count)return;
-  p->sel=i;
+  p->sel=selectFile(&p->group,p->rows,p->sel,i,LabModifiers()&shiftKey,LabModifiers()&cmdKey);
  }
  side=s;message[0]=0;syncPanes();
 }
 int main(void){
- static const LabItem menu[]={{"Left Folder...",'L',LeftPane},{"Right Folder...",'R',RightPane},{"Copy File",'K',CopyOne},{"Verify File",'V',CompareOne},{"Refresh",'U',Refresh},{"Stop",'.',CancelCopy},{"Quit",'Q',LabQuit},{NULL,0,0}};
+ static const LabItem menu[]={{"Left Folder...",'L',LeftPane},{"Right Folder...",'R',RightPane},{"New Folder...",'N',NewFolder},{"Rename...",'M',RenameItem},{"Copy Files",'K',CopyOne},{"Verify File",'V',CompareOne},{"Refresh",'U',Refresh},{"Stop",'.',CancelCopy},{"Quit",'Q',LabQuit},{NULL,0,0}};
  if(!LabBeginSized("SheepCommander",&W,&H,624,408,menu))return 1;
  Page=(H-PanelH-RowsY-6)/RowH;span=(W-32)/2;
  for(int i=0;i<2;i++)if(!LabScroll(ScrollLeft+i,12+i*(span+8)+span-16,RowsY,Page*RowH,Page))return 1;
@@ -342,6 +408,9 @@ int main(void){
  }
  const char *titles[]={"Left...","Right...","Up","Refresh","Copy","Verify","Stop"};
  for(int i=0;i<7;i++)if(!LabButton(i+1,titles[i],W==624?154+i*66:190+i*80,12,W==624?62:74))return 1;
+ if(!LabButton(ConfirmName,"Create",W-194,12,84)||!LabButton(CancelName,"Cancel",W-100,12,84)||
+    !EditCommands(canEdit))return 1;
+ LabVisible(ConfirmName,0);LabVisible(CancelName,0);
  refresh();buttons();strcpy(message,"Command-J shows or hides the comparison.");
  if(recordBegin('CmD1',verbs,sizeof verbs/sizeof verbs[0],paneEvent))
   strcpy(message,"Apple Events unavailable. Recording disabled.");

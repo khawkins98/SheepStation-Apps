@@ -4,9 +4,20 @@
 #include <stdio.h>
 #include "Forks.h"
 #include "Reveal.h"
+#include "Handoff.h"
+#include "UsageFolder.h"
+#include "Search.h"
+enum {limit=256,pitch=20,topRow=156,Rescan=1,ExportResults,Location,ShowFile,FindQuery,ScrollResults,AllFiles,Documents,Applications,Resources,BothForks,ClearName,SaveSearch,ForgetSearch,SearchDesktop,Subfolders,SizeFilter,AgeFilter,SendPane,ResetFilters};
 static Folder directory;
-static int startupDesktop;
-enum {limit=256,pitch=20,topRow=156,Rescan=1,ExportResults,Location,ShowFile,FindQuery,ScrollResults,AllFiles,Documents,Applications,Resources,BothForks,ClearName,SaveSearch,ForgetSearch,SearchDesktop};
+static int startupDesktop,tree,sizeFilter,ageFilter;
+static const char *sizes[]={"Any size","100 KiB+","1 MiB+","10 MiB+"};
+static const char *ages[]={"Any date","24 hours","7 days","30 days"};
+static void updateMenus(void){
+    char label[80];
+    LabRenameCommand(Subfolders,tree?"Search This Folder Only":"Include Subfolders");
+    sprintf(label,"Size: %s",sizes[(sizeFilter+1)%4]);LabRenameCommand(SizeFilter,label);
+    sprintf(label,"Modified: %s",ages[(ageFilter+1)%4]);LabRenameCommand(AgeFilter,label);
+}
 static short width=752,height=508;
 enum { paneWidth=234 };
 static LabPalette preview,searches;
@@ -14,8 +25,11 @@ static int page,step,fieldWidth,totals[4];
 static char folder[256], query[32], statusLine[128];
 static int channel, matches, order[limit], selected;
 static const char *names[]={"All Files","Documents","Applications","Resources"};
-typedef struct { char name[256], type[5], creator[5]; unsigned long data, resource, created, modified; long id; int alias, locked; } Entry;
+typedef struct { char name[256], type[5], creator[5]; unsigned long data, resource, created, modified; long id; int parent, alias, locked; } Entry;
 static Entry rows[limit];
+/* Queue only real folders. A single shared entry budget bounds both the
+   number of folders and total file rows, even in a deeply nested tree. */
+static struct {long id; char path[256];} folders[limit+1];
 static int count, first;
 static unsigned long dataBytes, resourceBytes, scans;
 static OSErr error;
@@ -43,21 +57,31 @@ static OSErr scan(void)
             memcpy(folder,name+1,name[0]); folder[name[0]]=0;
         }
     }
-    for (index = 1; index <= limit+1; ++index) {
+    int seen=0,end=1;
+    folders[0].id=directory.id;folders[0].path[0]=0;
+    for(int dir=0;dir<end;dir++)for(index=1;;index++){
         Str255 name;
         CInfoPBRec pb;
         HFileInfo *f = &pb.hFileInfo;
         Entry *row;
         memset(&pb,0,sizeof pb);
         f->ioVRefNum = directory.vol;
-        f->ioDirID = directory.id;
+        f->ioDirID = folders[dir].id;
         f->ioFDirIndex = index;
         f->ioNamePtr = name;
         err = PBGetCatInfoSync(&pb);
-        if (err == fnfErr) return noErr;
+        if (err == fnfErr) break;
         if (err) return err;
-        if (index > limit) return -32000;
-        if (f->ioFlAttrib & 0x10) continue;
+        if (++seen > limit) return -32000;
+        if (f->ioFlAttrib & 0x10) {
+            if(tree){
+                folders[end].id=pb.dirInfo.ioDrDirID;
+                if(snprintf(folders[end].path,sizeof folders[end].path,"%s%.*s:",
+                            folders[dir].path,(int)name[0],name+1)>=256)return -32002;
+                end++;
+            }
+            continue;
+        }
         if (f->ioFlLgLen < 0 || f->ioFlRLgLen < 0 ||
             dataBytes > 0xffffffffUL - f->ioFlLgLen ||
             resourceBytes > 0xffffffffUL - f->ioFlRLgLen) return -32001;
@@ -66,7 +90,7 @@ static OSErr scan(void)
         memcpy(row->creator,&f->ioFlFndrInfo.fdCreator,4);
         memcpy(row->name,name+1,name[0]);
         row->name[name[0]] = 0;
-        row->id = f->ioDirID;
+        row->id = f->ioDirID;row->parent=dir;
         row->alias = f->ioFlFndrInfo.fdFlags & 0x8000;
         row->locked = f->ioFlAttrib & 1;
         row->created = f->ioFlCrDat;
@@ -76,7 +100,7 @@ static OSErr scan(void)
         dataBytes += row->data;
         resourceBytes += row->resource;
     }
-    return -32000;
+    return noErr;
 }
 
 static int maximum(void) { return matches>page?matches-page:0; }
@@ -108,16 +132,18 @@ static void inspect(Entry *e)
     sampled=e;
     sample[0]=0;
     notice=NULL;
-    if (!e || e->alias || strcmp(e->type,"TEXT")) return;
+    if (!e || e->alias) return;
+    int wave=!strcmp(e->type,"WAVE");
+    if (!wave && strcmp(e->type,"TEXT")) return;
     notice="Preview unavailable";
     n=strlen(e->name);
     if (!n || n>31 || strchr(e->name,':') || !e->id) return;
     file.vRefNum=directory.vol;
-    file.parID=directory.id;
+    file.parID=folders[e->parent].id;
     file.name[0]=n;
     memcpy(file.name+1,e->name,n);
     if (fileInfo(&file,&pb) || is_directory(&pb) || f->ioDirID!=e->id ||
-        (f->ioFlFndrInfo.fdFlags & 0x8000) || f->ioFlFndrInfo.fdType!='TEXT' ||
+        (f->ioFlFndrInfo.fdFlags & 0x8000) || memcmp(&f->ioFlFndrInfo.fdType,e->type,4) ||
         f->ioFlMdDat!=e->modified || (unsigned long)f->ioFlLgLen!=e->data) {
         notice="File changed or missing. Rescan.";
         return;
@@ -127,6 +153,16 @@ static void inspect(Entry *e)
     n=e->data>sampleLimit?sampleLimit:e->data;
     err=readExact(ref,sample,n);
     if (FSClose(ref) || err) { sample[0]=0; return; }
+    if(wave){
+        WaveInfo info;
+        static char audio[60];
+        notice="Unrecognized WAV header";
+        if(waveInfo((const unsigned char *)sample,n,&info)){
+            snprintf(audio,sizeof audio,"PCM   %lu Hz   %u-bit   %u ch",info.rate,info.bits,info.channels);
+            notice=audio;
+        }
+        sample[0]=0;return;
+    }
     sample[n]=0;
     for (i=0;i<n;++i) {
         unsigned char c=sample[i];
@@ -166,6 +202,8 @@ static void filterRows(void)
 {
     int i;
     int both=LabValue(BothForks);
+    unsigned long now=0;
+    if(ageFilter)GetDateTime(&now);
     matches=0;
     memset(totals,0,sizeof totals);
     statusLine[0]=0;
@@ -176,12 +214,12 @@ static void filterRows(void)
         int app=!strcmp(e->type,"APPL");
         int eligible[]={1,!app,app,e->resource!=0};
         if (both && (!e->data || !e->resource)) continue;
-        if (!contains(e->name)) continue;
+        if (!contains(e->name)||!inRange(sizeFilter,ageFilter,e->data+e->resource,e->modified,now)) continue;
         for (int j=0;j<4;++j) totals[j]+=eligible[j];
         if (eligible[channel]) order[matches++]=i;
     }
     LabEnable(ClearName,*query!=0);
-    LabEnable(ShowFile,matches!=0);
+    LabEnable(ShowFile,matches!=0);LabEnable(SendPane,matches!=0);
     first=0;
     reveal(0);
 }
@@ -219,20 +257,51 @@ static void searchDesktop(void)
     refresh();
 }
 
-static void showFile(void)
+static void showFile(int commander)
 {
-    if (!matches) strcpy(statusLine,"No matching files.");
-    else {
-        OSErr e=LabReveal(directory.vol,directory.id,rows[order[selected]].name);
+    if(!matches)return;
+    Entry *row=&rows[order[selected]];
+    long parent=folders[row->parent].id;
+    CInfoPBRec pb;Str255 name;
+    LabPString(name,row->name);
+    OSErr e=catalog(directory.vol,parent,name,0,&pb);
+    if(e||is_directory(&pb)||pb.hFileInfo.ioDirID!=row->id){
+        strcpy(statusLine,"File changed. Rescan and select it again.");
+    }else if(commander){
+        FSSpec folderSpec={0};
+        e=catalog(directory.vol,parent,name,-1,&pb);
+        if(!e&&name[0]>63)e=bdNamErr;
+        if(!e){
+            folderSpec.vRefNum=directory.vol;
+            folderSpec.parID=pb.dirInfo.ioDrParID;
+            memcpy(folderSpec.name,name,1+name[0]);
+            e=sendSiblingItem("SheepCommander",'CmD1','lfol',&folderSpec,row->name,row->id);
+        }
+        if(e==fnfErr)strcpy(statusLine,"Result missing or changed. Rescan and select it again.");
+        else if(e)sprintf(statusLine,"Check SheepCommander (%d) or use Finder.",e);
+        else strcpy(statusLine,"Sent selection to SheepCommander.");
+    }else{
+        e=LabReveal(directory.vol,parent,row->name);
         if (e) sprintf(statusLine,"Finder selection failed (%d).",e);
         else strcpy(statusLine,"Selection verified in Finder.");
     }
     repaint(first);
 }
 
-/* Each bounded catalog row fits 255 name bytes, two four-character
+static pascal OSErr fromDisk(const AppleEvent *event,AppleEvent *reply,long ref){
+    (void)reply;(void)ref;
+    FSSpec f;long id;
+    OSErr e=siblingFile(event,&f);
+    if(!e)e=usageFolder(&f,&id);
+    if(e)return e;
+    directory=(Folder){f.vRefNum,id};startupDesktop=0;
+    refresh();
+    return noErr;
+}
+
+/* Each row fits 255 parent path bytes, 255 name bytes, two four-character
    signatures, two 32-bit sizes and separators. Keep the report off the stack. */
-static char report[limit*320+1024];
+static char report[limit*592+1024];
 
 static void saveResults(void)
 {
@@ -240,12 +309,14 @@ static void saveResults(void)
     OSErr err;
     char *p=report;
     p+=sprintf(p,"Scout search results\rFolder\t%s\rChannel\t%s\rName contains\t%s\rMatches\t%d\r",folder,names[channel],query,matches);
+    p+=sprintf(p,"Scope\t%s\rMinimum size\t%s\rModified within\t%s\r",
+               tree?"Subfolders included":"Current folder",sizes[sizeFilter],ages[ageFilter]);
     if (LabValue(BothForks)) p+=sprintf(p,"Both forks nonempty\tYes\r");
     if (error) p+=sprintf(p,"Partial scan\t%d\r",error);
-    p+=sprintf(p,"\rName\tType\tCreator\tData bytes\tResource bytes\tTotal bytes\r");
+    p+=sprintf(p,"\rRelative path\tType\tCreator\tData bytes\tResource bytes\tTotal bytes\r");
     for (i=0;i<matches;++i) {
         Entry *e=&rows[order[i]];
-        p+=sprintf(p,"%s\t%.4s\t%.4s\t%lu\t%lu\t%lu\r",e->name,e->type,e->creator,e->data,e->resource,e->data+e->resource);
+        p+=sprintf(p,"%s%s\t%.4s\t%.4s\t%lu\t%lu\t%lu\r",folders[e->parent].path,e->name,e->type,e->creator,e->data,e->resource,e->data+e->resource);
     }
     err=LabSaveText("Scout Results",report);
     if (err==userCanceledErr) strcpy(statusLine,"Export canceled.");
@@ -323,8 +394,8 @@ static void drawSearch(unsigned long fg,unsigned long bg)
     bevel(121,6,2,33,shade,1);
     font(12,bold,fg); clipped(135,20,width-425,folder);
     font(10,0,fg);
-    sprintf(buf,"This folder only    First %d entries",limit);
-    label(135,35,buf);
+    sprintf(buf,"%s / %s / %s",tree?"Subfolders":"Here",sizes[sizeFilter],ages[ageFilter]);
+    clipped(135,35,width-420,buf);
 
     for(int i=0;i<4;i++){
         int x=10+i*step;
@@ -389,7 +460,10 @@ static void inspector(void)
     label(12,44,buf);
     number(188,44,e->data+e->resource);label(192,44,"bytes");
     bevel(6,51,222,y-83,paper,1);
-    if (*sample) excerpt(x+9,66,(y-94)/13,e->data>sampleLimit);
+    if (*sample) {
+        excerpt(x+9,66,(y-107)/13,e->data>sampleLimit);
+        font(10,0,muted);label(14,y-39,"Modified");dateLabel(80,y-39,e->modified);
+    }
     else {
         font(10,bold,ink);
         if (notice) clipped(14,72,206,(char *)notice);
@@ -479,7 +553,7 @@ static void drawSelection(unsigned long fg)
         font(12,bold,ink); clipped(55,y+20,width-380,e->name);
         font(10,0,muted);
         sprintf(buf,"Selection %d of %d",selected+1,matches);
-        label(55,y+36,buf);
+        clipped(55,y+36,width-380,e->parent?folders[e->parent].path:buf);
         for(int i=0;i<2;++i){
             int baseline=y+19+i*17;
             bevel(width-315,baseline-9,11,11,i?grape:sea,1);
@@ -493,7 +567,10 @@ static void drawSelection(unsigned long fg)
     font(10,bold,fg); sprintf(buf,"%d of %d files",matches,count);
     label(13,height-10,buf);
     font(10,0,fg);
-    if(error) sprintf(buf,"Partial scan (%d)   %.60s",error,statusLine);
+    if(error&&*statusLine)snprintf(buf,sizeof buf,"Partial: %.90s",statusLine);
+    else if(error==-32000)strcpy(buf,"Partial: 256 entries. Choose a smaller folder.");
+    else if(error==-32002)strcpy(buf,"Partial: long path. Choose a deeper folder.");
+    else if(error) sprintf(buf,"Partial scan (%d)   %.60s",error,statusLine);
     else if(*statusLine) strcpy(buf,statusLine);
     else sprintf(buf,"Scan %lu    Use the arrow keys to select a file.",scans);
     clipped(122,height-10,width-358,buf);
@@ -520,7 +597,15 @@ static void action(int id){
     if(id==SearchDesktop)searchDesktop();
     if(id==Rescan)refresh();
     if(id==ExportResults)saveResults();
-    if(id==ShowFile)showFile();
+    if(id==ShowFile||id==SendPane)showFile(id==SendPane);
+    if(id==Subfolders){tree=!tree;updateMenus();refresh();}
+    if(id==SizeFilter){sizeFilter=(sizeFilter+1)%4;updateMenus();filterRows();}
+    if(id==AgeFilter){ageFilter=(ageFilter+1)%4;updateMenus();filterRows();}
+    if(id==ResetFilters){
+        tree=sizeFilter=ageFilter=channel=0;
+        LabSet(BothForks,0);EditSet("");query[0]=0;
+        updateMenus();refresh();
+    }
     if(id==FindQuery)EditCommand(FieldSelect);
     if(id>=FieldCut&&id<=FieldClear){EditCommand(id);changed();}
     if(id>=AllFiles&&id<=Resources){channel=id-AllFiles;filterRows();}
@@ -542,6 +627,9 @@ int main(void){
         {"Search Desktop",'D',SearchDesktop},{"Show in Finder",'E',ShowFile},{"Find...",'F',FindQuery},
         {"All Files",'1',AllFiles},{"Documents",'2',Documents},
         {"Applications",'3',Applications},{"Resources",'4',Resources},
+        {"Include Subfolders",'U',Subfolders},{"Size: 100 KiB+",'L',SizeFilter},
+        {"Modified: 24 hours",'T',AgeFilter},{"Reset Filters",'0',ResetFilters},
+        {"Show in SheepCommander",'G',SendPane},
         {"Save Search",'K',SaveSearch},{"Remove Current Search",0,ForgetSearch},{"Toggle Both Forks",'B',BothForks},
         {"Quit",'Q',LabQuit},{NULL,0,0}
     };
@@ -560,6 +648,12 @@ int main(void){
        !LabButton(ExportResults,"Export...",width-99,height-26,87)||
        !LabScroll(ScrollResults,width-28,topRow,page*pitch,page))return 1;
     refresh();
+    AEEventHandlerUPP handoff=NewAEEventHandlerUPP(fromDisk);
+    if(handoff&&AEInstallEventHandler('ScOt','find',handoff,0,false)){
+        DisposeAEEventHandlerUPP(handoff);handoff=NULL;
+    }
     LabRun((LabActions){draw,action,click,edit,idle});
+    if(handoff&&!AERemoveEventHandler('ScOt','find',handoff,false))
+        DisposeAEEventHandlerUPP(handoff);
     return 0;
 }

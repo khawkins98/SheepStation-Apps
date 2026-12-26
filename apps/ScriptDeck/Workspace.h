@@ -22,6 +22,7 @@ static int canCopy(int id) {
 
 /* Cache only value fields. A catalog parameter block contains caller pointers. */
 typedef struct { long node, modified, data, resource; } Review;
+#include "Source.h"
 static Review reviewed;
 static int ready;
 static char folder[256];
@@ -42,6 +43,7 @@ static int reviewFile(FSSpec *file, Review *out) {
 static void refreshDeck(void) {
   Report *r = history.view;
   LabEnable(2, ready);
+  LabEnable(16, r && r->line);
   LabEnable(copyResult, canCopy(copyResult));
   LabEnable(3, r != NULL);
   LabEnable(6, r && r->page);
@@ -60,7 +62,7 @@ static void arm(int index) {
   FSSpec *file = &library[index];
   Str255 parent;
   CInfoPBRec pb;
-  ready = reviewFile(file,&reviewed);
+  ready = sourceMode[index] ? readSourceText(file,&reviewed,source) : reviewFile(file,&reviewed);
   if (!catalog(file->vRefNum,file->parID,parent,-1,&pb))
     snprintf(folder,sizeof folder,"%.*s",parent[0],(char *)parent+1);
   else snprintf(folder,sizeof folder,"Folder ID %ld",(long)file->parID);
@@ -82,9 +84,11 @@ static int remember(const FSSpec *file) {
     libraryCount--;
     memmove(library + remove, library + remove + 1,
             (libraryCount - remove) * sizeof(FSSpec));
+    memmove(sourceMode + remove, sourceMode + remove + 1, libraryCount - remove);
     if (target > remove) target--;
   }
   library[libraryCount] = *file;
+  sourceMode[libraryCount] = 0;
   return libraryCount++;
 }
 static int selectScript(FSSpec *file) {
@@ -94,7 +98,9 @@ static int selectScript(FSSpec *file) {
     refreshDeck();
     return 0;
   }
-  arm(remember(file));
+  int index = remember(file);
+  sourceMode[index] = 0;
+  arm(index);
   return 1;
 }
 
@@ -208,7 +214,7 @@ static void draw(void) {
   if (!r) {
     label(231,134,target < 0 ? "Getting started" : "Before you run");
     font(12,0,paper);
-    label(231,168,target < 0 ? "Start with New Sample." : ready ? "Command-R runs the selected script." : "Select the script again.");
+    label(231,168,target < 0 ? "Start with New Sample." : ready && sourceMode[target] ? "Command-R compiles and runs this source." : ready ? "Command-R runs the selected script." : "Select the script again.");
     font(10,0,paper);
     label(231,193,target < 0 ? "New Sample creates a 24-cue rehearsal schedule." : "Scripts can change files and control other applications.");
     label(231,211,"Command-period requests Stop. Cooperative limit: 600 ticks.");

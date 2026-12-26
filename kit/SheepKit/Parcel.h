@@ -16,6 +16,7 @@ typedef struct {
  unsigned char head[ParcelHeader],hash[32];
 #ifdef PARCEL_PREVIEW
  const unsigned char *expected;
+ const char *expectedFile;
 #endif
  Digest digest;
  uint32_t size[2],left,done;
@@ -30,7 +31,7 @@ static OSErr parcelEnd(Parcel *a,OSErr e){
  if(a->created){a->cleanup=deleteOwned(&a->owner,&a->temp);a->created=0;}
  a->active=0;return e;
 }
-static OSErr parcelStart(Parcel *a,int mode,FSSpec source,Folder dest,uint32_t version){
+static OSErr parcelStartNamed(Parcel *a,int mode,FSSpec source,Folder dest,uint32_t version,const unsigned char *packedName){
  memset(a,0,sizeof *a);a->mode=mode;a->source=source;
  OSErr e=fileInfo(&a->source,&a->original);if(e)return e;
  if(is_directory(&a->original))return paramErr;
@@ -56,7 +57,10 @@ static OSErr parcelStart(Parcel *a,int mode,FSSpec source,Folder dest,uint32_t v
  if(mode!=CheckOne){
   a->target.vRefNum=dest.vol;a->target.parID=dest.id;
   memcpy(a->target.name,h+8,h[8]+1);
-  if(mode==PackOne){
+  if(mode==PackOne&&packedName){
+   if(!validLeaf(packedName))return BadParcel;
+   memcpy(a->target.name,packedName,packedName[0]+1);
+  }else if(mode==PackOne){
    unsigned n=h[8]>27?27:h[8];
    memcpy(a->target.name+1+n,".shp",4);a->target.name[0]=n+4;
   }
@@ -74,6 +78,9 @@ static OSErr parcelStart(Parcel *a,int mode,FSSpec source,Folder dest,uint32_t v
   }
  }
  a->left=a->size[0];a->active=1;return 0;
+}
+static inline OSErr parcelStart(Parcel *a,int mode,FSSpec source,Folder dest,uint32_t version){
+ return parcelStartNamed(a,mode,source,dest,version,NULL);
 }
 static OSErr parcelPublish(Parcel *a){
  CInfoPBRec info;OSErr e=checkFileOwner(&a->owner,&a->temp);if(e)return e;
@@ -112,12 +119,20 @@ static OSErr parcelStep(Parcel *a){
  }
  e=closeRef(&a->forkRef,0);if(e)return parcelEnd(a,e);
  if(++a->phase==1){a->left=a->size[1];return 0;}
+#ifdef PARCEL_PREVIEW
+ Digest whole=a->digest;
+#endif
  digestEnd(&a->digest,a->hash);
  if(pack)e=writeExact(a->stream,a->hash,32);
  else{
   unsigned char saved[32];e=readExact(a->stream,saved,32);
   if(!e&&memcmp(saved,a->hash,32))e=BadDigest;
 #ifdef PARCEL_PREVIEW
+  if(!e&&a->expectedFile){
+   unsigned char bytes[32];char value[65];
+   digestAdd(&whole,saved,32);digestEnd(&whole,bytes);digestHex(value,bytes);
+   if(strcmp(value,a->expectedFile))e=SourceChanged;
+  }
   /* A replacement can carry its own valid trailer. Compare the streamed
      result before assigning Finder metadata or publishing the temp file. */
   if(!e&&a->mode==ExtractOne&&a->expected&&memcmp(a->expected,a->hash,32))e=SourceChanged;

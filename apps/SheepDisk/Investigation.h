@@ -216,14 +216,16 @@ static void drawPath(unsigned long fg){
 }
 static void contextMenu(Point p){
  MenuHandle m=NewMenu(171,(ConstStr255Param)"\004Item");if(!m)return;
- Str255 s;LabPString(s,"Open folder;Reveal in Finder;Parent;Cycle forks;Sort by name or size;Save snapshot");
+ Str255 s;LabPString(s,"Open folder;Reveal in Finder;Parent;Cycle forks;Sort by name or size;Save snapshot;Search in Scout");
  AppendMenu(m,s);InsertMenu(m,-1);
  if(selected==scope||!nodes[selected].dir)DisableItem(m,1);
  if(selected==scope||offline)DisableItem(m,2);
  if(!scope)DisableItem(m,3);
+ if(offline||showing)DisableItem(m,7);
  LocalToGlobal(&p);
  int result=PopUpMenuSelect(m,p.v,p.h,1)&65535;
  DeleteMenu(171);DisposeMenu(m);
  if(result==1&&nodes[selected].dir){scope=selected;list();}
+ if(result==7)command(FindScout);
  if(result>=2&&result<=6){int ids[]={ShowItem,Up,Mode,Order,SaveTree};command(ids[result-2]);}
 }

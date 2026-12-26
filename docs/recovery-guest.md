@@ -33,10 +33,8 @@ later Ready stage, follow [Recover an update](utility-guest.md#recover-an-update
 2. Switch to Finder. In the copied Cues folder rename `Bell.wav` to
    `cuesheet` in lowercase. Leave the file contents alone.
 3. Return to SheepCommander and press Command-U. Check that CueSheet
-   still says **Only**. The [comparison](commander-compare.md) looks for
-   an exact name. The file system can still refuse that name.
-4. Press Command-K. Expect **In use** and “Copy stopped. Existing file
-   preserved.” Check the lowercase file still has 1,411,244 data bytes
+   shows **In use**. The file system treats the two spellings as one name.
+4. Check that Copy is disabled. Press Command-K. Check the lowercase file still has 1,411,244 data bytes
    and zero resource bytes. Stop if the copy succeeds.
 5. In Finder rename the lowercase file back to `Bell.wav`. Return to
    SheepCommander, press Command-U then Command-K. Expect **Verified**
@@ -50,7 +48,7 @@ preserve the entire Vault and start again on a fresh clone.
 1. In Finder open the copied Vault. Check for Entry 001 and Entry 002.
    Create an empty folder called `Draft` beside them. This simulates the
    state after creating the folder but before writing either file.
-2. Open TimeCapsule. Check for “Vault unavailable or inconsistent” and
+2. Open TimeCapsule. Check for **Draft**, an error number, advice to check SheepMonitor and SheepPkg Receipt, and
    disabled Install and Recover buttons. Press R then I. Check the warning
    remains and no installation starts. Quit.
 3. Rename **only your empty test folder** to `Incomplete`. Reopen

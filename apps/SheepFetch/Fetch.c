@@ -8,12 +8,13 @@
 #include "Queue.h"
 #include "Owned.h"
 #include "Rate.h"
+#include "Handoff.h"
 static Rate rate;
 static LabPalette transfer,rateView;
 static void prepareViews(void);
 static OwnedFile tempOwner;
 #include <stdio.h>
-enum {List=1,Target,Download,Check,Stop,Refresh,Depot,Next,Scroll,Toggle,Page=9,RowHeight=20,RowsY=90,
+enum {List=1,Target,Download,Check,Stop,Refresh,Depot,Next,Scroll,Toggle,Inspect=50,Page=9,RowHeight=20,RowsY=90,
       WrongHash=-31700,WrongSize=-31701,Timeout=-31702,Network=-31703,ExistingCopy=-31704,MissingSource=-31705};
 static short W=728,H=306;
 static URLClient client;
@@ -37,7 +38,13 @@ static void reveal(void){
  if(sel<top)top=sel;
  if(sel>=top+Page)top=sel-Page+1;
 }
+static int canInspect(void){
+ if(running||!count||(rows[sel].outcome!=QSaved&&rows[sel].outcome!=QVerified))return 0;
+ size_t n=strlen(items[sel].name);
+ return n>=5&&!strcmp(items[sel].name+n-4,".shp");
+}
 static void controls(void){
+ LabEnable(Inspect,canInspect());
  LabPaletteRefresh(&transfer);LabPaletteRefresh(&rateView);
  LabRange(Scroll,top,count>Page?count-Page:0);
  LabEnable(Scroll,!running&&count>Page);
@@ -55,9 +62,12 @@ static void readList(FSSpec *candidate,int fromDisc){
  if(!e&&(n<=0||n>16384))e=paramErr;
  if(!e)e=readExact(in,buf,n);
  e=closeRef(&in,e);
- if(!e)found=parseList(pending,buf,n);
- for(int i=0;i<found;i++)if((!strcmp(pending[i].url,"depot:package"))!=fromDisc)found=-1;
- if(found<=0)strcpy(status,"Choose a valid Fetch List with name, byte count, SHA-256 and URL.");
+ FetchProblem problem={0};
+ if(!e)found=parseList(pending,buf,n,fromDisc,&problem);
+ if(n>16384)strcpy(status,"List too large. Split it into files of 16 KiB or less.");
+ else if(e&&e!=paramErr)snprintf(status,sizeof status,"Cannot read list (%d). Check the file and try again.",e);
+ else if(found<0)snprintf(status,sizeof status,"Line %d. %s",problem.line,problem.reason);
+ else if(!found)strcpy(status,"No files listed. Add a row with name, bytes, SHA-256 and URL.");
  else{
   depot=fromDisc;
   list=*candidate;memcpy(items,pending,found*sizeof *items);count=found;top=sel=0;
@@ -304,6 +314,20 @@ static void action(int id){
   LabRefresh();return;
  }
  if(running){if(id==Stop)finish(userCanceledErr,0);return;}
+ if(id==Inspect){
+  if(!canInspect())return;
+  Folder current={0};
+  OSErr e=custom?checkLocation(&chosen,0):fetchWorkspace("Downloads",0,&current);
+  if(e||(!custom&&(directory.vol!=current.vol||directory.id!=current.id))){
+   strcpy(status,"Downloads changed. Choose Destination and Verify Local again.");
+  }else{
+   FSSpec f={0};spec(&f,directory,items[sel].name);
+   e=sendSiblingPick("SheepArchive",'ShA1','pkgF',&f,items[sel].hash);
+   if(e)snprintf(status,sizeof status,"Cannot inspect (%d). Check SheepArchive and Verify Local again.",e);
+   else strcpy(status,"SheepArchive is checking the selected package.");
+  }
+  controls();return;
+ }
  if(id==Next)selectRow(nextWaiting(rows,count,sel));
  if(id==Scroll){top=LabValue(Scroll);LabRefresh();}
  if(id==Depot)openDepot();
@@ -434,7 +458,7 @@ static void drawPage(void){
  clipped(12,293,W-24,status[0]?status:"Choose a transfer or verify an existing copy.");
 }
 int main(void){
- static const LabItem menu[]={{"Open List...",'O',List},{"Open Depot",'H',Depot},{"Destination...",'D',Target},{"Download",'R',Download},{"Verify Local",'V',Check},{"Stop",'.',Stop},{"Next Waiting",'N',Next},{"Reload",'U',Refresh},{"Collapse Summary",'B',Toggle},{"Quit",'Q',LabQuit},{NULL,0,0}};
+ static const LabItem menu[]={{"Open List...",'O',List},{"Open Depot",'H',Depot},{"Destination...",'D',Target},{"Download",'R',Download},{"Verify Local",'V',Check},{"Stop",'.',Stop},{"Next Waiting",'N',Next},{"Inspect in SheepArchive",'K',Inspect},{"Reload",'U',Refresh},{"Collapse Summary",'B',Toggle},{"Quit",'Q',LabQuit},{NULL,0,0}};
  if(!LabBeginSized("SheepFetch",&W,&H,624,306,menu))return 1;
  Folder base;if(appFolder(&base))return 1;
  describe();spec(&list,base,"Fetch List");

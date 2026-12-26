@@ -10,7 +10,8 @@ typedef struct {
   long parent, error, scriptError;
   unsigned long serial, bytes, elapsed, calls;
   int simulated, truncated, reason;
-  unsigned page;
+  unsigned page, line;
+  char revision[65];
 } Report;
 typedef struct {
   Report rows[historyLimit];

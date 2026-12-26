@@ -3,7 +3,7 @@
 #include "pcm.h"
 #include <stdio.h>
 enum {width=390,height=242,OpenClip=1,MakeClip,PlayClip,StopClip,SelectClip,PauseClip,
-      PreviousClip,NextClip,RemoveClip,Advance,
+      PreviousClip,NextClip,RemoveClip,Advance,SendClip,
       columns=320,leftEdge=40,topEdge=79,bottomEdge=143};
 static ExtSoundHeader hdr;
 static SndChannelPtr channel;
@@ -40,6 +40,7 @@ static Track tracks[TrackLimit];
 static int current,selectedTrack,total=1;
 static void redraw(void){
  char item[40];
+ LabEnable(SendClip,selectedTrack==current&&last>first);
  LabEnable(PreviousClip,selectedTrack>0);
  LabEnable(NextClip,selectedTrack+1<total);
  LabEnable(RemoveClip,selectedTrack>0);
@@ -226,8 +227,10 @@ static void click(Point p){
  stop();
  tracking=1;anchor=p.h-leftEdge;track(anchor);
 }
+#include "Send.h"
 static void action(int n){
  tracking=0;
+ if(n==SendClip)sendClip();
  if(n==SelectClip){stop();selectRange(0,frames);}
  if(n==OpenClip)openWav();
  if(n==MakeClip)generate();
@@ -280,6 +283,7 @@ static unsigned idle(void){
 int main(void){
  static const LabItem menu[]={
   {"Add WAV...",'O',OpenClip},{"Generate",'G',MakeClip},
+  {"Send Selection to CueSheet...",'S',SendClip},
   {"Play",'P',PlayClip},{"Pause",'H',PauseClip},{"Stop",'.',StopClip},
   {"Select All",'A',SelectClip},{"Previous",'[',PreviousClip},{"Next",']',NextClip},
   {"Remove from Playlist",'D',RemoveClip},{"Quit",'Q',LabQuit},{NULL,0,0}

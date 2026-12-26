@@ -6,8 +6,9 @@
 #include "Search.h"
 #include "Navigate.h"
 #include "CopyName.h"
+#include "Replace.h"
 #include <stdio.h>
-enum {Load=1,SaveCopy,FindMode,NextHit,LineMode,Go,UndoEdit,Discard,NewFile,ScrollDoc,Share,PreviousHit,CutText,CopyText,PasteText,AllText,ClearText,UseSelection,ShowSelection,PrevHandler,NextHandler,Browse};
+enum {Load=1,SaveCopy,FindMode,NextHit,LineMode,Go,UndoEdit,Discard,NewFile,ScrollDoc,Share,PreviousHit,CutText,CopyText,PasteText,AllText,ClearText,UseSelection,ShowSelection,PrevHandler,NextHandler,Browse,SaveCurrent,SaveAs,Recent1,Recent2,Recent3,ReplaceAll,RunScript};
 static int edit(int item);
 static void syncUndo(void);
 static short W=742,H=500;
@@ -61,7 +62,9 @@ static void focus(int mode){
  FIELD(EditFocus(mode!=0);EditActivate(foreground&&mode!=0));
  activateDoc();LabRefresh();LabPaletteRefresh(&finder);
 }
-static void saveText(void);
+#include "Save.h"
+#include "RunScript.h"
+static void saveText(int mode);
 static void windowTitle(void){
  Str255 name;
  LabPString(name,title);SetWTitle(LabWindow(),name);
@@ -100,18 +103,18 @@ static void replaceDoc(const char *s,const char *name){
  windowTitle();undoReady=0;focus(0);updateText();
 }
 static OSErr openText(FSSpec *file){
- short ref=0;LONGINT len=0;
- OSErr e=FSpOpenDF(file,fsRdPerm,&ref);
- if(!e)e=GetEOF(ref,&len);
- if(!e&&(len<0||len>DocCap))e=paramErr;
- if(!e&&len)e=readExact(ref,scratch,len);
- e=closeRef(&ref,e);
+ static char raw[DocCap+1];
+ CInfoPBRec pb;LONGINT len=0;
+ OSErr e=fileInfo(file,&pb);
+ if(!e)e=readSource(file,raw,&len);
  if(!e){
+  memcpy(scratch,raw,len);
   int n=normalizeText(scratch,len);
   if(n<0||returnsIn(scratch,n)>=RowCap)e=paramErr;
  }
  if(e){snprintf(status,sizeof status,"Cannot read source (%d). Use plain text within 24 KiB and 900 lines.",e);LabRefresh();return e;}
  char leaf[64];memcpy(leaf,file->name+1,file->name[0]);leaf[file->name[0]]=0;
+ trackFile(file,pb.hFileInfo.ioDirID,raw,len);
  replaceDoc(scratch,leaf);note("Opened as MacRoman text. Save a Copy leaves the original intact.");return 0;
 }
 #include "Drop.h"
@@ -121,7 +124,7 @@ int LabMayClose(int interactive){
  if(!interactive)return 0;
  inDialog=1;
  int choice=LabAskSave(title);
- if(choice==LabSaveFirst)saveText();
+ if(choice==LabSaveFirst)saveText(SaveCurrent);
  inDialog=0;
  /* Don't Save consents only to this request. Open can still fail. */
  return choice==LabDontSave||!dirty;
@@ -150,34 +153,43 @@ static void chooseText(void){
  }
  if(!e)openText(&f);else note("Open canceled or unavailable. Current source retained.");
 }
-static void saveText(void){
- LabOptions opt={0};LabReply rep={0};FSSpec f;GrafPtr port;
- OSErr e=NavGetDefaultDialogOptions(&opt.api);
- if(e){note("Save dialog unavailable.");return;}
+static void saveText(int mode){
+ LabOptions opt={0};LabReply rep={0};GrafPtr port;
+ int direct=mode==SaveCurrent&&current.id;
+ int dialog=0,replacing=direct;
+ FSSpec f=current.file;
  int length=snapshot();
- char suggestion[32];suggestCopyName(suggestion,title);
- LabPString(opt.api.windowTitle,"Save a copy of the source");LabPString(opt.api.savedFileName,suggestion);
- GetPort(&port);e=NavPutFile(NULL,&rep.api,&opt.api,NULL,'TEXT','ttxt',NULL);SetPort(port);
- if(!e){
-  e=!rep.api.validRecord?userCanceledErr:rep.api.replacing?dupFNErr:LabSelection(&rep,&f);
-  if(!e)e=FSpCreate(&f,'ttxt','TEXT',smSystemScript);
+ OSErr e=0;
+ if(!direct){
+  e=NavGetDefaultDialogOptions(&opt.api);
+  if(e){note("Save dialog unavailable.");return;}
+  char suggestion[32];suggestCopyName(suggestion,title);
+  LabPString(opt.api.windowTitle,mode==SaveCopy?"Save a Copy (new name only)":"Save As");
+  LabPString(opt.api.savedFileName,mode==SaveCopy?suggestion:title);
+  GetPort(&port);e=NavPutFile(NULL,&rep.api,&opt.api,NULL,'TEXT','ttxt',NULL);SetPort(port);
   if(!e){
-   short ref=0;
-   e=FSpOpenDF(&f,fsWrPerm,&ref);
-   if(!e&&length)e=writeExact(ref,text,length);
-   e=closeRef(&ref,e);
-   if(e)FSpDelete(&f);
-   else{
-    e=NavCompleteSave(&rep.api,0);
-    if(!e){stopSharing();memcpy(title,f.name+1,f.name[0]);title[f.name[0]]=0;strcpy(saved,text);dirty=0;windowTitle();}
-   }
+   dialog=1;replacing=rep.api.replacing;
+   e=!rep.api.validRecord?userCanceledErr:replacing&&mode==SaveCopy?dupFNErr:LabSelection(&rep,&f);
   }
-  NavDisposeReply(&rep.api);
  }
- if(!e)note("Saved a new Mac text file. Original preserved.");
- else if(e==dupFNErr)note("That name exists. Choose a new name. No file was replaced.");
+ if(!e)e=publishText(&f,replacing,direct,length);
+ if(!e){
+  CInfoPBRec pb;
+  OSErr finish=dialog?NavCompleteSave(&rep.api,0):0;
+  if(fileInfo(&f,&pb)){
+   current.id=0;note("File written. Check the destination before saving again.");
+  }else{
+   trackFile(&f,pb.hFileInfo.ioDirID,text,length);
+   stopSharing();memcpy(title,f.name+1,f.name[0]);title[f.name[0]]=0;
+   strcpy(saved,text);dirty=0;windowTitle();
+   note(finish?"File written. Check the destination in Finder.":replacing?"Saved changes.":"Saved a new Mac text file.");
+  }
+ }else if(e==dupFNErr)note("Name in use. Try a new name or replace with Save As.");
+ else if(e==StaleSource)note("File changed on disk. Save a Copy under a new name before reopening.");
+ else if(e==NotPlain)note("Cannot replace this file or its resources. Save a Copy with a new name.");
  else if(e==userCanceledErr)note("Save canceled. Changes retained.");
- else{snprintf(status,sizeof status,"Save error %d. Check the destination. Changes retained.",e);LabRefresh();}
+ else{snprintf(status,sizeof status,"Save error %d. Check the destination or save a copy elsewhere.",e);LabRefresh();}
+ if(dialog)NavDisposeReply(&rep.api);
 }
 static CoveredBand coveredBy(LabPalette *p){
  if(!p->visible)return (CoveredBand){0,0};
@@ -247,6 +259,7 @@ static void jump(int mode){
  else note(wrapped?"Next match. Wrapped to the beginning.":"Next match selected.");
 }
 static int available(int id){
+ if(id==ReplaceAll)return fieldMode==FindMode&&*term();
  if(id==NextHit||id==PreviousHit)return fieldMode==FindMode?*term()!=0:*lastFind!=0;
  if(id==UseSelection){
   if(!fieldReady)return 0;
@@ -265,6 +278,36 @@ static int available(int id){
  return 1;
 }
 static void action(int id){
+ if(id==RunScript){
+  if(!current.id||dirty){note("Save the script before review.");return;}
+  CInfoPBRec pb;
+  if(checkTarget(&current.file,1,&pb)){note("Source unavailable or changed. Reopen or save a copy first.");return;}
+  runScript(&current.file);return;
+ }
+ if(id==ReplaceAll){
+  if(!available(id))return;
+  LONGINT offset=0,n=GetScrap(NULL,'TEXT',&offset);
+  if(n<=0||n>DocCap){note("Copy replacement text to the Clipboard first.");return;}
+  Handle h=NewHandle(0);if(!h){note("Not enough memory to replace text.");return;}
+  n=GetScrap(h,'TEXT',&offset);
+  static char replacement[DocCap+1];
+  if(n>0&&n<=DocCap)memcpy(replacement,*h,n);
+  DisposeHandle(h);
+  if(n<=0||n>DocCap||normalizeText(replacement,n)<0){note("Copy plain text to the Clipboard first.");return;}
+  snapshot();int count=replaceMatches(scratch,text,term(),replacement);
+  if(count<0){note("Replacement exceeds 24 KiB or 900 lines. No changes made.");return;}
+  if(!count){note("No exact match. Search is case sensitive.");return;}
+  focus(0);style();remember();TESetText(scratch,strlen(scratch),doc);TESetSelect(0,0,doc);
+  updateText();snprintf(status,sizeof status,"Replaced %d occurrence%s. Command-Z undoes all replacements.",count,count==1?"":"s");return;
+ }
+ if(id>=Recent1&&id<=Recent3){
+  Location target=recent[id-Recent1];CInfoPBRec pb;
+  if(!target.id||!LabMayClose(1))return;
+  if(fileInfo(&target.file,&pb)||pb.hFileInfo.ioDirID!=target.id){
+   note("Recent file moved or replaced. Use Open to locate it.");return;
+  }
+  openText(&target.file);return;
+ }
  if(id==Browse){focus(0);LabPaletteShow(&browser);return;}
  if(id==PrevHandler||id==NextHandler){
   int n=snapshot(),a=handlerOffset(text,n,(**doc).selStart,id==NextHandler?1:-1);
@@ -298,11 +341,9 @@ static void action(int id){
  if(id==Share)toggleSharing();
 #endif
  if((id==Load||id==NewFile)&&!LabMayClose(1))return;
- if(id==Load||id==SaveCopy)inDialog=1;
- if(id==Load)chooseText();
- if(id==NewFile){replaceDoc("","Untitled");note("New source.");}
- if(id==SaveCopy)saveText();
- if(id==Load||id==SaveCopy)inDialog=0;
+ if(id==Load){inDialog=1;chooseText();inDialog=0;}
+ if(id==NewFile){current.id=0;replaceDoc("","Untitled");note("New source.");}
+ if(id==SaveCopy||id==SaveCurrent||id==SaveAs){inDialog=1;saveText(id);inDialog=0;}
  if(id==FindMode||id==LineMode){
   if(!fieldReady){note("Find is unavailable.");return;}
   LabPaletteShow(&finder);
@@ -459,7 +500,8 @@ static unsigned idle(void){
  return 10;
 }
 int main(void){
- static const LabItem menu[]={{"New",'N',NewFile},{"Open...",'O',Load},{"Save a Copy...",'S',SaveCopy},{"Discard Changes...",0,Discard},{"Close",'W',LabQuit},
+ static const LabItem menu[]={{"New",'N',NewFile},{"Open...",'O',Load},{"Save",'S',SaveCurrent},{"Save As...",0,SaveAs},{"Save a Copy...",'D',SaveCopy},
+ {"Recent 1",'1',Recent1},{"Recent 2",'2',Recent2},{"Recent 3",'3',Recent3},{"Review in ScriptDeck",'T',RunScript},{"Discard Changes...",0,Discard},{"Close",'W',LabQuit},
 #ifdef SHEEP_OVERVIEW
  {"Share Title Locally",'K',Share},
 #endif
@@ -469,7 +511,7 @@ int main(void){
   {"Undo",'Z',UndoEdit},{"-",0,0},{"Cut",'X',CutText},{"Copy",'C',CopyText},
   {"Paste",'V',PasteText},{"Clear",0,ClearText},{"Select All",'A',AllText},{"-",0,0},
   {"Find...",'F',FindMode},{"Find Next",'G',NextHit},{"Find Previous",'B',PreviousHit},
-  {"Use Selection for Find",'E',UseSelection},{"Go to Line...",'L',LineMode},
+  {"Replace All with Clipboard",'R',ReplaceAll},{"Use Selection for Find",'E',UseSelection},{"Go to Line...",'L',LineMode},
   {"Show Selection",'J',ShowSelection},{"-",0,0},{"Previous Handler",'[',PrevHandler},{"Next Handler",']',NextHandler},{NULL,0,0}};
  if(!LabEditCommands(editing,available))return 1;
  style();SetRect(&view,52,75,W-26,H-53);doc=TENew(&view,&view);if(!doc)return 1;
@@ -480,7 +522,11 @@ int main(void){
     !LabButton(FindMode,"Find...",W-136,5,62)||!LabButton(LineMode,"Line...",W-68,5,62)||
     !LabButton(PrevHandler,"Previous",81,40,95)||!LabButton(NextHandler,"Next",183,40,85)||
     !LabButton(Browse,"AppleScript...",W-140,40,134))return 1;
- windowTitle();range();syncUndo();
+ recentMenu();windowTitle();range();syncUndo();
+ AEEventHandlerUPP lineHandler=NewAEEventHandlerUPP(scriptLine);
+ if(lineHandler&&AEInstallEventHandler('ShE1','line',lineHandler,0,false)){
+  DisposeAEEventHandlerUPP(lineHandler);lineHandler=NULL;
+ }
  AEEventHandlerUPP odoc=NewAEEventHandlerUPP(receiveFile);
  if(odoc&&AEInstallEventHandler(kCoreEventClass,kAEOpenDocuments,odoc,0,false)){
   DisposeAEEventHandlerUPP(odoc);odoc=NULL;note("Use Open to choose a file.");
@@ -490,6 +536,7 @@ int main(void){
 #endif
  if(!beginDrops())note("Window drops unavailable. Use Open to choose a file.");
  LabRun((LabActions){drawPage,action,click,key,idle});
+ if(lineHandler&&!AERemoveEventHandler('ShE1','line',lineHandler,false))DisposeAEEventHandlerUPP(lineHandler);
  if(odoc&&!AERemoveEventHandler(kCoreEventClass,kAEOpenDocuments,odoc,false))DisposeAEEventHandlerUPP(odoc);
  return 0;
 }

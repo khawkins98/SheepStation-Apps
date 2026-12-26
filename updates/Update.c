@@ -423,6 +423,14 @@ static void click(Point p){
     }
 }
 #include "Center.h"
+void manualInstallMenu(int enabled){
+    if(page==Advanced)LabEnable(Run,enabled);
+}
+int manualReviewPage(void){
+    if(busy()||confirm||scheduling||reading||manualBusy())return 0;
+    if(page!=Advanced)navigate(Advanced);
+    return 1;
+}
 static void paintPanel(void){
     if(page==Advanced){manual.paint();return;}
     if(page!=Managed){paintCenter();return;}
