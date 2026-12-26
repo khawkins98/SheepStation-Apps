@@ -8,6 +8,9 @@ static OSErr saveRange(FSSpec *file,int *retained){
  LabOptions options={0};LabReply reply={0};GrafPtr port;
  OSErr e=NavGetDefaultDialogOptions(&options.api);
  if(e)return e;
+ /* Only one export format. Avoid a kind-string lookup for the type menu
+    on systems without a registered WAV translator (Navigation.h). */
+ options.api.dialogOptionFlags|=1UL; /* kNavNoTypePopup */
  LabPString(options.api.windowTitle,"Save a new WAV for CueSheet");
  LabPString(options.api.savedFileName,"Selection.wav");
  GetPort(&port);

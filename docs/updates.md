@@ -80,7 +80,8 @@ On a disposable copy with all current releases from `4ba91f9`, quit the
 apps and replace SheepPkg and Packages together. Leave Installed in place.
 Check for ten upgrades. SheepDisk, SheepEdit, SheepCommander, SheepArchive,
 SheepFetch, Scout, ScriptDeck, WaveDeck, CueSheet and TimeCapsule each
-advance one version. Install both ends of a handoff before trying it.
+have an upgrade. WaveDeck advances from 4 to 6. If you already installed
+the ten upgrades from `5ce0606`, expect just WaveDeck 6. Install both ends of a handoff before trying it.
 A second check should show no offers. Roll back Scout, check for its
 single offer and reinstall it before [trying the search](search.md).
 
