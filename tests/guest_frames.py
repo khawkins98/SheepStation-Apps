@@ -14,6 +14,11 @@ def require(ok, reason):
         raise ValueError(reason)
 
 
+def mask(region, background):
+    """Mark each RGB pixel that differs from its row background."""
+    return bytes(region[i:i+3] != background for i in range(0, len(region), 3))
+
+
 def compact(frame):
     """Return a rectangle reader and digest for a 640 by 480 guest frame."""
     size, rgb, digest = frame
