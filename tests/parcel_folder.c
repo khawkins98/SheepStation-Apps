@@ -25,7 +25,7 @@ static struct {
  long pos[2];
 } disk[64];
 static int last=1;
-static void LabPString(Str255 s,const char *name){s[0]=strlen(name);memcpy(s+1,name,s[0]);}
+static void LabPString(unsigned char *s,const char *name){s[0]=strlen(name);memcpy(s+1,name,s[0]);}
 /* Minimal MacRoman collation for the case and accent fixtures. */
 static int folded(int ch,int cs,int ds){
  if(!cs&&ch>='A'&&ch<='Z')ch+='a'-'A';
