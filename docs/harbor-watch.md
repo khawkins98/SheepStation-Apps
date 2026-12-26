@@ -8,10 +8,11 @@ The ships wait for you to finish your turn.
 
 1. **Close the gaps.** Click the brown **+** on the left of each ring.
    Stones can overlap. Gold ground means the lighthouse is protected.
-2. **Choose Launch flares.** Each lit tower adds one shot to your starting
-   flare. Aim between nearby ships and click the sea. Every ship in the
-   highlighted three-by-three square takes one hit. Match the numbers on
-   the sails to the red targets on your walls to decide which ship to sink.
+2. **Choose Launch flares.** After you place both pieces, the button glows
+   gold. Press Return to proceed or **Z** to undo. Each lit tower adds one
+   shot to your starting flare. Aim between nearby ships and click the sea.
+   Each ship in the three-by-three square takes one hit. Match the numbers
+   on the sails to the red targets on your walls to decide which ship to sink.
 3. **Choose End turn.** Each surviving ship fires at its numbered target.
    If you sank them all, choose **Secure harbor** instead. Check the battle
    report and choose **Next round** to repair the damage.

@@ -11,6 +11,19 @@ static void say(int x,int y,int size,int strong,unsigned rgb,const char *s){
 #include "Chart.h"
 #include "Panel.h"
 
+/* Keep the native control intact. LabKit draws it over the gold surround. */
+static void paintWindow(void){
+    paintGame();
+    if(!launchReady()||!LabDocumentFront())return;
+    static const unsigned glow[]={
+        0xb46a0c,0xc17b12,0xdf941d,0xf5af26,0xffc442,0xffda60,0xffec94,
+        0xffda60,0xffc442,0xf5af26,0xdf941d,0xc17b12
+    };
+    unsigned color=glow[(seaClock/8)%12];
+    fill(456,225,152,31,color);
+    fill(454,226,156,29,color);
+    fill(452,229,160,23,color);
+}
 static unsigned long effectAt;
 static unsigned played;
 static SndChannelPtr channel;
@@ -55,6 +68,7 @@ static unsigned idle(void){
     if(now-seaClock>=8){
         seaClock=now;
         if(!flash)LabInvalidate(X0,Y0,5*Tile,BH);
+        if(launchReady())LabInvalidate(452,225,160,31);
     }
     Point p;GetMouse(&p);
     int x=p.h<X0?-1:(p.h-X0)/Tile,y=p.v<Y0?-1:(p.v-Y0)/Tile;
@@ -80,7 +94,7 @@ int main(void){
        !LabButton(NewVoyage,"New",560,287,48))return 1;
     if(!LabButton(ToggleSound,soundText(),456,316,152))return 1;
     makeSounds();start(TickCount());syncGame();
-    LabRun((LabActions){paintGame,command,click,key,idle});
+    LabRun((LabActions){paintWindow,command,click,key,idle});
     silence();
     return 0;
 }

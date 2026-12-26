@@ -25,6 +25,7 @@ EXPORT void tap(int x,int y){point(x,y);}
 EXPORT void hover(int x,int y){aim(x,y);}
 EXPORT int rock(unsigned tick){seaClock=tick;return !flash&&!overlay&&game.phase<Report;}
 EXPORT int render(void){paintGame();return flash;}
+EXPORT int readyToLaunch(void){return launchReady();}
 EXPORT int canPlay(int id){return enabled(id);}
 EXPORT const char *primary(void){return advanceText();}
 EXPORT const char *statusText(void){return notice;}

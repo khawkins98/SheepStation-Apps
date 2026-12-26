@@ -11,6 +11,9 @@ static int best,depth,overlay,aimX,aimY,aiming,burstX,burstY;
 
 static const char *notice;
 static const char *phases[]={"Build","Signal","Battle report","Dawn","Lights out"};
+static int launchReady(void){
+    return overlay==Map&&game.phase==Build&&game.placed==2;
+}
 static const char *advanceText(void){
     if(overlay==Instructions)return "Back to map";
     if(overlay==Confirm)return "Start over";

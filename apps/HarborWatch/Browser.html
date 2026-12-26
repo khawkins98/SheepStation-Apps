@@ -12,6 +12,17 @@ header:before,header:after{content:"";flex:1;height:1.75cqw;background:repeating
 section{position:relative;outline:1px solid #222}
 canvas{display:block;width:100%;height:auto;touch-action:manipulation;cursor:crosshair;image-rendering:pixelated}
 button{position:absolute;height:5.84%;font:600 1.87cqw Geneva,Arial,sans-serif;border:1px solid #242424;box-shadow:inset 1px 1px #fff,inset -1px -1px #666,0 1px #eee;border-radius:.7cqw;background:linear-gradient(#fafafa,#c3c4c6);padding:0;color:#141414;cursor:pointer}
+button.ready{
+  background:linear-gradient(#fff9da,#ffd675);
+  box-shadow:inset 1px 1px #fff,0 0 0 .45cqw #d58b13;
+}
+@keyframes flarePulse{
+  from{box-shadow:inset 1px 1px #fff,0 0 0 .32cqw #b46a0c}
+  to{box-shadow:inset 1px 1px #fff,0 0 0 .6cqw #ffcf46,0 0 .9cqw #ffa921}
+}
+@media (prefers-reduced-motion:no-preference){
+  button.ready{animation:flarePulse .8s ease-in-out infinite alternate}
+}
 button:active{color:white;background:#465368}
 button:disabled{color:#777;border-color:#aaa;background:#ccc;cursor:default}
 button:focus-visible{outline:2px solid #166579;outline-offset:1px}
@@ -89,6 +100,7 @@ function draw(){
   }
   buttons[5].textContent=str(game.soundLabel());
   buttons[0].textContent=str(game.primary());
+  buttons[0].classList.toggle("ready",!!game.readyToLaunch());
   for(const [i,b] of buttons.entries())b.disabled=!game.canPlay(i+1);
   const msg=str(game.statusText());
   if(msg!==out.textContent)out.textContent=msg;
