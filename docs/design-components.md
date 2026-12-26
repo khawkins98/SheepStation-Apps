@@ -7,6 +7,17 @@ for drawing. See [SheepMonitor](../apps/SheepMonitor/Monitor.c) for a complete w
 
 ## Compose a reading
 
+In this sketch of `paintForks`, the file Proof has 300 data bytes and 100 resource
+bytes. The meter shows the split. The numbers let someone check each count.
+
+![File Info with a system frame, Scan button, heading, three-to-one meter, exact byte counts and last scan status](figures/file-info.svg)
+
+The system draws the frame and the native Scan button. Create the button separately
+with `LabButton` at x = 180, the space reserved by `familyBar` below. The app supplies
+the file icon at resource ID 128 and uses SheepKit to draw the heading, meter,
+keys and footer. See [visual foundations](design-foundations.md#starting-dimensions-and-type)
+for spacing and the fallback when the icon cannot be drawn.
+
 Call this helper from a LabKit paint callback with a valid pair of cached fork sizes.
 It assumes a plain document at least 480 by 180 pixels with no tabs. Keep file access
 in the scan command. A failed read needs its own message, since two zeros describe an empty file.
