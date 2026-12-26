@@ -4,5 +4,5 @@ resource 'SIZE' (-1) {
     needsActivateOnFGSwitch, backgroundAndForeground, dontGetFrontClicks,
     ignoreChildDiedEvents, is32BitCompatible, isHighLevelEventAware,
     onlyLocalHLEvents, notStationeryAware, dontUseTextEditServices,
-    reserved, reserved, reserved, 16384 * 1024, 14336 * 1024
+    reserved, reserved, reserved, 32768 * 1024, 28672 * 1024
 };

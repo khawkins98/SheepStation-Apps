@@ -22,7 +22,7 @@ int main(void) {
     editedRGB(b, layer, e, 0, 0, p);
     assert(p[0] == 255 && !p[1] && !p[2]);
     renderBMP(b, layer, e, result);
-    assert(outputLength(b) == 70 && little(result + 2) == 70 &&
+    assert(outputLength(b,e) == 70 && little(result + 2) == 70 &&
            !memcmp(data + 54, result + 54, 16));
     put32(data + 22, 0xfffffffeu);
     assert(readBitmap(data, 70, &b));

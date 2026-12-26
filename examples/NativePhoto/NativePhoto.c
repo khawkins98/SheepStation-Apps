@@ -1,7 +1,7 @@
 #include "LabKit.h"
 #include "LabSave.h"
 #include "Platinum.h"
-#include "Image.h"
+#include "Codec.h"
 #include <stdio.h>
 #include <stdlib.h>
 
@@ -9,6 +9,15 @@ enum {
     OpenBase = 1,
     AddImage,
     SaveImage,
+    SaveJPEG,
+    SaveBMP,
+    TurnPhoto,
+    FlipPhoto,
+    CropPhoto,
+    LessContrast,
+    MoreContrast,
+    LessColor,
+    MoreColor,
     UndoEdit,
     RedoEdit,
     ShowBase,
@@ -22,9 +31,18 @@ enum {
     Boost,
     RemoveImage
 };
-static const LabItem menu[] = {{"Open BMP...", 'O', OpenBase},
+static const LabItem menu[] = {{"Open Photo...", 'O', OpenBase},
                                {"Add Layer...", 'D', AddImage},
-                               {"Save BMP Copy...", 'S', SaveImage},
+                               {"Save PNG Copy...", 'S', SaveImage},
+                               {"Save JPEG Copy...", 'C', SaveJPEG},
+                               {"Save BMP Copy...", 'M', SaveBMP},
+                               {"Rotate Right", 'J', TurnPhoto},
+                               {"Flip Horizontal", 'F', FlipPhoto},
+                               {"Cycle Crop", 'K', CropPhoto},
+                               {"Less Contrast", '3', LessContrast},
+                               {"More Contrast", '4', MoreContrast},
+                               {"Less Saturation", '5', LessColor},
+                               {"More Saturation", '6', MoreColor},
                                {"Undo", 'Z', UndoEdit},
                                {"Redo", 'Y', RedoEdit},
                                {"Compare", 'B', ShowBase},
@@ -75,6 +93,7 @@ static const char *names[] = {"",
                               "Xor",
                               "Paint Burn",
                               "Paint Dodge"};
+static const char *crops[] = {"Crop Off", "Crop 1:1", "Crop 4:3", "Crop 3:2", "Crop 16:9"};
 static Bitmap base, over;
 static BytePixel *sourceData, *layerData;
 static EditState history[33], saved;
@@ -82,9 +101,13 @@ static int cursor, last, before, busy;
 static char filename[64], status[100];
 static GWorldPtr preview;
 static Rect bounds;
+static short windowWidth = 756, windowHeight = 482;
+static int extraX, extraY, viewWidth, viewHeight;
+static unsigned long histogram[152], peak;
 static int same(EditState a, EditState b) {
-    return a.light == b.light && a.gray == b.gray && a.layer == b.layer &&
-           (!a.layer || (a.mode == b.mode && a.opacity == b.opacity));
+    return a.contrast == b.contrast && a.saturation == b.saturation && a.turns == b.turns &&
+           a.flip == b.flip && a.crop == b.crop && a.light == b.light && a.gray == b.gray &&
+           a.layer == b.layer && (!a.layer || (a.mode == b.mode && a.opacity == b.opacity));
 }
 static int dirty(void) { return sourceData && !same(history[cursor], saved); }
 static void syncControls(const char *s) {
@@ -106,12 +129,21 @@ static void syncControls(const char *s) {
             on = cursor < last;
         if (id == ResetEdit || id == ShowBase)
             on = on && !same(e, initialEdit);
+        if (id == LessContrast)
+            on = on && e.contrast > -100;
+        if (id == MoreContrast)
+            on = on && e.contrast < 100;
+        if (id == LessColor)
+            on = on && e.saturation > -100;
+        if (id == MoreColor)
+            on = on && e.saturation < 100;
         if (id == Dimmer)
             on = on && e.light > -100;
         if (id == Brighter)
             on = on && e.light < 100;
         LabEnable(id, on);
     }
+    LabTitle(CropPhoto, crops[e.crop]);
     LabTitle(ToggleGray, e.gray ? "Restore Color" : "Grayscale");
     LabTitle(ShowBase, before ? "Edited" : "Original");
     LabRefresh();
@@ -124,43 +156,56 @@ static void update(const char *s) {
     }
     BytePixel *ptr = (BytePixel *)GetPixBaseAddr(map);
     int row = (**map).rowBytes & 0x3fff;
-    int w = base.w, h = base.h;
-    if (w > 400 || h > 240) {
-        if (w * 240 > h * 400) {
-            h = (h * 400 + w / 2) / w;
-            w = 400;
+    EditState e = before ? initialEdit : history[cursor];
+    int fullW, fullH;
+    outputSize(base, e, &fullW, &fullH);
+    int w = fullW, h = fullH;
+    memset(histogram, 0, sizeof histogram);
+    peak = 0;
+    if (w > viewWidth || h > viewHeight) {
+        if (w * viewHeight > h * viewWidth) {
+            h = (h * viewWidth + w / 2) / w;
+            w = viewWidth;
         } else {
-            w = (w * 240 + h / 2) / h;
-            h = 240;
+            w = (w * viewHeight + h / 2) / h;
+            h = viewHeight;
         }
     }
     if (!w)
         w = 1;
     if (!h)
         h = 1;
-    EditState e = before ? initialEdit : history[cursor];
-    for (int y = 0; y < 240; y++)
-        for (int x = 0; x < 400; x++) {
-            int u = x - (400 - w) / 2, v = y - (240 - h) / 2;
+    for (int y = 0; y < viewHeight; y++)
+        for (int x = 0; x < viewWidth; x++) {
+            int u = x - (viewWidth - w) / 2, v = y - (viewHeight - h) / 2;
             BytePixel *p = ptr + y * row + x * 4;
             p[0] = 0;
             if (u < 0 || v < 0 || u >= w || v >= h) {
                 p[1] = 27;
                 p[2] = 36;
                 p[3] = 56;
-            } else
-                editedRGB(base, over, e, (2 * u + 1) * base.w / (2 * w),
-                          (2 * v + 1) * base.h / (2 * h), p + 1);
+            } else {
+                editedRGB(base, over, e, (2 * u + 1) * fullW / (2 * w),
+                          (2 * v + 1) * fullH / (2 * h), p + 1);
+                if (extraX) {
+                    unsigned luma = (77 * p[1] + 150 * p[2] + 29 * p[3] + 128) >> 8;
+                    unsigned long count = ++histogram[luma * 152 / 256];
+                    if (count > peak)
+                        peak = count;
+                }
+            }
         }
     UnlockPixels(map);
     syncControls(s);
 }
 static void drawEditor(void) {
-    boxFill(0, 0, 596, 354, LabSurface());
+    boxFill(0, 0, windowWidth, windowHeight, LabSurface());
     font(12, 0, LabText());
     char line[120];
     if (sourceData) {
-        snprintf(line, sizeof line, "%.20s   %d x %d   %s", filename, base.w, base.h,
+        int w, h;
+        outputSize(base, before ? initialEdit : history[cursor], &w, &h);
+        snprintf(line, sizeof line, "%.22s   %d x %d   %s", filename, w, h,
                  before    ? "Original"
                  : dirty() ? "Edited"
                            : "");
@@ -168,7 +213,7 @@ static void drawEditor(void) {
         PixMapHandle map = GetGWorldPixMap(preview);
         if (LockPixels(map)) {
             Rect dst;
-            SetRect(&dst, 12, 66, 412, 306);
+            SetRect(&dst, 12, 66, 412 + extraX, 306 + extraY);
             ForeColor(blackColor);
             BackColor(whiteColor);
             CopyBits((BitMap *)*map, &((GrafPtr)LabWindow())->portBits, &bounds, &dst, srcCopy,
@@ -176,23 +221,41 @@ static void drawEditor(void) {
             UnlockPixels(map);
         }
     } else {
-        boxFill(12, 66, 400, 240, 0x1b2438);
+        boxFill(12, 66, viewWidth, viewHeight, 0x1b2438);
         font(14, bold, 0xffffff);
-        label(125, 178, "No photograph open");
+        label(125 + extraX / 2, 178 + extraY / 2, "No photograph open");
         font(12, 0, 0xffffff);
-        label(90, 203, "Choose Open BMP to load a local file.");
+        label(76 + extraX / 2, 203 + extraY / 2, "Open a local JPEG, PNG or BMP photograph.");
     }
     EditState e = history[cursor];
     font(12, bold, LabText());
-    label(428, 57, "Brightness");
+    label(428 + extraX, 57, "Brightness");
     snprintf(line, sizeof line, "%+d", e.light);
-    label(542, 57, line);
-    label(428, 155, "Layer");
+    label(542 + extraX, 57, line);
+    label(428 + extraX, 110, "Contrast");
+    snprintf(line, sizeof line, "%+d", e.contrast);
+    label(542 + extraX, 110, line);
+    label(428 + extraX, 163, "Saturation");
+    snprintf(line, sizeof line, "%+d", e.saturation);
+    label(542 + extraX, 163, line);
+    label(428 + extraX, 218, "Layer");
     font(12, 0, LabText());
-    label(428, 176, e.layer ? names[e.mode] : "None");
+    label(428 + extraX, 237, e.layer ? names[e.mode] : "None");
     snprintf(line, sizeof line, "Opacity     %d%%", e.opacity);
-    label(428, 237, e.layer ? line : "");
-    label(12, 338, status);
+    label(428 + extraX, 294, e.layer ? line : "");
+    if (extraX) {
+        font(12, bold, LabText());
+        label(428 + extraX, 346, "Histogram");
+        boxFill(428 + extraX, 354, 156, 48, 0x1b2438);
+        for (int i = 0; i < 152; i++)
+            if (peak && histogram[i]) {
+                int height = 1 + 43 * histogram[i] / peak;
+                boxFill(430 + extraX + i, 400 - height, 1, height, 0xb6dfde);
+            }
+        font(12, 0, LabText());
+        label(428 + extraX, 427, before ? "Original luminance" : "Preview luminance");
+    }
+    label(12, 371 + extraY, status);
 }
 static OSErr openBitmap(int layer) {
     LabOptions opt = {0};
@@ -203,7 +266,7 @@ static OSErr openBitmap(int layer) {
     if (err)
         return err;
     opt.api.dialogOptionFlags &= ~(1UL << 7);
-    LabPString(opt.api.windowTitle, layer ? "Add a BMP of the same size" : "Open 24-bit BMP");
+    LabPString(opt.api.windowTitle, layer ? "Add a same-size image" : "Open JPEG, PNG or BMP");
     GetPort(&port);
     err = NavGetFile(NULL, &reply.api, &opt.api, NULL, NULL, NULL, NULL, NULL);
     SetPort(port);
@@ -231,10 +294,15 @@ static OSErr openBitmap(int layer) {
     if (!err)
         err = closeError;
     Bitmap image;
-    if (!err && (got != n || !readBitmap(data, n, &image)))
-        err = paramErr;
-    if (!err && !layer && image.channels != 3)
-        err = paramErr;
+    if (!err && got != n)
+        err = ioErr;
+    if (!err && !readBitmap(data, n, &image)) {
+        BytePixel *pixels = decodePhoto(data, n, &image);
+        free(data);
+        data = pixels;
+        if (!pixels)
+            err = paramErr;
+    }
     if (!err && layer && (image.w != base.w || image.h != base.h))
         err = -32000;
     if (err) {
@@ -267,7 +335,7 @@ static OSErr openBitmap(int layer) {
     }
     return noErr;
 }
-static OSErr saveBitmap(void) {
+static OSErr saveBitmap(int format) {
     LabOptions opt = {0};
     LabReply reply = {0};
     GrafPtr port;
@@ -276,10 +344,14 @@ static OSErr saveBitmap(void) {
     if (err)
         return err;
     opt.api.dialogOptionFlags |= 1UL;
-    LabPString(opt.api.savedFileName, "Edited.bmp");
-    LabPString(opt.api.windowTitle, "Save a new 24-bit BMP");
+    int jpg = format == SaveJPEG, bmp = format == SaveBMP;
+    LabPString(opt.api.savedFileName, jpg ? "Edited.jpg" : bmp ? "Edited.bmp" : "Edited.png");
+    OSType type = jpg ? 'JPEG' : bmp ? 'BMPf' : 'PNGf';
+    LabPString(opt.api.windowTitle, jpg   ? "Save JPEG on white"
+                                    : bmp ? "Save BMP on white"
+                                          : "Save PNG with transparency");
     GetPort(&port);
-    err = NavPutFile(NULL, &reply.api, &opt.api, NULL, 'BMPf', 'NPh9', NULL);
+    err = NavPutFile(NULL, &reply.api, &opt.api, NULL, type, 'NPh9', NULL);
     SetPort(port);
     if (err)
         return err;
@@ -287,13 +359,16 @@ static OSErr saveBitmap(void) {
           : reply.api.replacing  ? dupFNErr
                                  : LabSelection(&reply, &file);
     if (!err) {
-        LONGINT n = outputLength(base), count = n;
-        BytePixel *out = malloc(n);
+        EditState e = history[cursor];
+        int size = outputLength(base, e);
+        BytePixel *out = bmp ? malloc(size) : encodePhoto(base, over, e, jpg, &size);
+        LONGINT n = size, count = n;
         if (!out)
             err = memFullErr;
         else {
-            renderBMP(base, over, history[cursor], out);
-            err = FSpCreate(&file, 'NPh9', 'BMPf', smSystemScript);
+            if (bmp)
+                renderBMP(base, over, e, out);
+            err = FSpCreate(&file, 'NPh9', type, smSystemScript);
             if (!err) {
                 short ref;
                 err = FSpOpenDF(&file, fsWrPerm, &ref);
@@ -314,11 +389,11 @@ static OSErr saveBitmap(void) {
     NavDisposeReply(&reply.api);
     return err;
 }
-static int saveCopy(void) {
-    OSErr err = saveBitmap();
+static int saveCopy(int format) {
+    OSErr err = saveBitmap(format);
     if (!err)
         saved = history[cursor];
-    syncControls(!err ? "Saved a full-size BMP copy. Your original is unchanged."
+    syncControls(!err ? "Saved a full-resolution copy. Your original is unchanged."
                  : err == userCanceledErr ? "Save canceled."
                  : err == dupFNErr        ? "Choose a new name. Existing files are protected."
                                           : "Save failed. Check free memory and disk space.");
@@ -328,7 +403,7 @@ static int mayLeave(void) {
     if (!dirty())
         return 1;
     int answer = LabAskSave(filename);
-    return answer == LabDontSave || (answer == LabSaveFirst && saveCopy());
+    return answer == LabDontSave || (answer == LabSaveFirst && saveCopy(SaveImage));
 }
 int LabMayClose(int interactive) {
     if (busy)
@@ -355,19 +430,19 @@ static void change(int id) {
                          : err == -32000        ? "Layer must match the photo dimensions."
                          : err == memFullErr
                              ? "Not enough memory. Try a smaller image."
-                             : "Choose a 24-bit uncompressed BMP of up to 1,048,576 pixels.");
+                             : "Choose a JPEG, PNG or BMP of up to 1,048,576 pixels.");
             return;
         }
         before = 0;
         if (id == OpenBase) {
-            update("Adjust the photo or add a same-size BMP as a layer.");
+            update("Adjust the photo or add a same-size image as a layer.");
             return;
         }
         e.layer = 1;
         e.mode = over.channels == 4 ? 1 : 9;
         e.opacity = 100;
-    } else if (id == SaveImage) {
-        saveCopy();
+    } else if (id == SaveImage || id == SaveJPEG || id == SaveBMP) {
+        saveCopy(id);
         return;
     } else if (id == ShowBase) {
         before = !before;
@@ -385,6 +460,16 @@ static void change(int id) {
         e = initialEdit;
     else if (id == Dimmer || id == Brighter)
         e.light += id == Dimmer ? -10 : 10;
+    else if (id == TurnPhoto)
+        e.turns = (e.turns + (e.flip ? 3 : 1)) % 4;
+    else if (id == FlipPhoto)
+        e.flip = !e.flip;
+    else if (id == CropPhoto)
+        e.crop = (e.crop + 1) % 5;
+    else if (id == LessContrast || id == MoreContrast)
+        e.contrast += id == LessContrast ? -10 : 10;
+    else if (id == LessColor || id == MoreColor)
+        e.saturation += id == LessColor ? -10 : 10;
     else if (id == ToggleGray)
         e.gray = !e.gray;
     else if (id == RemoveImage)
@@ -408,7 +493,7 @@ static void change(int id) {
     history[++cursor] = e;
     last = cursor;
     before = 0;
-    update("Save Copy writes a full-size BMP. Command-Z undoes the last edit.");
+    update("Save PNG keeps transparency. JPEG and BMP use a white background.");
 }
 static void command(int id) {
     if (busy)
@@ -418,23 +503,42 @@ static void command(int id) {
     busy = 0;
 }
 int main(void) {
-    if (!LabBegin("NativePhoto", 596, 354, menu))
+    if (!LabBeginSized("NativePhoto", &windowWidth, &windowHeight, 596, 386, menu))
         return 1;
-    SetRect(&bounds, 0, 0, 400, 240);
+    extraX = windowWidth - 596;
+    extraY = windowHeight - 386;
+    viewWidth = 400 + extraX;
+    viewHeight = 240 + extraY;
+    SetRect(&bounds, 0, 0, viewWidth, viewHeight);
     if (NewGWorld(&preview, 32, &bounds, NULL, NULL, 0))
         return 1;
-    if (!LabButton(OpenBase, "Open BMP...", 12, 10, 110) ||
-        !LabButton(AddImage, "Add Layer...", 130, 10, 108) ||
-        !LabButton(SaveImage, "Save Copy...", 246, 10, 110) ||
-        !LabButton(UndoEdit, "Undo", 364, 10, 66) || !LabButton(RedoEdit, "Redo", 438, 10, 66) ||
-        !LabButton(ShowBase, "Original", 512, 10, 72) || !LabButton(Dimmer, "-", 428, 68, 74) ||
-        !LabButton(Brighter, "+", 510, 68, 74) ||
-        !LabButton(ToggleGray, "Grayscale", 428, 102, 156) ||
-        !LabButton(PrevMode, "Previous", 428, 185, 74) ||
-        !LabButton(NextMode, "Next", 510, 185, 74) || !LabButton(Fade, "-", 428, 246, 74) ||
-        !LabButton(Boost, "+", 510, 246, 74) || !LabButton(ResetEdit, "Reset", 428, 284, 156))
+    if (extraX && !LabButton(SaveBMP, "Save BMP...", 432, 414, 140))
         return 1;
-    syncControls("Open an uncompressed 24-bit BMP to begin.");
+    if (!LabButton(OpenBase, "Open Photo...", 12, 10, 110) ||
+        !LabButton(AddImage, "Add Layer...", 130, 10, 108) ||
+        !LabButton(SaveImage, "Save PNG...", 246, 10, 110) ||
+        !LabButton(UndoEdit, "Undo", 364 + extraX, 10, 66) ||
+        !LabButton(RedoEdit, "Redo", 438 + extraX, 10, 66) ||
+        !LabButton(ShowBase, "Original", 512 + extraX, 10, 72) ||
+        !LabButton(Dimmer, "-", 428 + extraX, 68, 74) ||
+        !LabButton(Brighter, "+", 510 + extraX, 68, 74) ||
+        !LabButton(LessContrast, "-", 428 + extraX, 121, 74) ||
+        !LabButton(MoreContrast, "+", 510 + extraX, 121, 74) ||
+        !LabButton(LessColor, "-", 428 + extraX, 174, 74) ||
+        !LabButton(MoreColor, "+", 510 + extraX, 174, 74) ||
+        !LabButton(PrevMode, "Previous", 428 + extraX, 245, 74) ||
+        !LabButton(NextMode, "Next", 510 + extraX, 245, 74) ||
+        !LabButton(Fade, "-", 428 + extraX, 302, 74) ||
+        !LabButton(Boost, "+", 510 + extraX, 302, 74) ||
+        !LabButton(TurnPhoto, "Rotate", 12, 318 + extraY, 72) ||
+        !LabButton(FlipPhoto, "Flip", 90, 318 + extraY, 56) ||
+        !LabButton(CropPhoto, "Crop Off", 152, 318 + extraY, 94) ||
+        !LabButton(ToggleGray, "Grayscale", 252, 318 + extraY, 100) ||
+        !LabButton(ResetEdit, "Reset", 358, 318 + extraY, 60) ||
+        !LabButton(SaveJPEG, "Save JPEG...", extraX ? 364 : 428, extraX ? 10 : 334,
+                   extraX ? 110 : 156))
+        return 1;
+    syncControls("Open a JPEG, PNG or BMP to begin. All edits run on this Mac.");
     LabRun((LabActions){.paint = drawEditor, .command = command});
     return 0;
 }

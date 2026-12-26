@@ -581,3 +581,11 @@ layer. Repeat with an odd-width image to exercise row padding.
    Reopen the saved image. The fitted view should match the edited preview.
 4. Make a change and cancel quitting. Try replacing the saved copy.
    Check its hash, undo the edit and quit. Verify original hashes.
+5. Repeat with a JPEG and transparent PNG on 640 × 480 and 800 × 600
+   desktops. Raise brightness, contrast and saturation by ten and lower
+   opacity to 90%. Compare the exports across desktops. Check the wider
+   histogram against the preview pixels, excluding the margins.
+6. Compare PNG and BMP pixels for the opaque composite. Measure JPEG
+   error against PNG. Rotate and flip a square crop and check its saved
+   pixels. Reopen a transparent PNG alone and verify an unedited PNG
+   export preserves RGBA. Reject a damaged PNG without losing the edit.

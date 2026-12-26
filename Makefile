@@ -185,6 +185,9 @@ first-app: doctor
 .PHONY: native-photo
 native-photo: doctor
 	@mkdir -p build/native-photo
+	python3 -B tools/native_photo_deps.py
+	cc -std=c11 -O2 -Wall -Wextra -Werror -Wno-unused-function -ffp-contract=off -isystem build/native-photo/stb tests/native_codec.c examples/NativePhoto/Codec.c examples/NativePhoto/port.c -lm -o build/native-photo/test-codec
+	build/native-photo/test-codec
 	docker run --rm --pull=never --platform linux/amd64 --network=none \
 		-v "$(CURDIR):/src:ro" -v "$(CURDIR)/build/native-photo:/src/build" \
 		-w /src "$(IMAGE)" sh -ec 'cmake -S . -B build -DBUILD_NATIVE_PHOTO=ON \

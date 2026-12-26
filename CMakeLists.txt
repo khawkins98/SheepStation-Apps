@@ -91,8 +91,9 @@ endif()
 option(BUILD_NATIVE_PHOTO "Build the standalone PowerPC photo editor" OFF)
 if(BUILD_NATIVE_PHOTO)
     add_application(NativePhoto examples/NativePhoto/NativePhoto.c
-                    examples/NativePhoto/port.c examples/NativePhoto/NativePhoto.r
+                    examples/NativePhoto/port.c examples/NativePhoto/Codec.c examples/NativePhoto/NativePhoto.r
                     TYPE APPL CREATOR NPh9)
+    target_include_directories(NativePhoto SYSTEM PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/stb")
     target_compile_options(NativePhoto PRIVATE -ffp-contract=off -fno-builtin-sqrt)
     target_link_libraries(NativePhoto SheepKit MathLib)
 endif()

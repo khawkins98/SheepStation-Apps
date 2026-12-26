@@ -1,10 +1,10 @@
 # NativePhoto
 
-Open, edit and save a bitmap entirely inside Mac OS 9.2.2. This standalone
+Open, edit and save a JPEG, PNG or BMP entirely inside Mac OS 9.2.2. This standalone
 PowerPC experiment uses QuickDraw and a C port of the
 [PhotoCraft 0.24.6 CPU compositor](https://github.com/storytold/photocraft/blob/3d66f4ef4448acd3ff969884df052d4b8cacf2f7/crates/color/src/blend.rs#L649).
-The application needs no helper, server or network. It has a 16 MiB
-preferred memory partition. Keep the [MIT notice](../examples/NativePhoto/LICENSE-MIT)
+The application needs no helper, server or network. It has a 32 MiB
+preferred memory partition (28 MiB minimum). Keep the [MIT notice](../examples/NativePhoto/LICENSE-MIT)
 with copies of the compositor.
 
 ## Build and try it
@@ -23,27 +23,33 @@ The build verifies the two forks and Finder metadata on
 writable disk. Present the demo disk as read-only media, copy NativePhoto
 to the guest desktop, eject the disk and launch the copy.
 
-1. Choose **Open BMP** (Command-O). Use an uncompressed Windows 24-bit BMP
-   with a 40-byte DIB header. Keep each side within 4096 pixels and the
-   image within 1,048,576 pixels. Both top-down and bottom-up rows work.
-2. Optionally choose **Add Layer** (Command-D) and select a second BMP
-   with the same dimensions. A 24-bit layer starts in Screen mode.
-   A 32-bit Windows V5 layer with standard BGRA bit masks starts in Normal
-   mode and preserves alpha during blending.
-3. Use **Previous** and **Next** to cycle 32 blend choices. Command-9 and
-   Command-0 change opacity by ten percentage points. Command-1 and
-   Command-2 change brightness by ten channel values. Command-G toggles
-   grayscale. Brightness and grayscale apply after compositing.
-4. Toggle **Original** and **Edited** with Command-B. The preview fits
-   within 400 × 240 pixels. Use Command-Z and Command-Y to undo and redo
-   up to 32 changes. Reset restores the base. Adding a replacement after
-   removing a layer starts a fresh history to free its old image data.
-5. Choose **Save Copy** (Command-S) and give the file a new name ending
-   in `.bmp`. The app saves the full-size edited pixels even when Original
-   is visible. Reopen the copy to verify it. Existing files are protected.
+The first NativePhoto build downloads two public-domain
+[stb headers](https://github.com/nothings/stb/tree/21866938dc8288aec83f31bb02e655a0d3847cd7).
+The build checks their SHA-256 digests, caches them under
+`build/native-photo/stb` and runs the host codec tests before cross-compilation.
 
-The output is a flat 24-bit bitmap. Keep the originals for later edits.
-Layer controls, profiles, source metadata and history are omitted.
-This experiment has no JPEG or PNG codec, painting tools or project file.
-The generic compositor includes group and dissolve fallbacks. Those two
-entries are excluded from the user interface.
+1. Choose **Open Photo** (Command-O). Use a JPEG, PNG, uncompressed Windows
+   24-bit BMP or V5 BGRA bitmap. Keep each side within 4096 pixels, the
+   image within 1,048,576 pixels and the file within 4,210,688 bytes.
+2. Choose **Add Layer** (Command-D) to add a second image of the same
+   dimensions. A layer with an alpha channel starts in Normal mode.
+   Other layers start in Screen mode. Use **Previous** and **Next** to
+   cycle 32 blend choices. Command-9 and Command-0 adjust opacity by 10%.
+3. Use Command-1/2 for brightness, Command-3/4 for contrast, Command-5/6
+   for saturation and Command-G for grayscale. Command-J rotates right,
+   Command-F flips horizontally and Command-K cycles centered crops
+   (square, 4:3, 3:2, 16:9 and off).
+4. Compare with **Original** (Command-B). The 400 × 240 preview expands
+   to 560 × 336 on larger desktops. The histogram shows the luminance
+   of visible image samples, excluding padding. Command-Z and Command-Y
+   undo and redo up to 32 changes. Reset restores the base. Replacing
+   a removed layer clears history to free the previous layer's memory.
+5. Save a new copy as PNG (Command-S), JPEG (Command-C) or BMP (Command-M).
+   Even in Original view the app exports the edits at full resolution
+   within the crop. Reopen the copy to verify it. Existing files are protected.
+
+PNG preserves transparency and uses stored DEFLATE blocks to limit heap
+use, so files can be large. JPEG and BMP flatten onto white. Keep originals
+for later edits. Export omits profiles, metadata, layers and history.
+The editor uses 8-bit channels and ignores EXIF orientation. It has no
+painting tools or project file.
