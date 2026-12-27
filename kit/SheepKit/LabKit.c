@@ -144,7 +144,8 @@ int LabBeginSized(const char *title,short *width,short *height,short smallW,shor
 #ifdef LAB_PALETTE
  /* Initialize the floating layer before the first document joins the
     window list. Otherwise selecting it can bury a precreated palette. */
- extern pascal void InitFloatingWindows(void);
+ /* OSStatus is a signed 32-bit result in this pinned interface. */
+ extern pascal LONGINT InitFloatingWindows(void);
  InitFloatingWindows();
 #endif
  window=NewCWindow(NULL,&r,s,false,noGrowDocProc,(WindowPtr)-1L,true,0);

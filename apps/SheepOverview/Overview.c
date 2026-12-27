@@ -4,9 +4,9 @@
 #include "Family.h"
 #include "Selection.h"
 #include <stdio.h>
-extern pascal LONGINT GetIconRefFromFile(const FSSpec*,void**,short*);
-extern pascal LONGINT ReleaseIconRef(void*);
-extern pascal LONGINT PlotIconRef(const Rect*,short,short,UInt32,void*);
+extern pascal OSErr GetIconRefFromFile(const FSSpec*,void**,short*);
+extern pascal OSErr ReleaseIconRef(void*);
+extern pascal OSErr PlotIconRef(const Rect*,short,short,UInt32,void*);
 
 enum {Refresh=1,Previous,Next,Switch,Page=6,MaxApps=128,Providers=2,Width=584,Height=351};
 enum {Columns=3,Left=16,Top=55,PitchX=186,PitchY=108,CardW=178,CardH=99};

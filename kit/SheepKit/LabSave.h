@@ -10,6 +10,24 @@ extern "C" {
 pascal OSErr NavGetDefaultDialogOptions(NavDialogOptions *);
 typedef union { NavDialogOptions api; unsigned char storage[2048]; } LabOptions;
 typedef union { NavReplyRecord api; unsigned char storage[256]; } LabReply;
+/* Check every Navigation caller, including C++ and indirect users. */
+#include <stddef.h>
+#ifdef __cplusplus
+#define LAB_ABI_ASSERT static_assert
+#else
+#define LAB_ABI_ASSERT _Static_assert
+#endif
+LAB_ABI_ASSERT(sizeof(Point)==4 && offsetof(Point,h)==2,"Point layout");
+LAB_ABI_ASSERT(sizeof(LabOptions)==2048 && sizeof(LabReply)==256,"Navigation storage");
+LAB_ABI_ASSERT(offsetof(NavDialogOptions,dialogOptionFlags)==2 &&
+               offsetof(NavDialogOptions,windowTitle)==266 &&
+               offsetof(NavDialogOptions,savedFileName)==1034 &&
+               offsetof(NavDialogOptions,popupExtension)==1550,"Options layout");
+LAB_ABI_ASSERT(offsetof(NavReplyRecord,validRecord)==2 &&
+               offsetof(NavReplyRecord,selection)==6 &&
+               offsetof(NavReplyRecord,keyScript)==14 &&
+               offsetof(NavReplyRecord,fileTranslation)==16,"Reply layout");
+#undef LAB_ABI_ASSERT
 static void LabPString(Str255 dst,const char *s){
  size_t n=strlen(s);if(n>255)n=255;dst[0]=(unsigned char)n;memcpy(dst+1,s,n);
 }

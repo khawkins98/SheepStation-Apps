@@ -10,14 +10,3 @@
 #undef TEGetPoint
 extern pascal Point TEGetPoint(INTEGER,TEHandle);
 #include "LabSave.h"
-#include <stddef.h>
-_Static_assert(sizeof(Point)==4 && offsetof(Point,h)==2,"Point layout");
-_Static_assert(sizeof(LabOptions)==2048 && sizeof(LabReply)==256,"Navigation storage");
-_Static_assert(offsetof(NavDialogOptions,dialogOptionFlags)==2 &&
-               offsetof(NavDialogOptions,windowTitle)==266 &&
-               offsetof(NavDialogOptions,savedFileName)==1034 &&
-               offsetof(NavDialogOptions,popupExtension)==1550,"Options layout");
-_Static_assert(offsetof(NavReplyRecord,validRecord)==2 &&
-               offsetof(NavReplyRecord,selection)==6 &&
-               offsetof(NavReplyRecord,keyScript)==14 &&
-               offsetof(NavReplyRecord,fileTranslation)==16,"Reply layout");

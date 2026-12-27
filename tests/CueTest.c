@@ -6,7 +6,7 @@
 /* Inside Macintosh, Interapplication Communication ch.10. Multiversal omits
    these declarations; AppleScriptLib supplies the classic CFM entry points. */
 extern pascal ComponentInstance OpenDefaultComponent(OSType, OSType);
-extern pascal long CloseComponent(ComponentInstance);
+extern pascal OSErr CloseComponent(ComponentInstance);
 extern pascal long OSALoad(ComponentInstance, const AEDesc *, long, long *);
 extern pascal long OSAExecute(ComponentInstance, long, long, long, long *);
 extern pascal long OSADisplay(ComponentInstance, long, DescType, long,
