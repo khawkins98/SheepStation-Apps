@@ -1,7 +1,9 @@
-#include "ToolboxPPC.h"
 #include "LabKit.h"
 #include "Platinum.h"
 #include "Watch.h"
+/* AppearanceLib 1.1+ and InterfaceLib exports already linked via LabKit. */
+extern pascal OSErr GetFrontProcess(ProcessSerialNumber *);
+extern pascal LONGINT SetThemeCursor(UInt32);
 #define fill boxFill
 #define textColor LabText
 #define surfaceColor LabSurface
@@ -81,7 +83,26 @@ static void playEffect(void){
         silence();soundMuted=1;
     }
 }
-static int lastX=-1,lastY=-1;
+static int lastX=-1,lastY=-1,crossOn;
+static int isSelfFront(void){
+    ProcessSerialNumber me={0,kCurrentProcess},front;
+    Boolean same=false;
+    return !GetFrontProcess(&front)&&!SameProcess(&me,&front,&same)&&same;
+}
+static int appFront(void){
+    return LabDocumentFront()&&isSelfFront();
+}
+static void setCrossCursor(int want){
+    if(!appFront()){crossOn=0;return;}
+    if(want==crossOn)return;
+    crossOn=want;
+    if(SetThemeCursor(want?5u:0u)){
+        if(want){
+            CursHandle h=GetCursor(crossCursor);
+            if(h)SetCursor(*h);
+        }else SetCursor(&qd.arrow);
+    }
+}
 static void syncGame(void){
     LabTitle(Advance,advanceText());
     for(int i=Advance;i<=Guide;i++)LabEnable(i,enabled(i));
@@ -89,6 +110,7 @@ static void syncGame(void){
         played=effectNumber;playEffect();effectAt=TickCount();
     }else if(!flash||soundMuted)silence();
     LabTitle(ToggleSound,soundText());
+    if(overlay||game.phase>=Report)setCrossCursor(0);
     LabRefresh();
 }
 static void command(int id){act(id,TickCount());syncGame();}
@@ -102,7 +124,10 @@ static unsigned idle(void){
         else if(previous!=flash)LabInvalidate(X0,Y0,BW,BH);
         if(!flash)silence();
     }
-    if(!LabDocumentFront()||overlay||game.phase>=Report)return flash?1:12;
+    if(!appFront()||overlay||game.phase>=Report){
+        setCrossCursor(0);
+        return flash?1:12;
+    }
     unsigned now=TickCount();
     if(now-seaClock>=8){
         seaClock=now;
@@ -110,6 +135,9 @@ static unsigned idle(void){
         if(launchReady())LabInvalidate(452,225,160,31);
     }
     Point p;GetMouse(&p);
+    int over=p.h>=X0&&p.h<X0+BW&&p.v>=Y0&&p.v<Y0+BH;
+    int canAct=game.phase==Build?game.placed<2:game.phase==Signal&&game.shots>0;
+    setCrossCursor(over&&canAct);
     int x=p.h<X0?-1:(p.h-X0)/Tile,y=p.v<Y0?-1:(p.v-Y0)/Tile;
     if(x!=lastX||y!=lastY){
         lastX=x;lastY=y;
@@ -135,6 +163,7 @@ int main(void){
     if(!LabButton(ToggleSound,soundText(),456,316,152))return 1;
     makeSounds();start(TickCount());syncGame();
     LabRun((LabActions){paintWindow,command,click,key,idle});
+    if(crossOn&&isSelfFront()){crossOn=0;if(SetThemeCursor(0u))SetCursor(&qd.arrow);}
     if(chartWorld)DisposeGWorld(chartWorld);
     silence();
     return 0;
