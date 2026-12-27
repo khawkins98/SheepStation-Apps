@@ -52,6 +52,11 @@ int LabEditCommands(const LabItem *items,int (*available)(int id));
 void LabEditHandler(int (*handler)(int item));
 unsigned LabModifiers(void);
 void LabInvalidate(int x,int y,int w,int h);
+/* Apply the active dialog brush to the current port around Control Manager
+   calls so Appearance CDEFs do not erase with default whiteColor. */
+struct RGBColor;
+void LabThemeBackground(struct RGBColor *saved);
+void LabRestoreBackground(const struct RGBColor *saved);
 unsigned long LabSurface(void);
 unsigned long LabText(void);
 #ifdef LAB_PALETTE

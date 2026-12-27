@@ -12,6 +12,12 @@ static inline int LabPaletteHit(WindowPtr w,ControlHandle button,Point p){
  if(!button)return 0;
  ControlHandle hit=NULL;
  SetPort(w);
- int clicked=FindControl(p,w,&hit)&&hit==button&&TrackControl(button,p,NULL);
+ int clicked=0;
+ if(FindControl(p,w,&hit)&&hit==button){
+  RGBColor savedBg;
+  LabThemeBackground(&savedBg);
+  clicked=TrackControl(button,p,NULL);
+  LabRestoreBackground(&savedBg);
+ }
  SetPort(LabWindow());return clicked;
 }
