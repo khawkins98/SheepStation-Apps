@@ -299,6 +299,15 @@ Onyx, recording any unexpected difference in behavior as well as appearance.
 
 These are review criteria. Existing apps vary in how far they meet them.
 
+`SetThemeWindowBackground` paints the window erase area but leaves the
+GrafPort's `bkColor` at default `whiteColor` (`#FFFFFF`). Classic Appearance
+Manager CDEFs (checkboxes, sliders, popups and tabs) erase their control
+bounds with the current port background during draw, track, title, value,
+visibility and hilite calls, leaving white boxes behind controls on themed
+windows. Wrap custom Control Manager calls with `LabThemeBackground` and
+`LabRestoreBackground` from [LabKit](../kit/SheepKit/LabKit.h). LabKit
+already wraps its own control operations and `LabPaletteHit`.
+
 ## Checks worth doing by hand
 
 ### A button should let you change your mind

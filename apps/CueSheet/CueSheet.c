@@ -426,10 +426,6 @@ static void draw(void){
  else if(channel){
   label(85,405,"Live file");clipped(136,405,W-148,show[playing].path);
  }else label(85,405,"Select a row to arm a cue. Go plays it once.");
- /* Restore the window brush for the Control Manager checkbox. */
- unsigned long bg=LabSurface();
- RGBColor surface={(bg>>16)*257,((bg>>8)&255)*257,(bg&255)*257};
- RGBBackColor(&surface);
 }
 static unsigned idle(void){
  if(front&&editing){style();TEIdle(text);}
