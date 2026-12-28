@@ -2,7 +2,7 @@ import tempfile, shutil, sys
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'tools'))
 from verify import verify
-from catalog import inventory
+from catalog import date_fields, inventory
 from disc_dates import compare_disc
 from volume_icons import root_flags_offset
 
@@ -32,6 +32,20 @@ def check_dates(image):
             raise RuntimeError(f'Accepted non-date difference at byte {pos}')
         copy[pos] ^= 1
     print('Rejected partition, volume, Finder, backup date, fork and trailing changes')
+    for offset, kind in date_fields(image[volume:]).items():
+        if kind != 'empty directory copy':
+            continue
+        # A stale timestamp may vary between builds but must still match its source.
+        bad = bytearray(image)
+        bad[volume+offset] ^= 1
+        try:
+            compare_disc(image, bad)
+        except ValueError as exc:
+            if str(exc) != 'HFS date field layout changed':
+                raise
+        else:
+            raise RuntimeError('Accepted unrelated bytes in catalog slack')
+        print('Rejected a stale date inconsistent with its directory')
 
 
 check_dates(Path('out/CueSheet.dsk').read_bytes())
