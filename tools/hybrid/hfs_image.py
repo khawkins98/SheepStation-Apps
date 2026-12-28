@@ -57,6 +57,8 @@ def build_multi_app_hfs_disc(
     output_dsk: Path,
     *,
     volume_label: str,
+    expected_minor: int | None = None,
+    require_signed: bool = False,
 ) -> dict:
     """Build and verify a wrapped classic HFS .dsk image containing one or more hybrid APPLs."""
     if not apps:
@@ -116,7 +118,12 @@ def build_multi_app_hfs_disc(
         if set(files) != seen_names:
             raise ValueError(f"Unexpected HFS root inventory: {sorted(files)} (expected {sorted(seen_names)})")
         app_infos = {
-            app_name: verify_hfs_disc(wrapped, app_name=app_name)
+            app_name: verify_hfs_disc(
+                wrapped,
+                app_name=app_name,
+                expected_minor=expected_minor,
+                require_signed=require_signed,
+            )
             for app_name, _ in apps
         }
         tmp_out = Path(work) / output_dsk.name
@@ -138,12 +145,16 @@ def build_hfs_disc(
     *,
     app_name: str,
     volume_label: str,
+    expected_minor: int | None = None,
+    require_signed: bool = False,
 ) -> dict:
     """Build and verify a wrapped classic HFS .dsk image containing a single hybrid APPL."""
     result = build_multi_app_hfs_disc(
         [(app_name, macbinary_bytes)],
         output_dsk,
         volume_label=volume_label,
+        expected_minor=expected_minor,
+        require_signed=require_signed,
     )
     info = dict(result["apps"][app_name])
     info["dsk_path"] = str(output_dsk)
