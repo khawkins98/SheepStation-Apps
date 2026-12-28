@@ -1456,7 +1456,7 @@ if (typeof ex.sh_render_surface !== "function") {{
         if kind == "ok":
             s.surface.pixels = out
             s.surface.seq += 1
-            return ok_reply(0, request_id, s.surface.seq, 0)
+            return ok_reply(0, request_id, s.surface.surface_gen, 0)
         code = out[0] if (kind == "error" and out) else (ERR_TIMEOUT if kind == "timeout" else ERR_WORKER_TRAP)
         self._set_diag(s, code, f"sh_render_surface failed: {kind}")
         return err_reply(code)
@@ -1500,7 +1500,7 @@ if (typeof ex.sh_render_surface !== "function") {{
         raw = msg.encode("utf-8")[:out_cap]
         if raw and not mem.write_checked(out_addr, raw):
             return err_reply(ERR_FORBIDDEN_MEM)
-        return ok_reply(0, code, len(raw), 0)
+        return ok_reply(0, len(raw), code, 0)
 
     def _handle_close(self, s: _SessionState, payload: bytes) -> tuple[int, int, int, int]:
         if len(payload) != 0:

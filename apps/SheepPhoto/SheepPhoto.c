@@ -319,6 +319,7 @@ static void format_hybrid_err(char *out, size_t cap, const char *prefix, uint16_
     char diag[SH_MAX_DIAG_ERR_BYTES];
     uint32_t diag_len = 0u;
     uint16_t diag_code = 0u;
+    memset(diag, 0, sizeof(diag));
     if (!out || cap == 0u) return;
     if (s_hybrid.proto_minor >= SH_PROTO_V11_MINOR &&
         s_hybrid.boot_epoch != 0u &&
@@ -337,11 +338,14 @@ static void format_hybrid_err(char *out, size_t cap, const char *prefix, uint16_
 
 static void clamp_surface_dims(const SpDocWindow *dw, uint32_t *out_w, uint32_t *out_h)
 {
-    uint32_t w = (dw && dw->canvas_w > 0) ? (uint32_t)dw->canvas_w : 1u;
-    uint32_t h = (dw && dw->canvas_h > 0) ? (uint32_t)dw->canvas_h : 1u;
-    /* Respect both SheepHybridCanvas (<= 4095 x 0x7FFF) and engine surface cap (<= 2048). */
-    if (w > 2048u) w = 2048u;
-    if (h > 2048u) h = 2048u;
+    uint32_t w = (dw && dw->canvas_w > 0) ? (uint32_t)dw->canvas_w : 16u;
+    uint32_t h = (dw && dw->canvas_h > 0) ? (uint32_t)dw->canvas_h : 16u;
+    /* Match host NS_HYBRID_SURFACE_{MIN,MAX}_{W,H} ([16..1600] x [16..1200])
+       so tiny or oversized windows never cause silent out_w/out_h mismatches. */
+    if (w < 16u) w = 16u;
+    if (h < 16u) h = 16u;
+    if (w > 1600u) w = 1600u;
+    if (h > 1200u) h = 1200u;
     if (out_w) *out_w = w;
     if (out_h) *out_h = h;
 }
@@ -5193,6 +5197,7 @@ static unsigned handle_sel_outline_reply(uint32_t doc_rev, const uint8_t *data, 
         sp_sync_broker_rev(&rdw->engine_rev, s_active_doc_handle_req, doc_rev);
         (void)sp_wire_parse_selection_outline((const char *)data, (size_t)byte_len, &rdw->sel_outline);
         sp_docwin_inval_canvas_mac(rdw);
+        sp_docwin_inval_status_mac(rdw);
     }
     s_engine_phase = SP_EP_READY;
     return 1u;

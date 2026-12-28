@@ -510,8 +510,8 @@ static int fake_trap(void *user, const uint8_t *pstr, uint32_t regs[4])
             if (e->last_diag_dst && mlen > 0u) {
                 memcpy(e->last_diag_dst, e->diag_msg, mlen);
             }
-            regs[1] = e->diag_code;
-            regs[2] = mlen;
+            regs[1] = mlen;
+            regs[2] = e->diag_code;
             return 1;
         }
         default:
@@ -1325,6 +1325,19 @@ int main(void)
             assert(diag_len == sizeof(small_diag) - 1u);
             assert(strlen(small_diag) == diag_len);
             assert(strcmp(small_diag, "Surface") == 0);
+        }
+
+        /* Anti-swap check: bytes_written (12) != last_err_code (7). */
+        {
+            char distinct_diag[32];
+            memset(distinct_diag, 0x5A, sizeof(distinct_diag));
+            env.diag_code = 7u;
+            snprintf(env.diag_msg, sizeof(env.diag_msg), "Twelve bytes");
+            env.last_diag_dst = distinct_diag;
+            assert(SheepHybridGetLastError(&s, &tr, distinct_diag, sizeof(distinct_diag), &diag_len, &diag_code) == 1);
+            assert(diag_len == 12u);
+            assert(diag_code == 7u);
+            assert(strcmp(distinct_diag, "Twelve bytes") == 0);
         }
 
         /* Surface open, render, acquire (strided rowbytes), unchanged seq, NO_DATA, and validation. */
