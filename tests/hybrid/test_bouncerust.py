@@ -16,6 +16,7 @@ from examples.BounceRust.build_wasm import build_bounce_wasm, has_wasm32_rustc
 from tests.hybrid.sim_host import (
     DEFAULT_JSC_PATH,
     ERR_NO_DATA,
+    ERR_STALE_SESSION,
     EVT_OPEN_READY,
     FEAT_SURFACE,
     GuestMemory,
@@ -240,8 +241,9 @@ class BounceRustTests(unittest.TestCase):
                     mem,
                 )
                 self.assertEqual(rep[0] & 0xFFFF8000, REPLY_OK_TAG)
-
-                # Acquire frame 1 into strided buffer
+                self.assertEqual(rep[1], 8)
+                self.assertEqual(rep[2], surf_gen)
+                self.assertEqual(rep[3], 0)
                 dst_addr = 0x00110000
                 packed_wh = (w << 16) | h
                 rep = host.handle(
@@ -299,6 +301,9 @@ class BounceRustTests(unittest.TestCase):
                     mem,
                 )
                 self.assertEqual(rep[0] & 0xFFFF8000, REPLY_OK_TAG)
+                self.assertEqual(rep[1], 11)
+                self.assertEqual(rep[2], surf_gen)
+                self.assertEqual(rep[3], 0)
                 rep = host.handle(
                     encode_frame(
                         OP_SURFACE_ACQUIRE,
@@ -350,9 +355,34 @@ class BounceRustTests(unittest.TestCase):
                     mem,
                 )
                 self.assertEqual(rep[0] & 0xFFFF8000, REPLY_OK_TAG)
-                msg = mem.read(0x00104000, rep[2])
-                assert msg is not None and len(msg) > 0
+                self.assertEqual(rep[2], ERR_STALE_SESSION)
+                self.assertEqual(rep[3], 0)
+                msg = mem.read(0x00104000, rep[1])
+                assert msg is not None and len(msg) == rep[1] and len(msg) > 0
+                self.assertNotEqual(rep[1], rep[2])
+                self.assertIn(b"Stale", msg)
                 self.assertNotEqual(rep[0], REPLY_OK_TAG | ERR_NO_DATA)
+
+                # Anti-swap check: bytes_written (12) != last_err_code (7).
+                host._set_diag(host._sessions[sid], 7, "Twelve bytes")
+                rep = host.handle(
+                    encode_frame(
+                        OP_GET_LAST_ERROR,
+                        proto_major=1,
+                        proto_minor=1,
+                        boot_epoch=epoch,
+                        session_id=sid,
+                        session_gen=sgen,
+                        request_id=15,
+                        payload=struct.pack(">II", 0x00104000, 256),
+                    ),
+                    mem,
+                )
+                self.assertEqual(rep[0] & 0xFFFF8000, REPLY_OK_TAG)
+                self.assertEqual(rep[1], 12)
+                self.assertEqual(rep[2], 7)
+                self.assertEqual(rep[3], 0)
+                self.assertEqual(mem.read(0x00104000, 12), b"Twelve bytes")
             finally:
                 host.close()
 

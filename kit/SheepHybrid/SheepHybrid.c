@@ -1819,14 +1819,15 @@ int SheepHybridGetLastError(
         s->last_err_code = rep.is_error ? rep.code : SH_ERR_INTERNAL;
         return 0;
     }
-    n = (rep.d2 > cap) ? cap : rep.d2;
+    /* Contract v1.1 OP_GET_LAST_ERROR reply: d0=OK, d1=bytes_written, d2=last_err_code, d3=0. */
+    n = (rep.d1 > cap) ? cap : rep.d1;
     if (out_cap > 0u && n >= out_cap) {
         n = out_cap - 1u;
     }
     if (cap > 0u && out_buf) {
         out_buf[n] = '\0';
     }
-    if (out_code) *out_code = (uint16_t)(rep.d1 & 0xFFFFu);
+    if (out_code) *out_code = (uint16_t)(rep.d2 & 0xFFFFu);
     if (out_len) *out_len = n;
     return 1;
 }
