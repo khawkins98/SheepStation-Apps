@@ -8,9 +8,11 @@ on:
 permissions:
   contents: read
 
-# Only superseded pull request builds can cancel one another.
+# Group new PR runs together. Retrying an old run must leave the current build alone.
 concurrency:
-  group: portable-suite-${{ github.run_attempt == 1 && github.event.pull_request.number || github.run_id }}
+  group: >-
+    portable-suite-${{ github.event_name == 'pull_request' && github.run_attempt == 1
+    && format('pr-{0}', github.event.number) || format('run-{0}', github.run_id) }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
