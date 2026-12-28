@@ -180,3 +180,29 @@ first-app: doctor
 		-DCMAKE_TOOLCHAIN_FILE=/Retro68-build/toolchain/powerpc-apple-macos/cmake/retroppc.toolchain.cmake \
 		-DCMAKE_BUILD_TYPE=Release && cmake --build build --parallel 2 --target SheepCount_APPL'
 	python3 -B tools/first_app.py
+
+.PHONY: test-hybrid hybrid-app hybrid-sdk-snapshot
+test-hybrid:
+	@mkdir -p build/hybrid
+	cc -std=c11 -Wall -Wextra -Werror -Ikit/SheepHybrid kit/SheepHybrid/SheepHybrid.c tests/hybrid/test_sheephybrid.c -o build/hybrid/test_sheephybrid
+	build/hybrid/test_sheephybrid
+	python3 -B -m unittest -v tests/hybrid/test_pack_verify.py
+	python3 -B -m unittest -v tests/hybrid/test_contract_snapshot_v10.py
+	python3 -B -m unittest -v tests/hybrid/test_sim_host_v10.py
+	python3 -B -m unittest -v tests/hybrid/test_tonecheck.py
+	python3 -B -m unittest -v tests/hybrid/test_typecheck.py
+
+hybrid-app: doctor
+	@test -n "$(APP)" || { echo "Usage: make hybrid-app APP=<Name> [PAYLOAD=...] [SIGN_KEY=... PUBLISHER_ID=...]"; exit 1; }
+	python3 -B tools/hybrid/build_app.py "$(APP)" \
+		$(if $(PAYLOAD),--payload "$(PAYLOAD)") \
+		$(if $(PACKAGE_ID),--package-id "$(PACKAGE_ID)") \
+		$(if $(APP_VERSION),--app-version "$(APP_VERSION)") \
+		$(if $(OPT_FEATURES),--optional-features "$(OPT_FEATURES)") \
+		$(if $(MEM_MIB),--requested-mem-mib "$(MEM_MIB)") \
+		$(if $(VARIANT),--variant "$(VARIANT)") \
+		$(if $(SIGN_KEY),--sign-key "$(SIGN_KEY)") \
+		$(if $(PUBLISHER_ID),--publisher-id "$(PUBLISHER_ID)")
+
+hybrid-sdk-snapshot:
+	python3 -B tools/hybrid/export_sdk.py
