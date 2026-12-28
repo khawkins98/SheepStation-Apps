@@ -58,6 +58,16 @@ For each appearance use a separate writable Mac OS 9.2.2 clone. Record guest ver
 
 Check keyboard navigation, disabled controls, long names, narrow layouts and custom content under each appearance. Quit normally, confirm guest shutdown and review error transitions. Recheck the input image digest.
 
+### SheepEdit replacement saves
+
+Use disposable plain-text fixtures. Open one, change its text and lock the
+original in Finder. Save must fail, preserve the original bytes and leave
+the edited document modified. Cancel an overwrite choice and check the same
+state. Unlock the original and retry; after shutdown verify the saved bytes.
+Check a destination already held open for writing separately. Host doubles
+cover denied exclusive access and close failures after exchange; those do
+not establish every filesystem or concurrent-writer behavior.
+
 ### Failure and recovery checks
 
 Choose the failure you need to reproduce. Each guide includes the retry

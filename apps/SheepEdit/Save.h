@@ -84,17 +84,28 @@ static OSErr publishText(FSSpec *f,int replacing,int direct,int length){
  if(!e)e=readSource(&temp,scratch,&written);
  if(!e&&(written!=length||memcmp(text,scratch,length)||!ownTemp(&temp,tempID)))e=ioErr;
  if(!e&&replacing){
-  e=inspectTarget(f,direct,&now,2);
+  /* TN1041: exchange ignores Finder locks. Hold exclusive write access
+     to both files through publication; never use exchange as a bypass.
+     https://leopard-adc.pepas.com/technotes/tn/tn1041.html */
+  short stagedRef=0,targetRef=0;
+  e=FSpOpenDF(&temp,fsRdWrPerm,&stagedRef);
+  if(!e)e=FSpOpenDF(f,fsRdWrPerm,&targetRef);
+  if(!e)e=inspectTarget(f,direct,&now,2);
   if(!e&&(now.hFileInfo.ioDirID!=old.hFileInfo.ioDirID||
           now.hFileInfo.ioFlMdDat!=old.hFileInfo.ioFlMdDat||!sameMetadata(&old,&now)))e=StaleSource;
   if(!e&&!ownTemp(&temp,tempID))e=StaleSource;
-  if(!e)e=FSpExchangeFiles(&temp,f);
-  if(!e){
-   /* An external writer can still win the interval between inspection
-      and exchange. Never discard such a write as our temporary file. */
+  int exchanged=0;
+  if(!e){e=FSpExchangeFiles(&temp,f);exchanged=!e;}
+  /* References follow the exchanged contents. Close both without using
+     either by name, and retain the displaced file if a close fails. */
+  e=closeRef(&targetRef,e);
+  e=closeRef(&stagedRef,e);
+  if(exchanged){
+   /* Verify both published and displaced bytes before deleting the
+      backup. Exclusive opens do not replace these identity checks. */
    CInfoPBRec displaced;
    LONGINT n=0;
-   if(readSource(f,scratch,&n)||n!=length||memcmp(scratch,text,n)||
+   if(e||readSource(f,scratch,&n)||n!=length||memcmp(scratch,text,n)||
       fileInfo(&temp,&displaced)||is_directory(&displaced)||
       displaced.hFileInfo.ioDirID!=tempID||displaced.hFileInfo.ioFlRLgLen||
       readSource(&temp,scratch,&n)||n!=initialLength||memcmp(scratch,initialTarget,n)||

@@ -1,5 +1,5 @@
-/* A File Manager double for replacement saves. Only the staged file may
-   ever be opened for writing, including on volumes without exchange. */
+/* A File Manager double for replacement saves. Only the staged file is written; replacement requires exclusive opens
+   of both files, including on volumes without exchange. */
 #include <assert.h>
 #include <stdbool.h>
 #include <stdio.h>
@@ -9,18 +9,26 @@ typedef int OSErr,LONGINT;
 typedef struct {short vRefNum;long parID;unsigned char name[64];} FSSpec;
 typedef struct {int fdType,fdCreator,fdFlags;} FInfo;
 typedef struct {struct {int ioDirID,ioFlMdDat,ioFlRLgLen;FInfo ioFlFndrInfo;} hFileInfo;} CInfoPBRec;
-enum {fsRdPerm=1,fsWrPerm,ioErr=-36,paramErr=-50,dupFNErr=-48};
+enum {fsRdPerm=1,fsWrPerm,fsRdWrPerm,ioErr=-36,paramErr=-50,dupFNErr=-48};
 enum {Document=1,Other,Temp};
 static char files[4][32]={"","a\r\n","old",""};
 static char text[DocCap+1]="new",scratch[DocCap+1];
 static int hasTemp,resource,race,exchangeError,exchanges,changedTemp;
+static int denyTarget,denyTemp,exclusive[4],exclusiveCloses,closeError;
+static OSErr closeRef(short *ref,OSErr error){
+ if(!*ref)return error;
+ int id=*ref;*ref=0;
+ if(id>4){id-=4;assert(exclusive[id]);}
+ else return error;
+ if(exclusive[id]){exclusive[id]=0;exclusiveCloses++;if(closeError&&!error)error=ioErr;}
+ return error;
+}
 #define LabRenameCommand(i,s) ((void)(s))
 #define LabEnable(i,b) ((void)(b))
 #define EqualString(a,b,c,d) (!memcmp(a,b,(a)[0]+1))
 #define is_directory(pb) false
 #define sameMetadata(a,b) true
 #define TickCount() 42
-#define closeRef(r,e) (e)
 #define FSpRename(f,n) (assert(0),ioErr)
 static int slot(FSSpec *f){
  if(f->name[1]=='A')return Document;
@@ -42,7 +50,12 @@ static OSErr create(FSSpec *f,int creator){
 #define FSpDelete(f) (assert(hasTemp&&slot(f)==Temp),hasTemp=0)
 static OSErr FSpOpenDF(FSSpec *f,int mode,short *ref){
  *ref=slot(f);
- assert(mode==fsRdPerm||(*ref==Temp&&hasTemp));
+ if(mode==fsRdWrPerm){
+  if((*ref==Temp&&denyTemp)||(*ref!=Temp&&denyTarget)){
+   OSErr error=*ref==Temp?-54:denyTarget;*ref=0;return error;
+  }
+  assert(!exclusive[*ref]);exclusive[*ref]=1;*ref+=4;
+ }else assert(mode==fsRdPerm||(*ref==Temp&&hasTemp));
  return 0;
 }
 static OSErr GetEOF(short ref,LONGINT *n){*n=strlen(files[ref]);return 0;}
@@ -59,6 +72,7 @@ static OSErr writeExact(short ref,const char *s,int n){
 }
 static OSErr FSpExchangeFiles(FSSpec *tmp,FSSpec *dst){
  assert(slot(tmp)==Temp&&hasTemp);
+ assert(exclusive[Temp]&&exclusive[slot(dst)]);
  exchanges++;
  if(exchangeError)return exchangeError;
  if(race==3)strcpy(files[slot(dst)],"alt");
@@ -91,6 +105,18 @@ int main(void){
  assert(publishText(&a,1,1,3)==ioErr&&!strcmp(files[Document],"a\r\n"));
  assert(!hasTemp&&exchanges==1);
  exchangeError=0;
+ int beforeExchanges=exchanges,closed=exclusiveCloses;
+ denyTarget=-45; /* Locked target: exchange itself ignores its lock. */
+ assert(publishText(&a,1,1,3)==-45&&!strcmp(files[Document],"a\r\n"));
+ assert(exchanges==beforeExchanges&&!hasTemp&&!exclusive[Temp]&&!exclusive[Document]);
+ assert(exclusiveCloses==closed+1);
+ denyTarget=-54; /* Another writer denies exclusive acquisition. */
+ assert(publishText(&a,1,1,3)==-54&&!strcmp(files[Document],"a\r\n"));
+ assert(exchanges==beforeExchanges&&!hasTemp&&exclusiveCloses==closed+2);
+ denyTarget=0;denyTemp=1;
+ assert(publishText(&a,1,1,3)==-54&&exchanges==beforeExchanges&&!hasTemp);
+ assert(exclusiveCloses==closed+2);
+ denyTemp=0;
  assert(!publishText(&a,1,1,3)&&!strcmp(files[Document],"new"));
  assert(!hasTemp&&exchanges==2&&!strcmp(files[Other],"alt"));
  strcpy(files[Other],"old");race=3;
@@ -100,4 +126,9 @@ int main(void){
  hasTemp=0;race=4;strcpy(files[Other],"old");
  assert(publishText(&b,1,0,3)==CheckExchange&&hasTemp&&exchanges==4);
  assert(!strcmp(files[Temp],"old"));
+ hasTemp=0;race=0;closeError=1;strcpy(files[Other],"old");
+ closed=exclusiveCloses;
+ assert(publishText(&b,1,0,3)==CheckExchange&&hasTemp);
+ assert(!strcmp(files[Other],"new")&&!strcmp(files[Temp],"old"));
+ assert(exclusiveCloses==closed+2&&!exclusive[Temp]&&!exclusive[Other]);
 }
