@@ -196,11 +196,14 @@ static void sync_window_menu(void);
 static void sync_url_bar_from_tab(void);
 static void focus_url_bar(int select_all);
 static void blur_url_bar(void);
+static void open_new_tab_url_len(const char *url, size_t url_len);
 static void open_new_tab_url(const char *url);
 static void navigate_active_url(const char *raw_url, size_t raw_len);
 static void close_tab_at(int idx);
 static void select_tab_at(int idx);
 static void show_about_dialog(void);
+static void map_viewport_to_host(int vx, int vy, int *hx, int *hy);
+static int  toolbar_button_enabled(int idx);
 
 /* ---- Utilities ---- */
 
@@ -248,6 +251,47 @@ static int window_is_collapsed(void)
 {
     if (!s_win) return 1;
     return IsWindowCollapsed(s_win) ? 1 : 0;
+}
+
+static void map_viewport_to_host(int vx, int vy, int *hx, int *hy)
+{
+    int vw = s_layout.viewport.w;
+    int vh = s_layout.viewport.h;
+    int x = vx;
+    int y = vy;
+    if (vw > 0) {
+        if (x < 0) x = 0;
+        if (x >= vw) x = vw - 1;
+    } else {
+        x = 0;
+    }
+    if (vh > 0) {
+        if (y < 0) y = 0;
+        if (y >= vh) y = vh - 1;
+    } else {
+        y = 0;
+    }
+    if (s_gw_w > 0 && s_gw_h > 0 && vw > 0 && vh > 0) {
+        if (s_gw_w != vw) {
+            x = (int)(((uint32_t)x * (uint32_t)s_gw_w) / (uint32_t)vw);
+        }
+        if (s_gw_h != vh) {
+            y = (int)(((uint32_t)y * (uint32_t)s_gw_h) / (uint32_t)vh);
+        }
+        if (x >= s_gw_w) x = s_gw_w - 1;
+        if (y >= s_gw_h) y = s_gw_h - 1;
+    }
+    if (hx) *hx = x;
+    if (hy) *hy = y;
+}
+
+static int toolbar_button_enabled(int idx)
+{
+    const SwTab *tab = sw_state_active_const(&s_state);
+    if (!s_host_enabled || !tab) return 0;
+    if (idx == SW_TBTN_BACK) return tab->can_back ? 1 : 0;
+    if (idx == SW_TBTN_FWD)  return tab->can_fwd ? 1 : 0;
+    return (idx >= 0 && idx < SW_TBTN_COUNT) ? 1 : 0;
 }
 
 /* ---- Host SHEEP-WEBVIEW v1.0 trap transport ---- */
@@ -587,15 +631,15 @@ static void pump_active_frame(void)
                 tab->frame_ready = 1u;
                 SetPort(s_win);
                 saved_clip = NewRgn();
-                if (saved_clip) GetClip(saved_clip);
-                SetRect(&clip_r,
-                        (short)s_layout.viewport.x,
-                        (short)s_layout.viewport.y,
-                        (short)(s_layout.viewport.x + s_layout.viewport.w),
-                        (short)(s_layout.viewport.y + s_layout.viewport.h));
-                ClipRect(&clip_r);
-                blit_viewport_locked(pm, tab);
                 if (saved_clip) {
+                    GetClip(saved_clip);
+                    SetRect(&clip_r,
+                            (short)s_layout.viewport.x,
+                            (short)s_layout.viewport.y,
+                            (short)(s_layout.viewport.x + s_layout.viewport.w),
+                            (short)(s_layout.viewport.y + s_layout.viewport.h));
+                    ClipRect(&clip_r);
+                    blit_viewport_locked(pm, tab);
                     SetClip(saved_clip);
                     DisposeRgn(saved_clip);
                 }
@@ -723,22 +767,33 @@ static void url_edit_command(int item)
         LONGINT a = (**s_url_te).selStart;
         LONGINT b = (**s_url_te).selEnd;
         char tmp[WV_MAX_URL_LEN + 1u];
+        size_t len = read_url_te(tmp, sizeof(tmp));
+        if (a < 0) a = 0;
+        if (b < 0) b = 0;
+        if (a > (LONGINT)len) a = (LONGINT)len;
+        if (b > (LONGINT)len) b = (LONGINT)len;
         if (a >= b) return;
-        read_url_te(tmp, sizeof(tmp));
-        if (ZeroScrap() == noErr &&
-            PutScrap(b - a, 'TEXT', (Ptr)(tmp + a)) == noErr &&
-            item == EDIT_CUT) {
+        if (ZeroScrap() != noErr || PutScrap(b - a, 'TEXT', (Ptr)(tmp + a)) != noErr) {
+            set_status_override("Clipboard copy failed", 180u);
+            return;
+        }
+        if (item == EDIT_CUT) {
             TEDelete(s_url_te);
             inval_chrome();
         }
     } else if (item == EDIT_PASTE) {
         LONGINT off = 0;
         LONGINT n = GetScrap(NULL, 'TEXT', &off);
-        if (n <= 0 || n > (LONGINT)WV_MAX_URL_LEN) return;
-        Handle h = NewHandle(0);
+        Handle h;
+        if (n <= 0) return;
+        if (n > (LONGINT)WV_MAX_URL_LEN || n > url_te_room()) {
+            set_status_override("Clipboard text exceeds URL limit", 180u);
+            return;
+        }
+        h = NewHandle(0);
         if (!h) return;
         n = GetScrap(h, 'TEXT', &off);
-        if (n > 0 && n <= url_te_room()) {
+        if (n > 0 && n <= (LONGINT)WV_MAX_URL_LEN && n <= url_te_room()) {
             char paste[WV_MAX_URL_LEN + 1u];
             LONGINT i;
             memcpy(paste, *h, (size_t)n);
@@ -751,6 +806,8 @@ static void url_edit_command(int item)
             }
             TEInsert(paste, n, s_url_te);
             inval_chrome();
+        } else if (n > (LONGINT)WV_MAX_URL_LEN || n > url_te_room()) {
+            set_status_override("Clipboard text exceeds URL limit", 180u);
         }
         DisposeHandle(h);
     } else if (item == EDIT_CLEAR) {
@@ -1003,7 +1060,8 @@ static void draw_viewport(void)
     Rect clip_r;
     RgnHandle saved_clip = NewRgn();
 
-    if (saved_clip) GetClip(saved_clip);
+    if (!saved_clip) return;
+    GetClip(saved_clip);
     SetRect(&clip_r, (short)s_layout.viewport.x, (short)s_layout.viewport.y,
             (short)(s_layout.viewport.x + s_layout.viewport.w),
             (short)(s_layout.viewport.y + s_layout.viewport.h));
@@ -1046,10 +1104,8 @@ static void draw_viewport(void)
                 s_layout.viewport.w - 40, msg);
     }
 
-    if (saved_clip) {
-        SetClip(saved_clip);
-        DisposeRgn(saved_clip);
-    }
+    SetClip(saved_clip);
+    DisposeRgn(saved_clip);
 }
 
 static void draw_window(void)
@@ -1248,7 +1304,7 @@ static void setup_menus(void)
 
 /* ---- Tab & navigation actions ---- */
 
-static void open_new_tab_url(const char *url)
+static void open_new_tab_url_len(const char *url, size_t url_len)
 {
     char norm[WV_MAX_URL_LEN + 1u];
     size_t nlen = 0u;
@@ -1262,7 +1318,7 @@ static void open_new_tab_url(const char *url)
         return;
     }
 
-    ust = sw_normalize_url(url, url ? strlen(url) : 0u, norm, sizeof(norm), &nlen);
+    ust = sw_normalize_url(url, url_len, norm, sizeof(norm), &nlen);
     if (ust != SW_URL_OK) {
         set_status_override(sw_url_status_text(ust), 240u);
         return;
@@ -1292,6 +1348,11 @@ static void open_new_tab_url(const char *url)
     inval_viewport();
 }
 
+static void open_new_tab_url(const char *url)
+{
+    open_new_tab_url_len(url, url ? strlen(url) : 0u);
+}
+
 static void navigate_active_url(const char *raw_url, size_t raw_len)
 {
     char norm[WV_MAX_URL_LEN + 1u];
@@ -1304,7 +1365,7 @@ static void navigate_active_url(const char *raw_url, size_t raw_len)
         return;
     }
     if (!tab) {
-        open_new_tab_url(norm);
+        open_new_tab_url_len(norm, nlen);
         return;
     }
 
@@ -1382,6 +1443,20 @@ static void close_tab_at(int idx)
     inval_viewport();
 }
 
+static void draw_about_dialog(short sw, short sh, unsigned long bg, unsigned long fg)
+{
+    boxFill(0, 0, sw, sh, bg);
+    bevel(12, 12, sw - 24, sh - 54, 0xEAECEFu, 1);
+    font(12, bold, ink);
+    label(26, 36, "SheepWeb 1.0.0");
+    font(9, normal, fg);
+    label(26, 56, "Classic Mac OS 9 Platinum Web Browser");
+    label(26, 72, "Protocol: SHEEP-WEBVIEW v1.0");
+    bevel((short)(sw - 84), (short)(sh - 34), 68, 22, 0xE6E8ECu, 0);
+    font(10, bold, fg);
+    label(sw - 60, sh - 19, "OK");
+}
+
 static void show_about_dialog(void)
 {
     /* Use a lightweight Platinum modal window (zero WarningAlert stalls). */
@@ -1399,22 +1474,50 @@ static void show_about_dialog(void)
     dlg = NewCWindow(NULL, &r, (ConstStr255Param)"\016About SheepWeb",
                      true, dBoxProc, (WindowPtr)-1L, false, 0);
     if (!dlg) return;
-    SetPort(dlg);
     while (!close_dlg) {
-        boxFill(0, 0, sw, sh, bg);
-        bevel(12, 12, sw - 24, sh - 54, 0xEAECEFu, 1);
-        font(12, bold, ink);
-        label(26, 36, "SheepWeb 1.0.0");
-        font(9, normal, fg);
-        label(26, 56, "Classic Mac OS 9 Platinum Web Browser");
-        label(26, 72, "Protocol: SHEEP-WEBVIEW v1.0");
-        bevel((short)(sw - 84), (short)(sh - 34), 68, 22, 0xE6E8ECu, 0);
-        font(10, bold, fg);
-        label(sw - 60, sh - 19, "OK");
-        if (WaitNextEvent(everyEvent, &ev, 10, NULL)) {
-            if (ev.what == mouseDown || ev.what == keyDown) {
+        if (!WaitNextEvent(everyEvent, &ev, 30, NULL)) continue;
+        switch (ev.what) {
+        case updateEvt:
+            if ((WindowPtr)ev.message == dlg) {
+                BeginUpdate(dlg);
+                SetPort(dlg);
+                draw_about_dialog(sw, sh, bg, fg);
+                EndUpdate(dlg);
+            } else if ((WindowPtr)ev.message == s_win) {
+                BeginUpdate(s_win);
+                draw_window();
+                EndUpdate(s_win);
+            }
+            break;
+        case kHighLevelEvent:
+            AEProcessAppleEvent(&ev);
+            if (s_done) close_dlg = 1;
+            break;
+        case mouseDown: {
+            WindowPtr hit = NULL;
+            short part = FindWindow(ev.where, &hit);
+            if (hit == dlg && part == inContent) {
+                Point local = ev.where;
+                SetPort(dlg);
+                GlobalToLocal(&local);
+                if (PtInRect(local, &dlg->portRect)) {
+                    close_dlg = 1;
+                }
+            }
+            break;
+        }
+        case keyDown: {
+            unsigned char ch = (unsigned char)(ev.message & charCodeMask);
+            if ((ev.modifiers & cmdKey) && (ch == 'q' || ch == 'Q')) {
+                s_done = 1;
+                close_dlg = 1;
+            } else if (ch == 0x0Du || ch == 0x03u || ch == 0x1Bu || ch == 0x20u) {
                 close_dlg = 1;
             }
+            break;
+        }
+        default:
+            break;
         }
     }
     DisposeWindow(dlg);
@@ -1571,12 +1674,16 @@ static pascal OSErr ae_gurl_handler(const AppleEvent *ev, AppleEvent *reply, lon
 
     err = AEGetParamPtr((AERecord *)ev, keyDirectObject, typeChar, &actual_type,
                         url, (Size)WV_MAX_URL_LEN, &actual_size);
-    if (err != noErr || actual_size <= 0) return err;
-    if (actual_size > (Size)WV_MAX_URL_LEN) actual_size = (Size)WV_MAX_URL_LEN;
+    if (err != noErr) return err;
+    if (actual_size <= 0) return paramErr;
+    if (actual_size > (Size)WV_MAX_URL_LEN) {
+        set_status_override(sw_url_status_text(SW_URL_TOO_LONG), 240u);
+        return errAEEventNotHandled;
+    }
     url[actual_size] = '\0';
 
     if (sw_state_tab_count(&s_state) < SW_UI_MAX_TABS) {
-        open_new_tab_url(url);
+        open_new_tab_url_len(url, (size_t)actual_size);
     } else {
         navigate_active_url(url, (size_t)actual_size);
     }
@@ -1609,15 +1716,20 @@ static void handle_content_click(Point local, unsigned short mods, unsigned long
         sw_toolbar_button_rect(&s_layout, i, &br);
         if (sw_rect_contains(&br, local.h, local.v)) {
             int inside = 1;
+            if (!toolbar_button_enabled(i)) return;
             s_active_btn = i;
             inval_chrome();
             draw_toolbar();
             while (StillDown()) {
                 Point p;
+                int next_active;
                 GetMouse(&p);
                 inside = sw_rect_contains(&br, p.h, p.v);
-                s_active_btn = inside ? i : -1;
-                draw_toolbar();
+                next_active = inside ? i : -1;
+                if (next_active != s_active_btn) {
+                    s_active_btn = next_active;
+                    draw_toolbar();
+                }
             }
             s_active_btn = -1;
             draw_toolbar();
@@ -1662,11 +1774,15 @@ static void handle_content_click(Point local, unsigned short mods, unsigned long
             run_scroll_button(i);
             while (StillDown()) {
                 Point p;
+                int next_active;
                 unsigned long t = (unsigned long)TickCount();
                 GetMouse(&p);
                 inside = sw_rect_contains(&sr, p.h, p.v);
-                s_active_sbtn = inside ? i : -1;
-                draw_scrollstrip();
+                next_active = inside ? i : -1;
+                if (next_active != s_active_sbtn) {
+                    s_active_sbtn = next_active;
+                    draw_scrollstrip();
+                }
                 if (inside && (t - s_last_frame_tick >= 4u)) {
                     run_scroll_button(i);
                     pump_active_frame();
@@ -1682,8 +1798,7 @@ static void handle_content_click(Point local, unsigned short mods, unsigned long
     /* Viewport mouse forwarding (down/up/drag/dblclick/right-click). */
     if (sw_rect_contains(&s_layout.viewport, local.h, local.v)) {
         SwTab *tab = sw_state_active(&s_state);
-        int vx = local.h - s_layout.viewport.x;
-        int vy = local.v - s_layout.viewport.y;
+        int hx = 0, hy = 0;
         uint16_t kind = WV_MOUSE_DOWN;
         int is_right = ((mods & ControlKey) != 0 || (mods & optionKey) != 0);
         int dx = local.h - s_last_click_pt.h;
@@ -1701,33 +1816,25 @@ static void handle_content_click(Point local, unsigned short mods, unsigned long
         s_last_click_tick = when;
         s_last_click_pt = local;
 
-        wv_mouse(tab->host_tab_id, kind, mods, vx, vy);
+        map_viewport_to_host(local.h - s_layout.viewport.x,
+                             local.v - s_layout.viewport.y, &hx, &hy);
+        wv_mouse(tab->host_tab_id, kind, mods, hx, hy);
         if (!is_right) {
             Point prev = local;
             while (StillDown()) {
                 Point cur;
                 GetMouse(&cur);
                 if (cur.h != prev.h || cur.v != prev.v) {
-                    int cx = cur.h - s_layout.viewport.x;
-                    int cy = cur.v - s_layout.viewport.y;
-                    if (cx < 0) cx = 0;
-                    if (cy < 0) cy = 0;
-                    if (cx >= s_layout.viewport.w) cx = s_layout.viewport.w - 1;
-                    if (cy >= s_layout.viewport.h) cy = s_layout.viewport.h - 1;
-                    wv_mouse(tab->host_tab_id, WV_MOUSE_DRAG, mods, cx, cy);
+                    map_viewport_to_host(cur.h - s_layout.viewport.x,
+                                         cur.v - s_layout.viewport.y, &hx, &hy);
+                    wv_mouse(tab->host_tab_id, WV_MOUSE_DRAG, mods, hx, hy);
                     prev = cur;
                 }
                 pump_active_frame();
             }
-            {
-                int ux = prev.h - s_layout.viewport.x;
-                int uy = prev.v - s_layout.viewport.y;
-                if (ux < 0) ux = 0;
-                if (uy < 0) uy = 0;
-                if (ux >= s_layout.viewport.w) ux = s_layout.viewport.w - 1;
-                if (uy >= s_layout.viewport.h) uy = s_layout.viewport.h - 1;
-                wv_mouse(tab->host_tab_id, WV_MOUSE_UP, mods, ux, uy);
-            }
+            map_viewport_to_host(prev.h - s_layout.viewport.x,
+                                 prev.v - s_layout.viewport.y, &hx, &hy);
+            wv_mouse(tab->host_tab_id, WV_MOUSE_UP, mods, hx, hy);
         }
     }
 }
@@ -1907,10 +2014,11 @@ static void handle_idle(void)
         if (s_host_enabled && tab && tab->host_tab_id != 0u &&
             sw_rect_contains(&s_layout.viewport, local.h, local.v) &&
             (now - s_last_hover_tick) >= 5u) {
+            int hx = 0, hy = 0;
             s_last_hover_tick = now;
-            wv_mouse(tab->host_tab_id, WV_MOUSE_MOVE, 0u,
-                     local.h - s_layout.viewport.x,
-                     local.v - s_layout.viewport.y);
+            map_viewport_to_host(local.h - s_layout.viewport.x,
+                                 local.v - s_layout.viewport.y, &hx, &hy);
+            wv_mouse(tab->host_tab_id, WV_MOUSE_MOVE, 0u, hx, hy);
         }
     }
 

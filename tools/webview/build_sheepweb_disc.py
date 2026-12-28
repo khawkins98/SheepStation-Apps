@@ -147,7 +147,7 @@ def parse_resource_fork(fork: bytes) -> tuple[int, list[ResourceEntry]]:
     name_list_off = struct.unpack_from(">H", rmap, 26)[0]
     if type_list_off < 28 or type_list_off + 2 > map_len:
         raise ValueError("Resource type list offset out of bounds")
-    if name_list_off < 28 or name_list_off > map_len:
+    if name_list_off < type_list_off or name_list_off > map_len:
         raise ValueError("Resource name list offset out of bounds")
 
     raw_type_count = struct.unpack_from(">h", rmap, type_list_off)[0]
@@ -316,12 +316,19 @@ def build_sheepweb_disc(bin_path: Path, out_dsk: Path) -> dict:
                 stdout=subprocess.DEVNULL,
             )
         finally:
-            subprocess.run(
+            umount = subprocess.run(
                 ["humount"],
                 env=env,
-                check=True,
+                check=False,
                 stdout=subprocess.DEVNULL,
+                stderr=subprocess.PIPE,
             )
+            if umount.returncode != 0:
+                print(
+                    f"warning: humount exited {umount.returncode}: "
+                    f"{umount.stderr.decode('utf-8', errors='replace').strip()}",
+                    file=sys.stderr,
+                )
 
         raw_vol = raw_dsk.read_bytes()
         wrapped = wrap(raw_vol, VOLUME_LABEL)

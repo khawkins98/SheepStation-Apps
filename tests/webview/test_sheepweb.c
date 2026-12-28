@@ -152,6 +152,61 @@ static void test_json_parser(void)
     assert(sw_parse_state_json("{\"title\":\"ok\"}  \n", 17u, &js) == 1);
     assert(strcmp(js.title, "ok") == 0);
     assert(sw_parse_state_json("{} \t\r\n", 6u, &js) == 1);
+
+    /* Nesting depth limit (depth > 16 rejected in json_skip_value). */
+    {
+        char deep[128];
+        size_t pos = 0u;
+        int d;
+        memcpy(deep + pos, "{\"x\":", 5u); pos += 5u;
+        for (d = 0; d < 16; ++d) deep[pos++] = '[';
+        deep[pos++] = '0';
+        for (d = 0; d < 16; ++d) deep[pos++] = ']';
+        deep[pos++] = '}';
+        assert(sw_parse_state_json(deep, pos, &js) == 1);
+
+        pos = 0u;
+        memcpy(deep + pos, "{\"x\":", 5u); pos += 5u;
+        for (d = 0; d < 17; ++d) deep[pos++] = '[';
+        deep[pos++] = '0';
+        for (d = 0; d < 17; ++d) deep[pos++] = ']';
+        deep[pos++] = '}';
+        assert(sw_parse_state_json(deep, pos, &js) == 0);
+    }
+
+    /* Strict integer rejection on known protocol fields. */
+    assert(sw_parse_state_json("{\"progress\":-1}", 15u, &js) == 0);
+    assert(sw_parse_state_json("{\"progress\":1.5}", 16u, &js) == 0);
+    assert(sw_parse_state_json("{\"progress\":1e2}", 16u, &js) == 0);
+    assert(sw_parse_state_json("{\"progress\":01}", 15u, &js) == 0);
+    assert(sw_parse_state_json("{\"frame_seq\":-5}", 16u, &js) == 0);
+    assert(sw_parse_state_json("{\"frame_seq\":01}", 16u, &js) == 0);
+    assert(sw_parse_state_json("{\"w\":12.0}", 10u, &js) == 0);
+    assert(sw_parse_state_json("{\"h\":1e3}", 9u, &js) == 0);
+    assert(sw_parse_state_json("{\"cursor\":00}", 13u, &js) == 0);
+    assert(sw_parse_state_json("{\"loading\":-1}", 14u, &js) == 0);
+    assert(sw_parse_state_json("{\"muted\":01}", 12u, &js) == 0);
+    assert(sw_parse_state_json("{\"progress\":0}", 14u, &js) == 1);
+    assert(js.progress == 0u);
+
+    /* Unknown fields keep flexible RFC 8259 numeric skipping. */
+    assert(sw_parse_state_json("{\"unknown\":-1.5e2,\"progress\":50}", 32u, &js) == 1);
+    assert(js.progress == 50u);
+
+    /* \b, \f -> ' ', raw 0x7F dropped, UTF-8 high bytes collapsed in title/hover. */
+    {
+        const char *esc = "{\"title\":\"a\\bb\\fc\\x7Fd\",\"hover\":\"caf\\xC3\\xA9\"}";
+        assert(sw_parse_state_json(esc, strlen(esc), &js) == 0); /* \x is invalid JSON escape */
+        const char raw_san[] = "{\"title\":\"a\\bb\\fc\x7F" "d caf\xC3\xA9\",\"hover\":\"ok\x7F\xE2\x80\xA6\"}";
+        assert(sw_parse_state_json(raw_san, sizeof(raw_san) - 1u, &js) == 1);
+        assert(strcmp(js.title, "a b cd caf?") == 0);
+        assert(strcmp(js.hover, "ok?") == 0);
+    }
+
+    /* Lone high surrogate emits '?'; high surrogate + non-low surrogate rejected. */
+    assert(sw_parse_state_json("{\"title\":\"x\\uD83Dy\"}", 20u, &js) == 1);
+    assert(strcmp(js.title, "x?y") == 0);
+    assert(sw_parse_state_json("{\"title\":\"\\uD83D\\u0041\"}", 24u, &js) == 0);
 }
 
 static void test_url_normalizer(void)
@@ -185,16 +240,29 @@ static void test_url_normalizer(void)
     assert(sw_normalize_url("about:blank", 11u, out, sizeof(out), &len) == SW_URL_BLOCKED_SCHEME);
     assert(sw_normalize_url("ftp://example.com/a", 19u, out, sizeof(out), &len) == SW_URL_BLOCKED_SCHEME);
 
-    /* Control chars & invalid prefixes. */
+    /* Control chars & invalid prefixes (empty host, backslashes, embedded NUL). */
     assert(sw_normalize_url("https://example.com/\r\nX: y", 26u, out, sizeof(out), &len) == SW_URL_BAD_CHARS);
     assert(sw_normalize_url("https://", 8u, out, sizeof(out), &len) == SW_URL_BAD_CHARS);
     assert(sw_normalize_url("//example.com", 13u, out, sizeof(out), &len) == SW_URL_BAD_CHARS);
+    assert(sw_normalize_url("https://?foo", 12u, out, sizeof(out), &len) == SW_URL_BAD_CHARS);
+    assert(sw_normalize_url("https://#bar", 12u, out, sizeof(out), &len) == SW_URL_BAD_CHARS);
+    assert(sw_normalize_url("http://:80", 10u, out, sizeof(out), &len) == SW_URL_BAD_CHARS);
+    assert(sw_normalize_url("http://\\evil.com", 16u, out, sizeof(out), &len) == SW_URL_BAD_CHARS);
+    assert(sw_normalize_url("\\evil.com", 9u, out, sizeof(out), &len) == SW_URL_BAD_CHARS);
+    assert(sw_normalize_url("https://foo\\bar.com/x", 21u, out, sizeof(out), &len) == SW_URL_BAD_CHARS);
+    assert(sw_normalize_url("foo\\bar.com/x", 13u, out, sizeof(out), &len) == SW_URL_BAD_CHARS);
+    assert(sw_normalize_url("https://example.com/\0bad", 24u, out, sizeof(out), &len) == SW_URL_BAD_CHARS);
 
-    /* Overlong URL rejection. */
+    /* Exact 2048 accepted, 2049 rejected. */
     memcpy(long_url, "https://", 8u);
-    memset(long_url + 8u, 'a', WV_MAX_URL_LEN);
-    long_url[8u + WV_MAX_URL_LEN] = '\0';
-    assert(sw_normalize_url(long_url, strlen(long_url), out, sizeof(out), &len) == SW_URL_TOO_LONG);
+    memset(long_url + 8u, 'a', WV_MAX_URL_LEN - 8u);
+    long_url[WV_MAX_URL_LEN] = '\0';
+    assert(sw_normalize_url(long_url, WV_MAX_URL_LEN, out, sizeof(out), &len) == SW_URL_OK);
+    assert(len == WV_MAX_URL_LEN);
+
+    long_url[WV_MAX_URL_LEN] = 'b';
+    long_url[WV_MAX_URL_LEN + 1u] = '\0';
+    assert(sw_normalize_url(long_url, WV_MAX_URL_LEN + 1u, out, sizeof(out), &len) == SW_URL_TOO_LONG);
 }
 
 static void test_state_and_tabs(void)
@@ -260,8 +328,22 @@ static void test_state_and_tabs(void)
     assert(sw_state_tab_count(&st) == 3u);
     assert(sw_state_find_by_host_id(&st, 3u) == 1);
     assert(st.active_idx == 1);
-    assert(sw_state_close_tab(&st, 2) == 1);
+
+    /* Closing a tab left of active must keep focus on the same tab identity. */
+    assert(sw_state_select_tab(&st, 2) == 1);
+    assert(sw_state_active_const(&st)->host_tab_id == 4u);
+    assert(sw_state_close_tab(&st, 0) == 1);
+    assert(sw_state_tab_count(&st) == 2u);
+    assert(st.active_idx == 1);
+    assert(sw_state_active_const(&st)->host_tab_id == 4u);
+
+    /* Closing a tab right of active preserves active tab identity. */
+    assert(sw_state_select_tab(&st, 0) == 1);
+    assert(sw_state_active_const(&st)->host_tab_id == 3u);
     assert(sw_state_close_tab(&st, 1) == 1);
+    assert(st.active_idx == 0);
+    assert(sw_state_active_const(&st)->host_tab_id == 3u);
+
     assert(sw_state_close_tab(&st, 0) == 1);
     assert(sw_state_tab_count(&st) == 0u);
     assert(st.active_idx == -1);
@@ -331,6 +413,35 @@ static void test_layout_and_clamp(void)
         int vw = 0, vh = 0;
         sw_clamp_viewport_dims(10, 20, &vw, &vh);
         assert(vw == (int)WV_MIN_W && vh == (int)WV_MIN_H);
+    }
+
+    /* Minimum window size (320x220) keeps layout, toolbar, and tabs bounded. */
+    {
+        SwLayout l;
+        SwRect url_r, mute_r, tr, cr, nr, sr;
+        sw_compute_layout(SW_MIN_WIN_W, SW_MIN_WIN_H, &l);
+        assert(l.viewport.w >= 120 && l.viewport.h >= 60);
+        assert(l.viewport.x + l.viewport.w == l.scrollbar.x);
+        assert(l.viewport.y + l.viewport.h == l.statusbar.y);
+        sw_toolbar_button_rect(&l, SW_TBTN_MUTE, &mute_r);
+        sw_url_bar_rect(&l, &url_r);
+        assert(mute_r.x + mute_r.w <= l.win_w);
+        assert(url_r.w >= 80);
+        sw_tab_rect(&l, 4u, 3u, &tr, &cr);
+        assert(tr.w >= 60 && cr.w == 11 && cr.h == 11);
+        sw_new_tab_rect(&l, 1u, &nr);
+        assert(nr.w == 20 && nr.x + nr.w <= l.win_w);
+        sw_scroll_button_rect(&l, SW_SBTN_DOWN, &sr);
+        assert(sr.h >= 12 && sr.y + sr.h <= l.scrollbar.y + l.scrollbar.h);
+    }
+
+    /* Max signed 16-bit dimensions (32767x32767) clamp safely with zero overflow. */
+    {
+        int vw = 0, vh = 0;
+        sw_clamp_viewport_dims(32767, 32767, &vw, &vh);
+        assert(vw >= (int)WV_MIN_W && vw <= (int)WV_MAX_W);
+        assert(vh >= (int)WV_MIN_H && vh <= (int)WV_MAX_H);
+        assert((uint32_t)vw * (uint32_t)vh * 4u <= SW_MAX_VIEWPORT_BYTES);
     }
 }
 

@@ -48,7 +48,7 @@ static uint32_t int_sqrt_floor(uint32_t n)
     uint32_t x = n;
     uint32_t y;
     if (n <= 1u) return n;
-    y = (x + 1u) >> 1;
+    y = (x >> 1) + (x & 1u);
     while (y < x) {
         x = y;
         y = (x + n / x) >> 1;
@@ -319,9 +319,12 @@ int sw_state_close_tab(SwBrowserState *st, int idx)
 {
     size_t i;
     size_t count;
+    int old_active;
     int next_active = -1;
     if (!st || idx < 0 || idx >= (int)SW_UI_MAX_TABS) return 0;
     if (!st->tabs[idx].occupied) return 0;
+
+    old_active = st->active_idx;
 
     /* Compact slots left so tab strip order stays stable and predictable. */
     for (i = (size_t)idx; i + 1u < SW_UI_MAX_TABS; ++i) {
@@ -332,10 +335,12 @@ int sw_state_close_tab(SwBrowserState *st, int idx)
     count = sw_state_tab_count(st);
     if (count == 0u) {
         next_active = -1;
-    } else if (idx < (int)count) {
-        next_active = idx;
+    } else if (idx < old_active) {
+        next_active = old_active - 1;
+    } else if (idx == old_active) {
+        next_active = (idx < (int)count) ? idx : ((int)count - 1);
     } else {
-        next_active = (int)count - 1;
+        next_active = (old_active < (int)count) ? old_active : ((int)count - 1);
     }
     st->active_idx = next_active;
     return 1;

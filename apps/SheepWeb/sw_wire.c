@@ -169,8 +169,10 @@ static void json_emit_char(char *out, size_t out_cap, size_t *out_len, char ch)
 }
 
 /* Parses a JSON string starting at '"'. Writes decoded ASCII-safe text to out
- * (or discards when out == NULL). Returns 1 on success, 0 on malformed/truncated. */
-static int json_parse_string(JsonCur *c, char *out, size_t out_cap, size_t *out_len)
+ * (or discards when out == NULL). When sanitize_non_ascii is nonzero, raw
+ * UTF-8 high bytes (0x80..0xFF) collapse to '?'. Returns 1 on success. */
+static int json_parse_string(JsonCur *c, char *out, size_t out_cap, size_t *out_len,
+                             int sanitize_non_ascii)
 {
     size_t n = 0u;
     if (c->pos >= c->len || c->s[c->pos] != '"') return 0;
@@ -187,6 +189,10 @@ static int json_parse_string(JsonCur *c, char *out, size_t out_cap, size_t *out_
             /* Unescaped control character violates RFC 8259. */
             return 0;
         }
+        if (ch == 0x7Fu) {
+            /* Drop DEL control byte from decoded text. */
+            continue;
+        }
         if (ch == '\\') {
             unsigned char esc;
             if (c->pos >= c->len) return 0;
@@ -195,8 +201,8 @@ static int json_parse_string(JsonCur *c, char *out, size_t out_cap, size_t *out_
             case '"':  json_emit_char(out, out_cap, &n, '"');  break;
             case '\\': json_emit_char(out, out_cap, &n, '\\'); break;
             case '/':  json_emit_char(out, out_cap, &n, '/');  break;
-            case 'b':  json_emit_char(out, out_cap, &n, '\b'); break;
-            case 'f':  json_emit_char(out, out_cap, &n, '\f'); break;
+            case 'b':  json_emit_char(out, out_cap, &n, ' ');  break;
+            case 'f':  json_emit_char(out, out_cap, &n, ' ');  break;
             case 'n':  json_emit_char(out, out_cap, &n, ' ');  break;
             case 'r':  json_emit_char(out, out_cap, &n, ' ');  break;
             case 't':  json_emit_char(out, out_cap, &n, ' ');  break;
@@ -230,11 +236,46 @@ static int json_parse_string(JsonCur *c, char *out, size_t out_cap, size_t *out_
             default:
                 return 0;
             }
+        } else if (sanitize_non_ascii && ch >= 0x80u) {
+            /* Collapse raw UTF-8 high-byte sequences to '?' for MacRoman QuickDraw. */
+            json_emit_char(out, out_cap, &n, '?');
+            while (c->pos < c->len && ((unsigned char)c->s[c->pos] & 0xC0u) == 0x80u) {
+                c->pos++;
+            }
         } else {
             json_emit_char(out, out_cap, &n, (char)ch);
         }
     }
     return 0;
+}
+
+/* Strict non-negative integer parser for known protocol fields. */
+static int json_parse_strict_uint(JsonCur *c, uint32_t *out)
+{
+    uint32_t val = 0u;
+    size_t start = c->pos;
+    if (c->pos >= c->len || c->s[c->pos] < '0' || c->s[c->pos] > '9') return 0;
+    if (c->s[c->pos] == '0') {
+        c->pos++;
+        /* Reject leading zeros like 01. */
+        if (c->pos < c->len && c->s[c->pos] >= '0' && c->s[c->pos] <= '9') return 0;
+    } else {
+        while (c->pos < c->len && c->s[c->pos] >= '0' && c->s[c->pos] <= '9') {
+            uint32_t d = (uint32_t)(c->s[c->pos] - '0');
+            if (val > (0xFFFFFFFFu - d) / 10u) {
+                val = 0xFFFFFFFFu;
+            } else {
+                val = val * 10u + d;
+            }
+            c->pos++;
+        }
+    }
+    if (c->pos == start) return 0;
+    if (c->pos < c->len && (c->s[c->pos] == '.' || c->s[c->pos] == 'e' || c->s[c->pos] == 'E')) {
+        return 0;
+    }
+    *out = val;
+    return 1;
 }
 
 static int json_parse_uint(JsonCur *c, uint32_t *out)
@@ -290,7 +331,7 @@ static int json_skip_value(JsonCur *c, int depth)
     if (c->pos >= c->len) return 0;
     ch = c->s[c->pos];
     if (ch == '"') {
-        return json_parse_string(c, NULL, 0u, NULL);
+        return json_parse_string(c, NULL, 0u, NULL, 0);
     }
     if (ch == '-' || (ch >= '0' && ch <= '9')) {
         uint32_t dummy = 0u;
@@ -327,7 +368,7 @@ static int json_skip_value(JsonCur *c, int depth)
         }
         for (;;) {
             json_skip_ws(c);
-            if (!json_parse_string(c, NULL, 0u, NULL)) return 0;
+            if (!json_parse_string(c, NULL, 0u, NULL, 0)) return 0;
             json_skip_ws(c);
             if (c->pos >= c->len || c->s[c->pos] != ':') return 0;
             c->pos++;
@@ -359,7 +400,7 @@ static int json_parse_bool_or_uint(JsonCur *c, uint32_t *out)
         *out = 0u;
         return 1;
     }
-    return json_parse_uint(c, out);
+    return json_parse_strict_uint(c, out);
 }
 
 int sw_parse_state_json(const char *buf, size_t len, SwTabStateJson *out)
@@ -391,23 +432,23 @@ int sw_parse_state_json(const char *buf, size_t len, SwTabStateJson *out)
         uint32_t num = 0u;
 
         json_skip_ws(&c);
-        if (!json_parse_string(&c, key, sizeof(key), &key_len)) return 0;
+        if (!json_parse_string(&c, key, sizeof(key), &key_len, 0)) return 0;
         json_skip_ws(&c);
         if (c.pos >= c.len || c.s[c.pos] != ':') return 0;
         c.pos++;
         json_skip_ws(&c);
 
         if (strcmp(key, "url") == 0) {
-            if (!json_parse_string(&c, tmp.url, sizeof(tmp.url), NULL)) return 0;
+            if (!json_parse_string(&c, tmp.url, sizeof(tmp.url), NULL, 0)) return 0;
         } else if (strcmp(key, "title") == 0) {
-            if (!json_parse_string(&c, tmp.title, sizeof(tmp.title), NULL)) return 0;
+            if (!json_parse_string(&c, tmp.title, sizeof(tmp.title), NULL, 1)) return 0;
         } else if (strcmp(key, "hover") == 0) {
-            if (!json_parse_string(&c, tmp.hover, sizeof(tmp.hover), NULL)) return 0;
+            if (!json_parse_string(&c, tmp.hover, sizeof(tmp.hover), NULL, 1)) return 0;
         } else if (strcmp(key, "loading") == 0) {
             if (!json_parse_bool_or_uint(&c, &num)) return 0;
             tmp.loading = (uint8_t)(num ? 1u : 0u);
         } else if (strcmp(key, "progress") == 0) {
-            if (!json_parse_uint(&c, &num)) return 0;
+            if (!json_parse_strict_uint(&c, &num)) return 0;
             tmp.progress = (uint8_t)(num > 100u ? 100u : num);
         } else if (strcmp(key, "can_back") == 0) {
             if (!json_parse_bool_or_uint(&c, &num)) return 0;
@@ -419,16 +460,16 @@ int sw_parse_state_json(const char *buf, size_t len, SwTabStateJson *out)
             if (!json_parse_bool_or_uint(&c, &num)) return 0;
             tmp.muted = (uint8_t)(num ? 1u : 0u);
         } else if (strcmp(key, "cursor") == 0) {
-            if (!json_parse_uint(&c, &num)) return 0;
+            if (!json_parse_strict_uint(&c, &num)) return 0;
             tmp.cursor = (uint8_t)(num > WV_ST_CURSOR_MASK ? WV_ST_CURSOR_MASK : num);
         } else if (strcmp(key, "frame_seq") == 0) {
-            if (!json_parse_uint(&c, &num)) return 0;
+            if (!json_parse_strict_uint(&c, &num)) return 0;
             tmp.frame_seq = num;
         } else if (strcmp(key, "w") == 0) {
-            if (!json_parse_uint(&c, &num)) return 0;
+            if (!json_parse_strict_uint(&c, &num)) return 0;
             tmp.w = (num > 65535u) ? 65535u : num;
         } else if (strcmp(key, "h") == 0) {
-            if (!json_parse_uint(&c, &num)) return 0;
+            if (!json_parse_strict_uint(&c, &num)) return 0;
             tmp.h = (num > 65535u) ? 65535u : num;
         } else {
             if (!json_skip_value(&c, 0)) return 0;
@@ -519,14 +560,37 @@ SwUrlStatus sw_normalize_url(const char *in, size_t in_len,
     }
 
     if (ci_starts_with(in + start, len, "http://")) {
-        if (len <= 7u || in[start + 7u] == '/') return SW_URL_BAD_CHARS;
+        char first;
+        if (len <= 7u) return SW_URL_BAD_CHARS;
+        first = in[start + 7u];
+        if (first == '/' || first == '\\' || first == '?' || first == '#' || first == ':') {
+            return SW_URL_BAD_CHARS;
+        }
+        for (i = 7u; i < len; ++i) {
+            char ch = in[start + i];
+            if (ch == '/' || ch == '?' || ch == '#') break;
+            if (ch == '\\') return SW_URL_BAD_CHARS;
+        }
     } else if (ci_starts_with(in + start, len, "https://")) {
-        if (len <= 8u || in[start + 8u] == '/') return SW_URL_BAD_CHARS;
+        char first;
+        if (len <= 8u) return SW_URL_BAD_CHARS;
+        first = in[start + 8u];
+        if (first == '/' || first == '\\' || first == '?' || first == '#' || first == ':') {
+            return SW_URL_BAD_CHARS;
+        }
+        for (i = 8u; i < len; ++i) {
+            char ch = in[start + i];
+            if (ch == '/' || ch == '?' || ch == '#') break;
+            if (ch == '\\') return SW_URL_BAD_CHARS;
+        }
     } else {
-        /* Detect any explicit scheme before '/', '?', or '#'. */
+        /* Reject protocol-relative URLs, bare leading slash, or leading backslash. */
+        if (in[start] == '/' || in[start] == '\\') return SW_URL_BAD_CHARS;
+        /* Detect any explicit scheme or backslash in authority before '/', '?', or '#'. */
         for (i = 0; i < len; ++i) {
             char ch = in[start + i];
             if (ch == '/' || ch == '?' || ch == '#') break;
+            if (ch == '\\') return SW_URL_BAD_CHARS;
             if (ch == ':') {
                 if (!is_host_port_prefix(in + start, len, i)) {
                     return SW_URL_BLOCKED_SCHEME;
@@ -535,13 +599,11 @@ SwUrlStatus sw_normalize_url(const char *in, size_t in_len,
             }
             if (!is_scheme_char(ch, i == 0u)) break;
         }
-        /* Reject protocol-relative URLs like //evil.example or bare leading slash. */
-        if (in[start] == '/') return SW_URL_BAD_CHARS;
         prefix = "https://";
         prefix_len = 8u;
     }
 
-    if (prefix_len + len > WV_MAX_URL_LEN || prefix_len + len + 1u > out_cap) {
+    if (len > WV_MAX_URL_LEN - prefix_len || prefix_len + len + 1u > out_cap) {
         return SW_URL_TOO_LONG;
     }
 
