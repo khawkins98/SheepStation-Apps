@@ -1,0 +1,2081 @@
+#include "sw_abi.h"
+#include "sw_state.h"
+#include "sw_wire.h"
+
+#include "LabKit.h"
+#include "Platinum.h"
+
+#include <stdio.h>
+#include <string.h>
+
+/* Appearance Manager exports omitted from the pinned Multiversal headers. */
+extern pascal LONGINT RegisterAppearanceClient(void);
+extern pascal LONGINT UnregisterAppearanceClient(void);
+extern pascal LONGINT SetThemeWindowBackground(WindowPtr inWindow, short inBrush, Boolean inUpdate);
+extern pascal LONGINT DrawThemeEditTextFrame(const Rect *inRect, unsigned long inState);
+extern pascal LONGINT DrawThemeFocusRect(const Rect *inRect, Boolean inHasFocus);
+extern pascal Boolean IsWindowCollapsed(WindowPtr window);
+
+/* Menu IDs. */
+enum {
+    MENU_APPLE     = 128,
+    MENU_FILE      = 129,
+    MENU_EDIT      = 130,
+    MENU_VIEW      = 131,
+    MENU_HISTORY   = 132,
+    MENU_BOOKMARKS = 133,
+    MENU_WINDOW    = 134,
+    MENU_HELP      = 135
+};
+
+/* Menu item indices. */
+enum {
+    APPLE_ABOUT = 1
+};
+
+enum {
+    FILE_NEW_TAB = 1,
+    FILE_OPEN_LOC,
+    FILE_CLOSE_TAB,
+    FILE_SEP1,
+    FILE_QUIT
+};
+
+enum {
+    EDIT_UNDO = 1,
+    EDIT_SEP1,
+    EDIT_CUT,
+    EDIT_COPY,
+    EDIT_PASTE,
+    EDIT_CLEAR,
+    EDIT_SEP2,
+    EDIT_SELECT_ALL
+};
+
+enum {
+    VIEW_RELOAD = 1,
+    VIEW_STOP,
+    VIEW_SEP1,
+    VIEW_ZOOM_IN,
+    VIEW_ZOOM_OUT,
+    VIEW_ZOOM_RESET,
+    VIEW_SEP2,
+    VIEW_MUTE
+};
+
+enum {
+    HIST_BACK = 1,
+    HIST_FWD,
+    HIST_SEP1,
+    HIST_HOME
+};
+
+enum {
+    HELP_ABOUT = 1
+};
+
+/* AppleEvent class/ID for external URL opens ('GURL'). */
+enum {
+    kAEClassGURL = 0x4755524Cu, /* 'GURL' */
+    kAEEventGURL = 0x4755524Cu  /* 'GURL' */
+};
+
+/* Classic Mac scroll wheel/button deltas (logical pixels). */
+enum {
+    SW_SCROLL_LINE_PX = 48,
+    SW_SCROLL_PAGE_PX = 280
+};
+
+/* 68k MixedMode stub matching kit/SheepKit/StationNative.h (0xfe67).
+ * Preserves d2/d3, zeros d0..d3 before trap, writes reply d0..d3 to out_regs. */
+static uint16_t kWebViewTrapStub[] = {
+    0x2f02,         /* move.l d2,-(sp) */
+    0x2f03,         /* move.l d3,-(sp) */
+    0x2f2f, 0x000c, /* move.l 12(sp),-(sp) -> pstr */
+    0x42a7,         /* clr.l  -(sp)        -> dummy return slot */
+    0x7000,         /* moveq  #0,d0 */
+    0x7200,         /* moveq  #0,d1 */
+    0x7400,         /* moveq  #0,d2 */
+    0x7600,         /* moveq  #0,d3 */
+    0xfe67,         /* M68K_EMUL_OP_DEBUG_STR */
+    0x508f,         /* addq.l #8,sp */
+    0x226f, 0x0010, /* movea.l 16(sp),a1   -> out_regs */
+    0x22c0,         /* move.l d0,(a1)+ */
+    0x22c1,         /* move.l d1,(a1)+ */
+    0x22c2,         /* move.l d2,(a1)+ */
+    0x22c3,         /* move.l d3,(a1)+ */
+    0x261f,         /* move.l (sp)+,d3 */
+    0x241f,         /* move.l (sp)+,d2 */
+    0x4e75          /* rts */
+};
+enum { kWebViewTrapProcInfo = 0x000003C1u };
+
+/* Classic Mac OS Window Manager / OS event constants omitted from Multiversal. */
+enum {
+    kZoomDocProc      = 8,
+    kSuspendResumeMsg = 1,
+    kResumeFlag       = 1
+};
+
+/* Crisp 16x16 Classic Mac pointing-hand cursor for WV_CURSOR_HAND links. */
+static Cursor kHandCursor = {
+    {
+        0x0C00, 0x1200, 0x1200, 0x1200,
+        0x13C0, 0x12A0, 0x72A8, 0x92A4,
+        0x8804, 0x4804, 0x2004, 0x2008,
+        0x1010, 0x1010, 0x0FF0, 0x0000
+    },
+    {
+        0x0C00, 0x1E00, 0x1E00, 0x1E00,
+        0x1FC0, 0x1FE0, 0x7FF8, 0xFFFC,
+        0xFFFC, 0x7FFC, 0x3FFC, 0x3FF8,
+        0x1FF0, 0x1FF0, 0x0FF0, 0x0000
+    },
+    { 0, 6 }
+};
+
+/* Application globals. */
+static WindowPtr         s_win = NULL;
+static SwLayout          s_layout;
+static SwBrowserState    s_state;
+static TEHandle          s_url_te = NULL;
+static Rect              s_url_view;
+static int               s_url_focused = 0;
+static int               s_win_active = 1;
+static int               s_done = 0;
+static int               s_registered = 0;
+static int               s_zoomed = 0;
+static Rect              s_saved_std_rect;
+static int               s_has_saved_std = 0;
+
+static MenuHandle        s_menu_apple = NULL;
+static MenuHandle        s_menu_file = NULL;
+static MenuHandle        s_menu_edit = NULL;
+static MenuHandle        s_menu_view = NULL;
+static MenuHandle        s_menu_hist = NULL;
+static MenuHandle        s_menu_bmark = NULL;
+static MenuHandle        s_menu_win = NULL;
+static MenuHandle        s_menu_help = NULL;
+static MenuHandle        s_os_help_menu = NULL;
+static short             s_os_help_menu_id = 0;
+static short             s_os_help_first_added = 0;
+static short             s_os_help_about_item = 0;
+static short             s_os_help_added_count = 0;
+
+static UniversalProcPtr  s_trap_upp = NULL;
+static AEEventHandlerUPP s_ae_core_upp = NULL;
+static AEEventHandlerUPP s_ae_gurl_upp = NULL;
+
+static int               s_host_enabled = 0;
+static uint32_t          s_boot_epoch = 0u;
+static uint32_t          s_host_caps = 0u;
+static int               s_last_visible_sent = -1;
+static int               s_cur_cursor = -1;
+
+static GWorldPtr         s_gw = NULL;
+static int               s_gw_w = 0;
+static int               s_gw_h = 0;
+
+static char              s_state_buf[WV_MAX_STATE_BYTES + 1u];
+static char              s_status_override[192];
+static unsigned long     s_status_override_until = 0u;
+static unsigned long     s_last_state_tick = 0u;
+static unsigned long     s_last_hover_tick = 0u;
+static unsigned long     s_last_click_tick = 0u;
+static Point             s_last_click_pt = { 0, 0 };
+static unsigned long     s_last_frame_tick = 0u;
+static int               s_active_btn = -1;
+static int               s_active_sbtn = -1;
+
+/* Forward declarations. */
+static void inval_chrome(void);
+static void inval_viewport(void);
+static void draw_window(void);
+static void sync_window_title(void);
+static void sync_window_menu(void);
+static void sync_url_bar_from_tab(void);
+static void focus_url_bar(int select_all);
+static void blur_url_bar(void);
+static void open_new_tab_url(const char *url);
+static void navigate_active_url(const char *raw_url, size_t raw_len);
+static void close_tab_at(int idx);
+static void select_tab_at(int idx);
+static void show_about_dialog(void);
+
+/* ---- Utilities ---- */
+
+static void make_pstr(Str255 dst, const char *src)
+{
+    size_t n = src ? strlen(src) : 0u;
+    if (n > 255u) n = 255u;
+    dst[0] = (unsigned char)n;
+    if (n > 0u) memcpy(dst + 1, src, n);
+}
+
+static void set_status_override(const char *msg, unsigned long ticks)
+{
+    if (!msg) {
+        s_status_override[0] = '\0';
+        s_status_override_until = 0u;
+    } else {
+        size_t n = strlen(msg);
+        if (n >= sizeof(s_status_override)) n = sizeof(s_status_override) - 1u;
+        memcpy(s_status_override, msg, n);
+        s_status_override[n] = '\0';
+        s_status_override_until = (unsigned long)TickCount() + ticks;
+    }
+    if (s_win) {
+        Rect r;
+        SetRect(&r, (short)s_layout.statusbar.x, (short)s_layout.statusbar.y,
+                (short)(s_layout.statusbar.x + s_layout.statusbar.w),
+                (short)(s_layout.statusbar.y + s_layout.statusbar.h));
+        SetPort(s_win);
+        InvalRect(&r);
+    }
+}
+
+static const char *active_override(void)
+{
+    if (s_status_override[0] == '\0') return NULL;
+    if ((long)((unsigned long)TickCount() - s_status_override_until) >= 0) {
+        s_status_override[0] = '\0';
+        return NULL;
+    }
+    return s_status_override;
+}
+
+static int window_is_collapsed(void)
+{
+    if (!s_win) return 1;
+    return IsWindowCollapsed(s_win) ? 1 : 0;
+}
+
+/* ---- Host SHEEP-WEBVIEW v1.0 trap transport ---- */
+
+static int wv_call(const uint8_t pstr[WV_ENVELOPE_PSTR_LEN], uint32_t out_regs[4])
+{
+    out_regs[0] = out_regs[1] = out_regs[2] = out_regs[3] = 0u;
+    if (!s_trap_upp) return 0;
+    CallUniversalProc(s_trap_upp, kWebViewTrapProcInfo, pstr, out_regs);
+    return 1;
+}
+
+static int wv_hello(void)
+{
+    uint8_t env[WV_ENVELOPE_PSTR_LEN];
+    uint32_t r[4];
+    uint32_t expected_ver = sw_pack_proto_ver(WV_PROTO_MAJOR, WV_PROTO_MINOR);
+    sw_encode_hello(env);
+    if (!wv_call(env, r)) return 0;
+    /* Without host interception, d0..d3 remain 0 and d1 != (1<<16)|0. */
+    if (r[0] != WV_OK || r[1] != expected_ver || r[2] == 0u) {
+        s_host_enabled = 0;
+        s_boot_epoch = 0u;
+        s_host_caps = 0u;
+        return 0;
+    }
+    s_host_enabled = 1;
+    s_boot_epoch = r[2];
+    s_host_caps = r[3];
+    return 1;
+}
+
+static void handle_bad_epoch(void)
+{
+    uint32_t old_epoch = s_boot_epoch;
+    if (wv_hello() && s_boot_epoch != old_epoch) {
+        size_t i;
+        for (i = 0; i < SW_UI_MAX_TABS; ++i) {
+            if (s_state.tabs[i].occupied) {
+                s_state.tabs[i].host_tab_id = 0u;
+                s_state.tabs[i].frame_seq = 0u;
+                s_state.tabs[i].frame_ready = 0u;
+            }
+        }
+        set_status_override("Host Web session restarted", 180u);
+    }
+}
+
+static uint16_t wv_open_tab(int vw, int vh, const char *url)
+{
+    uint8_t env[WV_ENVELOPE_PSTR_LEN];
+    uint32_t r[4];
+    char url_buf[WV_MAX_URL_LEN + 1u];
+    size_t ulen = 0u;
+    int cw = vw, ch = vh;
+
+    if (!s_host_enabled) return 0u;
+    sw_clamp_viewport_dims(vw, vh, &cw, &ch);
+    if (sw_normalize_url(url, url ? strlen(url) : 0u, url_buf, sizeof(url_buf), &ulen) != SW_URL_OK) {
+        return 0u;
+    }
+    sw_encode_open_tab(env, s_boot_epoch, (uint16_t)cw, (uint16_t)ch,
+                       (uint32_t)(uintptr_t)url_buf, (uint32_t)ulen);
+    if (!wv_call(env, r)) return 0u;
+    if (r[0] == WV_ERR_BAD_EPOCH) {
+        handle_bad_epoch();
+        return 0u;
+    }
+    if (r[0] != WV_OK) {
+        set_status_override(sw_error_text(r[0]), 240u);
+        return 0u;
+    }
+    if (r[1] == 0u || r[1] > WV_MAX_TABS) return 0u;
+    return (uint16_t)r[1];
+}
+
+static void wv_close_tab(uint16_t host_tab_id)
+{
+    uint8_t env[WV_ENVELOPE_PSTR_LEN];
+    uint32_t r[4];
+    if (!s_host_enabled || host_tab_id == 0u) return;
+    sw_encode_close_tab(env, s_boot_epoch, host_tab_id);
+    (void)wv_call(env, r);
+}
+
+static int wv_navigate(uint16_t host_tab_id, const char *norm_url, size_t ulen)
+{
+    uint8_t env[WV_ENVELOPE_PSTR_LEN];
+    uint32_t r[4];
+    if (!s_host_enabled || host_tab_id == 0u) return 0;
+    sw_encode_navigate(env, s_boot_epoch, host_tab_id,
+                       (uint32_t)(uintptr_t)norm_url, (uint32_t)ulen);
+    if (!wv_call(env, r)) return 0;
+    if (r[0] == WV_ERR_BAD_EPOCH) {
+        handle_bad_epoch();
+        return 0;
+    }
+    if (r[0] != WV_OK) {
+        set_status_override(sw_error_text(r[0]), 240u);
+        return 0;
+    }
+    return 1;
+}
+
+static void wv_nav_action(uint16_t host_tab_id, uint32_t action)
+{
+    uint8_t env[WV_ENVELOPE_PSTR_LEN];
+    uint32_t r[4];
+    if (!s_host_enabled || host_tab_id == 0u) return;
+    sw_encode_nav_action(env, s_boot_epoch, host_tab_id, action);
+    if (wv_call(env, r) && r[0] == WV_ERR_BAD_EPOCH) {
+        handle_bad_epoch();
+    } else if (r[0] != WV_OK) {
+        set_status_override(sw_error_text(r[0]), 180u);
+    }
+}
+
+static void wv_resize(uint16_t host_tab_id, int vw, int vh)
+{
+    uint8_t env[WV_ENVELOPE_PSTR_LEN];
+    uint32_t r[4];
+    int cw = vw, ch = vh;
+    if (!s_host_enabled || host_tab_id == 0u) return;
+    sw_clamp_viewport_dims(vw, vh, &cw, &ch);
+    sw_encode_resize(env, s_boot_epoch, host_tab_id, (uint16_t)cw, (uint16_t)ch);
+    if (wv_call(env, r) && r[0] == WV_ERR_BAD_EPOCH) {
+        handle_bad_epoch();
+    }
+}
+
+static void wv_set_visible(uint16_t host_tab_id, int visible)
+{
+    uint8_t env[WV_ENVELOPE_PSTR_LEN];
+    uint32_t r[4];
+    if (!s_host_enabled || host_tab_id == 0u) return;
+    sw_encode_set_visible(env, s_boot_epoch, host_tab_id, visible ? 1u : 0u);
+    (void)wv_call(env, r);
+}
+
+static void wv_mouse(uint16_t host_tab_id, uint16_t kind, uint16_t mods, int x, int y)
+{
+    uint8_t env[WV_ENVELOPE_PSTR_LEN];
+    uint32_t r[4];
+    if (!s_host_enabled || host_tab_id == 0u) return;
+    if (x < 0) x = 0;
+    if (y < 0) y = 0;
+    if (x > 65535) x = 65535;
+    if (y > 65535) y = 65535;
+    sw_encode_mouse(env, s_boot_epoch, host_tab_id, kind, mods, (uint16_t)x, (uint16_t)y);
+    (void)wv_call(env, r);
+}
+
+static void wv_scroll(uint16_t host_tab_id, int x, int y, int16_t dx, int16_t dy)
+{
+    uint8_t env[WV_ENVELOPE_PSTR_LEN];
+    uint32_t r[4];
+    if (!s_host_enabled || host_tab_id == 0u) return;
+    if (x < 0) x = 0;
+    if (y < 0) y = 0;
+    sw_encode_scroll(env, s_boot_epoch, host_tab_id, (uint16_t)x, (uint16_t)y, dx, dy);
+    (void)wv_call(env, r);
+}
+
+static void wv_key(uint16_t host_tab_id, uint16_t kind, uint16_t mods,
+                   uint16_t mac_vkey, uint16_t char_code)
+{
+    uint8_t env[WV_ENVELOPE_PSTR_LEN];
+    uint32_t r[4];
+    if (!s_host_enabled || host_tab_id == 0u) return;
+    sw_encode_key(env, s_boot_epoch, host_tab_id, kind, mods, mac_vkey, char_code);
+    (void)wv_call(env, r);
+}
+
+static void poll_active_state(void)
+{
+    SwTab *tab = sw_state_active(&s_state);
+    uint8_t env[WV_ENVELOPE_PSTR_LEN];
+    uint32_t r[4];
+    char prev_url[WV_MAX_URL_LEN + 1u];
+    char prev_title[256];
+    char prev_hover[512];
+    uint8_t prev_loading, prev_back, prev_fwd, prev_muted, prev_prog;
+    SwTabStateJson js;
+
+    if (!s_host_enabled || !tab || tab->host_tab_id == 0u) return;
+
+    strncpy(prev_url, tab->url, sizeof(prev_url) - 1u);
+    prev_url[sizeof(prev_url) - 1u] = '\0';
+    strncpy(prev_title, tab->title, sizeof(prev_title) - 1u);
+    prev_title[sizeof(prev_title) - 1u] = '\0';
+    strncpy(prev_hover, tab->hover, sizeof(prev_hover) - 1u);
+    prev_hover[sizeof(prev_hover) - 1u] = '\0';
+    prev_loading = tab->loading;
+    prev_back = tab->can_back;
+    prev_fwd = tab->can_fwd;
+    prev_muted = tab->muted;
+    prev_prog = tab->progress;
+
+    s_state_buf[0] = '\0';
+    sw_encode_get_state(env, s_boot_epoch, tab->host_tab_id,
+                        (uint32_t)(uintptr_t)s_state_buf, WV_MAX_STATE_BYTES);
+    if (!wv_call(env, r)) return;
+    if (r[0] == WV_ERR_BAD_EPOCH) {
+        handle_bad_epoch();
+        return;
+    }
+    if (r[0] != WV_OK) return;
+
+    sw_state_apply_flags(tab, r[3]);
+    if (r[1] > 0u && r[1] <= WV_MAX_STATE_BYTES) {
+        s_state_buf[r[1]] = '\0';
+        if (sw_parse_state_json(s_state_buf, (size_t)r[1], &js)) {
+            sw_state_apply_json(tab, &js);
+        }
+    }
+
+    if (strcmp(prev_url, tab->url) != 0 && !s_url_focused) {
+        sync_url_bar_from_tab();
+    }
+    if (strcmp(prev_title, tab->title) != 0) {
+        sync_window_title();
+        sync_window_menu();
+        inval_chrome();
+    } else if (prev_loading != tab->loading || prev_back != tab->can_back ||
+               prev_fwd != tab->can_fwd || prev_muted != tab->muted ||
+               prev_prog != tab->progress || strcmp(prev_hover, tab->hover) != 0) {
+        inval_chrome();
+    }
+}
+
+/* ---- Offscreen 32-bit GWorld management (<= 6 MiB) ---- */
+
+static void dispose_viewport_gworld(void)
+{
+    if (s_gw) {
+        DisposeGWorld(s_gw);
+        s_gw = NULL;
+    }
+    s_gw_w = 0;
+    s_gw_h = 0;
+}
+
+static void ensure_viewport_gworld(int req_w, int req_h)
+{
+    int cw = req_w;
+    int ch = req_h;
+    Rect r;
+    sw_clamp_viewport_dims(req_w, req_h, &cw, &ch);
+    if (s_gw && s_gw_w == cw && s_gw_h == ch) return;
+    dispose_viewport_gworld();
+    SetRect(&r, 0, 0, (short)cw, (short)ch);
+    if (NewGWorld(&s_gw, 32, &r, NULL, NULL, 0) == noErr && s_gw) {
+        PixMapHandle pm = GetGWorldPixMap(s_gw);
+        s_gw_w = cw;
+        s_gw_h = ch;
+        if (pm && LockPixels(pm)) {
+            uint8_t *base = (uint8_t *)GetPixBaseAddr(pm);
+            size_t rowbytes = (size_t)((*pm)->rowBytes & 0x3FFFu);
+            if (base && rowbytes >= (size_t)cw * 4u) {
+                memset(base, 0xFF, rowbytes * (size_t)ch);
+            }
+            UnlockPixels(pm);
+        }
+    } else {
+        s_gw = NULL;
+        s_gw_w = 0;
+        s_gw_h = 0;
+        set_status_override("Insufficient memory for browser viewport", 300u);
+    }
+}
+
+static void blit_viewport_locked(PixMapHandle pm, const SwTab *tab)
+{
+    Rect src;
+    Rect dst;
+    RGBColor saved_fg, saved_bg;
+    int sw = (tab && tab->src_w > 0u) ? (int)tab->src_w : s_gw_w;
+    int sh = (tab && tab->src_h > 0u) ? (int)tab->src_h : s_gw_h;
+    if (!s_win || !s_gw || !pm) return;
+    if (sw > s_gw_w) sw = s_gw_w;
+    if (sh > s_gw_h) sh = s_gw_h;
+    if (sw <= 0 || sh <= 0) return;
+
+    SetPort(s_win);
+    SetRect(&src, 0, 0, (short)sw, (short)sh);
+    SetRect(&dst,
+            (short)s_layout.viewport.x,
+            (short)s_layout.viewport.y,
+            (short)(s_layout.viewport.x + s_layout.viewport.w),
+            (short)(s_layout.viewport.y + s_layout.viewport.h));
+
+    GetForeColor(&saved_fg);
+    GetBackColor(&saved_bg);
+    /* Reset ForeColor/BackColor around CopyBits to prevent Kaleidoscope tinting. */
+    ForeColor(blackColor);
+    BackColor(whiteColor);
+    CopyBits(&((GrafPtr)s_gw)->portBits, &s_win->portBits, &src, &dst, srcCopy, NULL);
+    RGBForeColor(&saved_fg);
+    RGBBackColor(&saved_bg);
+}
+
+static void pump_active_frame(void)
+{
+    SwTab *tab = sw_state_active(&s_state);
+    PixMapHandle pm;
+    uint8_t env[WV_ENVELOPE_PSTR_LEN];
+    uint32_t r[4];
+    uint8_t *base;
+    uint32_t rowbytes;
+
+    if (!s_host_enabled || !tab || tab->host_tab_id == 0u) return;
+    if (!s_gw || s_gw_w <= 0 || s_gw_h <= 0) return;
+    if (window_is_collapsed()) return;
+
+    pm = GetGWorldPixMap(s_gw);
+    if (!pm || !LockPixels(pm)) return;
+
+    base = (uint8_t *)GetPixBaseAddr(pm);
+    rowbytes = (uint32_t)((*pm)->rowBytes & 0x3FFFu);
+    if (base && rowbytes >= (uint32_t)s_gw_w * 4u) {
+        sw_encode_acquire_frame(env, s_boot_epoch, tab->host_tab_id,
+                                (uint32_t)(uintptr_t)base, rowbytes,
+                                (uint16_t)s_gw_w, (uint16_t)s_gw_h,
+                                tab->frame_seq);
+        if (wv_call(env, r)) {
+            if (r[0] == WV_ERR_BAD_EPOCH) {
+                UnlockPixels(pm);
+                handle_bad_epoch();
+                return;
+            }
+            if (r[0] == WV_OK && r[1] != 0u) {
+                RgnHandle saved_clip;
+                Rect clip_r;
+                tab->frame_seq = r[2];
+                tab->src_w = (uint16_t)s_gw_w;
+                tab->src_h = (uint16_t)s_gw_h;
+                tab->frame_ready = 1u;
+                SetPort(s_win);
+                saved_clip = NewRgn();
+                if (saved_clip) GetClip(saved_clip);
+                SetRect(&clip_r,
+                        (short)s_layout.viewport.x,
+                        (short)s_layout.viewport.y,
+                        (short)(s_layout.viewport.x + s_layout.viewport.w),
+                        (short)(s_layout.viewport.y + s_layout.viewport.h));
+                ClipRect(&clip_r);
+                blit_viewport_locked(pm, tab);
+                if (saved_clip) {
+                    SetClip(saved_clip);
+                    DisposeRgn(saved_clip);
+                }
+            }
+        }
+    }
+    UnlockPixels(pm);
+}
+
+/* ---- URL bar (TextEdit supporting up to 2048 bytes) ---- */
+
+static void url_setup_font(void)
+{
+    TextFont(3); /* Geneva */
+    TextSize(10);
+    TextFace(normal);
+    ForeColor(blackColor);
+    BackColor(whiteColor);
+}
+
+static void layout_url_te(void)
+{
+    SwRect ur;
+    Rect dest;
+    sw_url_bar_rect(&s_layout, &ur);
+    SetRect(&s_url_view, (short)(ur.x + 3), (short)(ur.y + 3),
+            (short)(ur.x + ur.w - 3), (short)(ur.y + ur.h - 2));
+    if (!s_url_te) return;
+    dest = s_url_view;
+    /* Wide single-line destination rect so long URLs scroll smoothly with TEAutoView. */
+    dest.right = (short)(dest.left + 8192);
+    (**s_url_te).viewRect = s_url_view;
+    (**s_url_te).destRect = dest;
+    TECalText(s_url_te);
+}
+
+static void create_url_te(void)
+{
+    Rect dest;
+    SetPort(s_win);
+    url_setup_font();
+    layout_url_te();
+    dest = s_url_view;
+    dest.right = (short)(dest.left + 8192);
+    s_url_te = TENew(&dest, &s_url_view);
+    if (s_url_te) {
+        TEAutoView(true, s_url_te);
+    }
+}
+
+static void dispose_url_te(void)
+{
+    if (s_url_te) {
+        TEDeactivate(s_url_te);
+        TEDispose(s_url_te);
+        s_url_te = NULL;
+    }
+}
+
+static void sync_url_bar_from_tab(void)
+{
+    const SwTab *tab = sw_state_active_const(&s_state);
+    const char *url = (tab && tab->url[0]) ? tab->url : "";
+    size_t len = strlen(url);
+    if (!s_url_te || !s_win) return;
+    if (len > WV_MAX_URL_LEN) len = WV_MAX_URL_LEN;
+    SetPort(s_win);
+    url_setup_font();
+    TESetText((Ptr)url, (LONGINT)len, s_url_te);
+    TESetSelect(0, 0, s_url_te);
+    inval_chrome();
+}
+
+static size_t read_url_te(char *out, size_t cap)
+{
+    LONGINT n;
+    if (!out || cap == 0u) return 0u;
+    out[0] = '\0';
+    if (!s_url_te) return 0u;
+    n = (**s_url_te).teLength;
+    if (n <= 0) return 0u;
+    if ((size_t)n >= cap) n = (LONGINT)(cap - 1u);
+    memcpy(out, *(**s_url_te).hText, (size_t)n);
+    out[n] = '\0';
+    return (size_t)n;
+}
+
+static int url_te_room(void)
+{
+    if (!s_url_te) return 0;
+    return (int)WV_MAX_URL_LEN - (**s_url_te).teLength +
+           ((**s_url_te).selEnd - (**s_url_te).selStart);
+}
+
+static void focus_url_bar(int select_all)
+{
+    if (!s_url_te || !s_win) return;
+    s_url_focused = 1;
+    SetPort(s_win);
+    url_setup_font();
+    if (s_win_active) TEActivate(s_url_te);
+    if (select_all) {
+        TESetSelect(0, (**s_url_te).teLength, s_url_te);
+    }
+    inval_chrome();
+}
+
+static void blur_url_bar(void)
+{
+    if (!s_url_focused) return;
+    s_url_focused = 0;
+    if (s_url_te && s_win) {
+        SetPort(s_win);
+        TEDeactivate(s_url_te);
+    }
+    inval_chrome();
+}
+
+static void url_edit_command(int item)
+{
+    if (!s_url_te || !s_win) return;
+    SetPort(s_win);
+    url_setup_font();
+    if (item == EDIT_CUT || item == EDIT_COPY) {
+        LONGINT a = (**s_url_te).selStart;
+        LONGINT b = (**s_url_te).selEnd;
+        char tmp[WV_MAX_URL_LEN + 1u];
+        if (a >= b) return;
+        read_url_te(tmp, sizeof(tmp));
+        if (ZeroScrap() == noErr &&
+            PutScrap(b - a, 'TEXT', (Ptr)(tmp + a)) == noErr &&
+            item == EDIT_CUT) {
+            TEDelete(s_url_te);
+            inval_chrome();
+        }
+    } else if (item == EDIT_PASTE) {
+        LONGINT off = 0;
+        LONGINT n = GetScrap(NULL, 'TEXT', &off);
+        if (n <= 0 || n > (LONGINT)WV_MAX_URL_LEN) return;
+        Handle h = NewHandle(0);
+        if (!h) return;
+        n = GetScrap(h, 'TEXT', &off);
+        if (n > 0 && n <= url_te_room()) {
+            char paste[WV_MAX_URL_LEN + 1u];
+            LONGINT i;
+            memcpy(paste, *h, (size_t)n);
+            for (i = 0; i < n; ++i) {
+                unsigned char ch = (unsigned char)paste[i];
+                if (ch < 32u || ch == 127u) paste[i] = ' ';
+            }
+            if ((**s_url_te).selStart != (**s_url_te).selEnd) {
+                TEDelete(s_url_te);
+            }
+            TEInsert(paste, n, s_url_te);
+            inval_chrome();
+        }
+        DisposeHandle(h);
+    } else if (item == EDIT_CLEAR) {
+        if ((**s_url_te).selStart < (**s_url_te).selEnd) {
+            TEDelete(s_url_te);
+            inval_chrome();
+        }
+    } else if (item == EDIT_SELECT_ALL) {
+        TESetSelect(0, (**s_url_te).teLength, s_url_te);
+        inval_chrome();
+    }
+}
+
+/* ---- Cursor sync ---- */
+
+static void apply_cursor_for_point(Point local)
+{
+    int want = WV_CURSOR_ARROW;
+    if (!s_win_active || window_is_collapsed()) {
+        want = WV_CURSOR_ARROW;
+    } else {
+        SwRect ur;
+        sw_url_bar_rect(&s_layout, &ur);
+        if (sw_rect_contains(&ur, local.h, local.v)) {
+            want = WV_CURSOR_IBEAM;
+        } else if (sw_rect_contains(&s_layout.viewport, local.h, local.v)) {
+            const SwTab *tab = sw_state_active_const(&s_state);
+            if (s_host_enabled && tab) {
+                want = (int)tab->cursor;
+            }
+        }
+    }
+
+    if (want == s_cur_cursor) return;
+    s_cur_cursor = want;
+    if (want == WV_CURSOR_HAND) {
+        SetCursor(&kHandCursor);
+    } else if (want == WV_CURSOR_IBEAM) {
+        CursHandle h = GetCursor(iBeamCursor);
+        if (h) SetCursor(*h);
+        else SetCursor(&qd.arrow);
+    } else {
+        SetCursor(&qd.arrow);
+    }
+}
+
+/* ---- Invalidation & Platinum drawing ---- */
+
+static void inval_chrome(void)
+{
+    Rect r;
+    if (!s_win) return;
+    SetPort(s_win);
+    SetRect(&r, 0, 0, (short)s_layout.win_w, (short)(SW_TOOLBAR_H + SW_TABSTRIP_H));
+    InvalRect(&r);
+    SetRect(&r, (short)s_layout.scrollbar.x, (short)s_layout.scrollbar.y,
+            (short)s_layout.win_w, (short)s_layout.win_h);
+    InvalRect(&r);
+    SetRect(&r, 0, (short)s_layout.statusbar.y, (short)s_layout.win_w, (short)s_layout.win_h);
+    InvalRect(&r);
+}
+
+static void inval_viewport(void)
+{
+    Rect r;
+    if (!s_win) return;
+    SetPort(s_win);
+    SetRect(&r, (short)s_layout.viewport.x, (short)s_layout.viewport.y,
+            (short)(s_layout.viewport.x + s_layout.viewport.w),
+            (short)(s_layout.viewport.y + s_layout.viewport.h));
+    InvalRect(&r);
+}
+
+static void draw_toolbar_btn(int idx, const char *lbl, int enabled, int pressed)
+{
+    SwRect br;
+    unsigned long bg = LabSurface();
+    unsigned long fg = enabled ? LabText() : shade;
+    unsigned long body = pressed ? 0xC8CCD4u : (enabled ? 0xE6E8ECu : bg);
+    int tw;
+    sw_toolbar_button_rect(&s_layout, idx, &br);
+    bevel((short)br.x, (short)br.y, (short)br.w, (short)br.h, body, pressed);
+    /* Always restore font/color AFTER boxFill/bevel. */
+    font(9, bold, fg);
+    tw = TextWidth((Ptr)lbl, 0, (short)strlen(lbl));
+    label(br.x + (br.w - tw) / 2 + (pressed ? 1 : 0),
+          br.y + (br.h / 2) + 3 + (pressed ? 1 : 0), lbl);
+}
+
+static void draw_toolbar(void)
+{
+    const SwTab *tab = sw_state_active_const(&s_state);
+    unsigned long bg = LabSurface();
+    unsigned long fg = LabText();
+    SwRect ur;
+    Rect fr;
+    int can_back = (s_host_enabled && tab && tab->can_back);
+    int can_fwd = (s_host_enabled && tab && tab->can_fwd);
+    int loading = (s_host_enabled && tab && tab->loading);
+    int muted = (s_host_enabled && tab && tab->muted);
+
+    boxFill(0, 0, (short)s_layout.win_w, (short)SW_TOOLBAR_H, bg);
+    boxFill(0, (short)(SW_TOOLBAR_H - 1), (short)s_layout.win_w, 1, shade);
+
+    draw_toolbar_btn(SW_TBTN_BACK, "<", can_back, s_active_btn == SW_TBTN_BACK);
+    draw_toolbar_btn(SW_TBTN_FWD, ">", can_fwd, s_active_btn == SW_TBTN_FWD);
+    draw_toolbar_btn(SW_TBTN_RELOAD, loading ? "X" : "R", s_host_enabled,
+                     s_active_btn == SW_TBTN_RELOAD);
+    draw_toolbar_btn(SW_TBTN_HOME, "H", s_host_enabled, s_active_btn == SW_TBTN_HOME);
+    draw_toolbar_btn(SW_TBTN_MUTE, muted ? "Unmt" : "Mute", s_host_enabled,
+                     muted || s_active_btn == SW_TBTN_MUTE);
+
+    /* Classic OS 9 sunken URL bar + optional focus ring. */
+    sw_url_bar_rect(&s_layout, &ur);
+    SetRect(&fr, (short)ur.x, (short)ur.y, (short)(ur.x + ur.w), (short)(ur.y + ur.h));
+    boxFill((short)ur.x, (short)ur.y, (short)ur.w, (short)ur.h, paper);
+    color(fg);
+    {
+        RGBColor saved_bg;
+        LabThemeBackground(&saved_bg);
+        if (DrawThemeEditTextFrame(&fr, s_win_active ? 1u : 0u) != 0) {
+            ForeColor(blackColor);
+            FrameRect(&fr);
+        }
+        if (s_win_active && s_url_focused) {
+            Rect focus_r = fr;
+            InsetRect(&focus_r, -2, -2);
+            (void)DrawThemeFocusRect(&focus_r, true);
+        }
+        LabRestoreBackground(&saved_bg);
+    }
+
+    if (s_url_te) {
+        url_setup_font();
+        TEUpdate(&s_url_view, s_url_te);
+    }
+}
+
+static void draw_tabstrip(void)
+{
+    unsigned long bg = LabSurface();
+    unsigned long fg = LabText();
+    size_t count = sw_state_tab_count(&s_state);
+    size_t i;
+
+    boxFill(0, (short)s_layout.tabstrip.y, (short)s_layout.win_w, (short)SW_TABSTRIP_H, 0xCECECEu);
+    boxFill(0, (short)(s_layout.tabstrip.y + SW_TABSTRIP_H - 1),
+            (short)s_layout.win_w, 1, shade);
+
+    for (i = 0; i < count; ++i) {
+        SwRect tr, cr;
+        int is_act = ((int)i == s_state.active_idx);
+        unsigned long tbody = is_act ? bg : 0xD4D4D4u;
+        char lbl[96];
+
+        sw_tab_rect(&s_layout, count, i, &tr, &cr);
+        bevel((short)tr.x, (short)tr.y, (short)tr.w, (short)tr.h, tbody, 0);
+        if (is_act) {
+            boxFill((short)(tr.x + 1), (short)(tr.y + tr.h - 1), (short)(tr.w - 2), 2, bg);
+        }
+        /* Restore foreground color AFTER boxFill/bevel. */
+        font(9, is_act ? bold : normal, is_act ? fg : muted);
+        sw_tab_label(&s_state.tabs[i], lbl, sizeof(lbl));
+        clipped(tr.x + 6, tr.y + 14, tr.w - 24, lbl);
+
+        /* Close box 'x'. */
+        bevel((short)cr.x, (short)cr.y, (short)cr.w, (short)cr.h, tbody, 0);
+        color(fg);
+        MoveTo((short)(cr.x + 3), (short)(cr.y + 3));
+        LineTo((short)(cr.x + 7), (short)(cr.y + 7));
+        MoveTo((short)(cr.x + 7), (short)(cr.y + 3));
+        LineTo((short)(cr.x + 3), (short)(cr.y + 7));
+    }
+
+    if (count < SW_UI_MAX_TABS) {
+        SwRect nr;
+        sw_new_tab_rect(&s_layout, count, &nr);
+        bevel((short)nr.x, (short)nr.y, (short)nr.w, (short)nr.h, bg, 0);
+        font(10, bold, fg);
+        label(nr.x + 6, nr.y + 14, "+");
+    }
+}
+
+static void draw_scroll_arrow(int cx, int cy, int dir, int dbl, unsigned long fg)
+{
+    color(fg);
+    if (dbl) {
+        int off;
+        for (off = -2; off <= 2; off += 4) {
+            MoveTo((short)(cx - 3), (short)(cy + off - dir));
+            LineTo((short)cx, (short)(cy + off + dir * 2));
+            LineTo((short)(cx + 3), (short)(cy + off - dir));
+        }
+    } else {
+        MoveTo((short)(cx - 3), (short)(cy - dir * 2));
+        LineTo((short)cx, (short)(cy + dir * 2));
+        LineTo((short)(cx + 3), (short)(cy - dir * 2));
+        LineTo((short)(cx - 3), (short)(cy - dir * 2));
+    }
+}
+
+static void draw_scrollstrip(void)
+{
+    unsigned long bg = LabSurface();
+    unsigned long fg = s_host_enabled ? LabText() : shade;
+    int i;
+
+    boxFill((short)s_layout.scrollbar.x, (short)s_layout.scrollbar.y,
+            (short)s_layout.scrollbar.w, (short)s_layout.scrollbar.h, 0xD2D2D2u);
+    boxFill((short)s_layout.scrollbar.x, (short)s_layout.scrollbar.y,
+            1, (short)s_layout.scrollbar.h, shade);
+
+    for (i = 0; i < SW_SBTN_COUNT; ++i) {
+        SwRect sr;
+        int down = (s_active_sbtn == i);
+        int cx, cy;
+        sw_scroll_button_rect(&s_layout, i, &sr);
+        bevel((short)sr.x, (short)sr.y, (short)sr.w, (short)sr.h, bg, down);
+        cx = sr.x + (sr.w / 2) + (down ? 1 : 0);
+        cy = sr.y + (sr.h / 2) + (down ? 1 : 0);
+        if (i == SW_SBTN_UP)   draw_scroll_arrow(cx, cy, -1, 0, fg);
+        if (i == SW_SBTN_PGUP) draw_scroll_arrow(cx, cy, -1, 1, fg);
+        if (i == SW_SBTN_PGDN) draw_scroll_arrow(cx, cy,  1, 1, fg);
+        if (i == SW_SBTN_DOWN) draw_scroll_arrow(cx, cy,  1, 0, fg);
+    }
+}
+
+static void draw_statusbar(void)
+{
+    unsigned long bg = LabSurface();
+    unsigned long fg = LabText();
+    char status[256];
+
+    boxFill((short)s_layout.statusbar.x, (short)s_layout.statusbar.y,
+            (short)s_layout.win_w, (short)s_layout.statusbar.h, bg);
+    boxFill(0, (short)s_layout.statusbar.y, (short)s_layout.win_w, 1, shade);
+    boxFill((short)(s_layout.growbox.x - 1), (short)s_layout.statusbar.y,
+            1, (short)s_layout.statusbar.h, shade);
+
+    sw_format_status(&s_state, s_host_enabled, active_override(), status, sizeof(status));
+    font(9, normal, fg);
+    clipped(6, s_layout.statusbar.y + 12, s_layout.statusbar.w - 12, status);
+}
+
+static void draw_viewport(void)
+{
+    const SwTab *tab = sw_state_active_const(&s_state);
+    unsigned long bg = LabSurface();
+    unsigned long fg = LabText();
+    Rect clip_r;
+    RgnHandle saved_clip = NewRgn();
+
+    if (saved_clip) GetClip(saved_clip);
+    SetRect(&clip_r, (short)s_layout.viewport.x, (short)s_layout.viewport.y,
+            (short)(s_layout.viewport.x + s_layout.viewport.w),
+            (short)(s_layout.viewport.y + s_layout.viewport.h));
+    ClipRect(&clip_r);
+
+    if (s_host_enabled && tab && tab->frame_ready && s_gw) {
+        PixMapHandle pm = GetGWorldPixMap(s_gw);
+        if (pm && LockPixels(pm)) {
+            blit_viewport_locked(pm, tab);
+            UnlockPixels(pm);
+        }
+    } else if (!s_host_enabled) {
+        int cx = s_layout.viewport.x + 28;
+        int cy = s_layout.viewport.y + 44;
+        int card_w = s_layout.viewport.w - 56;
+        if (card_w > 460) card_w = 460;
+        if (card_w < 200) card_w = s_layout.viewport.w - 20;
+        boxFill((short)s_layout.viewport.x, (short)s_layout.viewport.y,
+                (short)s_layout.viewport.w, (short)s_layout.viewport.h, 0xEAECEFu);
+        bevel((short)cx, (short)cy, (short)card_w, 108, bg, 0);
+        font(12, bold, ink);
+        label(cx + 16, cy + 28, "SheepWeb");
+        font(10, normal, fg);
+        clipped(cx + 16, cy + 52, card_w - 32,
+                "Host Web Service disabled. Enable WebView in SheepStation.");
+        font(9, normal, muted);
+        clipped(cx + 16, cy + 74, card_w - 32,
+                "Once enabled (NS_WEBVIEW=1), relaunch SheepWeb to browse live pages.");
+    } else {
+        char msg[160];
+        boxFill((short)s_layout.viewport.x, (short)s_layout.viewport.y,
+                (short)s_layout.viewport.w, (short)s_layout.viewport.h, paper);
+        font(10, normal, muted);
+        if (tab && tab->url[0]) {
+            snprintf(msg, sizeof(msg), "Connecting to %.140s...", tab->url);
+        } else {
+            strcpy(msg, "Waiting for frame...");
+        }
+        clipped(s_layout.viewport.x + 20, s_layout.viewport.y + 36,
+                s_layout.viewport.w - 40, msg);
+    }
+
+    if (saved_clip) {
+        SetClip(saved_clip);
+        DisposeRgn(saved_clip);
+    }
+}
+
+static void draw_window(void)
+{
+    if (!s_win) return;
+    SetPort(s_win);
+    draw_toolbar();
+    draw_tabstrip();
+    draw_viewport();
+    draw_scrollstrip();
+    draw_statusbar();
+    ForeColor(blackColor);
+    BackColor(whiteColor);
+    DrawGrowIcon(s_win);
+}
+
+/* ---- Window & menu sync ---- */
+
+static void sync_window_title(void)
+{
+    char title[128];
+    Str255 p;
+    if (!s_win) return;
+    sw_window_title(sw_state_active_const(&s_state), title, sizeof(title));
+    make_pstr(p, title);
+    SetWTitle(s_win, p);
+}
+
+static void sync_window_menu(void)
+{
+    short n, i;
+    size_t count = sw_state_tab_count(&s_state);
+    if (!s_menu_win) return;
+    n = CountMItems(s_menu_win);
+    while (n > 0) {
+        DeleteMenuItem(s_menu_win, n);
+        n--;
+    }
+    for (i = 0; (size_t)i < count; ++i) {
+        char lbl[96];
+        Str255 p;
+        sw_tab_label(&s_state.tabs[i], lbl, sizeof(lbl));
+        make_pstr(p, lbl);
+        AppendMenu(s_menu_win, (ConstStr255Param)"\001 ");
+        SetMenuItemText(s_menu_win, (short)(i + 1), p);
+        CheckItem(s_menu_win, (short)(i + 1), ((int)i == s_state.active_idx));
+    }
+}
+
+static void sync_menus_before_open(void)
+{
+    const SwTab *tab = sw_state_active_const(&s_state);
+    int has_sel = (s_url_focused && s_url_te &&
+                   (**s_url_te).selStart < (**s_url_te).selEnd);
+    LONGINT off = 0;
+    int can_paste = (s_url_focused && GetScrap(NULL, 'TEXT', &off) > 0);
+
+    if (s_menu_file) {
+        if (sw_state_tab_count(&s_state) < SW_UI_MAX_TABS) EnableItem(s_menu_file, FILE_NEW_TAB);
+        else DisableItem(s_menu_file, FILE_NEW_TAB);
+        if (tab) EnableItem(s_menu_file, FILE_CLOSE_TAB);
+        else DisableItem(s_menu_file, FILE_CLOSE_TAB);
+    }
+    if (s_menu_edit) {
+        int web_edit = (!s_url_focused && s_host_enabled && tab && tab->host_tab_id != 0u);
+        DisableItem(s_menu_edit, EDIT_UNDO);
+        if (has_sel || web_edit) {
+            EnableItem(s_menu_edit, EDIT_CUT);
+            EnableItem(s_menu_edit, EDIT_COPY);
+        } else {
+            DisableItem(s_menu_edit, EDIT_CUT);
+            DisableItem(s_menu_edit, EDIT_COPY);
+        }
+        if (has_sel) EnableItem(s_menu_edit, EDIT_CLEAR);
+        else DisableItem(s_menu_edit, EDIT_CLEAR);
+        if (can_paste || web_edit) EnableItem(s_menu_edit, EDIT_PASTE);
+        else DisableItem(s_menu_edit, EDIT_PASTE);
+        if (s_url_focused || web_edit) EnableItem(s_menu_edit, EDIT_SELECT_ALL);
+        else DisableItem(s_menu_edit, EDIT_SELECT_ALL);
+    }
+    if (s_menu_view) {
+        if (s_host_enabled && tab) {
+            EnableItem(s_menu_view, VIEW_RELOAD);
+            if (tab->loading) EnableItem(s_menu_view, VIEW_STOP);
+            else DisableItem(s_menu_view, VIEW_STOP);
+            EnableItem(s_menu_view, VIEW_ZOOM_IN);
+            EnableItem(s_menu_view, VIEW_ZOOM_OUT);
+            EnableItem(s_menu_view, VIEW_ZOOM_RESET);
+            EnableItem(s_menu_view, VIEW_MUTE);
+            CheckItem(s_menu_view, VIEW_MUTE, tab->muted ? true : false);
+        } else {
+            DisableItem(s_menu_view, VIEW_RELOAD);
+            DisableItem(s_menu_view, VIEW_STOP);
+            DisableItem(s_menu_view, VIEW_ZOOM_IN);
+            DisableItem(s_menu_view, VIEW_ZOOM_OUT);
+            DisableItem(s_menu_view, VIEW_ZOOM_RESET);
+            DisableItem(s_menu_view, VIEW_MUTE);
+        }
+    }
+    if (s_menu_hist) {
+        if (s_host_enabled && tab && tab->can_back) EnableItem(s_menu_hist, HIST_BACK);
+        else DisableItem(s_menu_hist, HIST_BACK);
+        if (s_host_enabled && tab && tab->can_fwd) EnableItem(s_menu_hist, HIST_FWD);
+        else DisableItem(s_menu_hist, HIST_FWD);
+        if (s_host_enabled && tab) EnableItem(s_menu_hist, HIST_HOME);
+        else DisableItem(s_menu_hist, HIST_HOME);
+    }
+    sync_window_menu();
+}
+
+static void setup_menus(void)
+{
+    size_t i;
+    s_menu_apple = NewMenu(MENU_APPLE, (ConstStr255Param)"\001\024");
+    AppendMenu(s_menu_apple, (ConstStr255Param)"\021About SheepWeb...");
+    AppendMenu(s_menu_apple, (ConstStr255Param)"\002(-");
+    AppendResMenu(s_menu_apple, 'DRVR');
+    InsertMenu(s_menu_apple, 0);
+
+    s_menu_file = NewMenu(MENU_FILE, (ConstStr255Param)"\004File");
+    AppendMenu(s_menu_file, (ConstStr255Param)"\011New Tab/T");
+    AppendMenu(s_menu_file, (ConstStr255Param)"\022Open Location.../L");
+    AppendMenu(s_menu_file, (ConstStr255Param)"\013Close Tab/W");
+    AppendMenu(s_menu_file, (ConstStr255Param)"\002(-");
+    AppendMenu(s_menu_file, (ConstStr255Param)"\006Quit/Q");
+    InsertMenu(s_menu_file, 0);
+
+    s_menu_edit = NewMenu(MENU_EDIT, (ConstStr255Param)"\004Edit");
+    AppendMenu(s_menu_edit, (ConstStr255Param)"\006Undo/Z");
+    AppendMenu(s_menu_edit, (ConstStr255Param)"\002(-");
+    AppendMenu(s_menu_edit, (ConstStr255Param)"\005Cut/X");
+    AppendMenu(s_menu_edit, (ConstStr255Param)"\006Copy/C");
+    AppendMenu(s_menu_edit, (ConstStr255Param)"\007Paste/V");
+    AppendMenu(s_menu_edit, (ConstStr255Param)"\005Clear");
+    AppendMenu(s_menu_edit, (ConstStr255Param)"\002(-");
+    AppendMenu(s_menu_edit, (ConstStr255Param)"\014Select All/A");
+    InsertMenu(s_menu_edit, 0);
+
+    s_menu_view = NewMenu(MENU_VIEW, (ConstStr255Param)"\004View");
+    AppendMenu(s_menu_view, (ConstStr255Param)"\010Reload/R");
+    AppendMenu(s_menu_view, (ConstStr255Param)"\006Stop/.");
+    AppendMenu(s_menu_view, (ConstStr255Param)"\002(-");
+    AppendMenu(s_menu_view, (ConstStr255Param)"\011Zoom In/+");
+    AppendMenu(s_menu_view, (ConstStr255Param)"\012Zoom Out/-");
+    AppendMenu(s_menu_view, (ConstStr255Param)"\015Actual Size/0");
+    AppendMenu(s_menu_view, (ConstStr255Param)"\002(-");
+    AppendMenu(s_menu_view, (ConstStr255Param)"\014Mute Audio/M");
+    InsertMenu(s_menu_view, 0);
+
+    s_menu_hist = NewMenu(MENU_HISTORY, (ConstStr255Param)"\007History");
+    AppendMenu(s_menu_hist, (ConstStr255Param)"\006Back/[");
+    AppendMenu(s_menu_hist, (ConstStr255Param)"\011Forward/]");
+    AppendMenu(s_menu_hist, (ConstStr255Param)"\002(-");
+    AppendMenu(s_menu_hist, (ConstStr255Param)"\004Home");
+    InsertMenu(s_menu_hist, 0);
+
+    s_menu_bmark = NewMenu(MENU_BOOKMARKS, (ConstStr255Param)"\011Bookmarks");
+    for (i = 0; i < SW_BOOKMARK_COUNT; ++i) {
+        const SwBookmark *bm = sw_bookmark(i);
+        Str255 p;
+        make_pstr(p, bm->title);
+        AppendMenu(s_menu_bmark, (ConstStr255Param)"\001 ");
+        SetMenuItemText(s_menu_bmark, (short)(i + 1u), p);
+    }
+    InsertMenu(s_menu_bmark, 0);
+
+    s_menu_win = NewMenu(MENU_WINDOW, (ConstStr255Param)"\006Window");
+    InsertMenu(s_menu_win, 0);
+
+    {
+        MenuHandle help_mh = NULL;
+        if (HMGetHelpMenuHandle(&help_mh) == noErr && help_mh != NULL) {
+            short orig = CountMItems(help_mh);
+            short sep = (orig > 0) ? 1 : 0;
+            short idx = (short)(orig + 1);
+            s_os_help_menu = help_mh;
+            s_os_help_menu_id = (*help_mh)->menuID;
+            s_os_help_first_added = idx;
+            if (sep) {
+                AppendMenu(help_mh, (ConstStr255Param)"\002(-");
+                idx++;
+            }
+            AppendMenu(help_mh, (ConstStr255Param)"\001 ");
+            SetMenuItemText(help_mh, idx, (ConstStr255Param)"\021About SheepWeb...");
+            s_os_help_about_item = idx;
+            s_os_help_added_count = (short)(sep + 1);
+        } else {
+            s_menu_help = NewMenu(MENU_HELP, (ConstStr255Param)"\004Help");
+            AppendMenu(s_menu_help, (ConstStr255Param)"\021About SheepWeb...");
+            InsertMenu(s_menu_help, 0);
+        }
+    }
+
+    DrawMenuBar();
+}
+
+/* ---- Tab & navigation actions ---- */
+
+static void open_new_tab_url(const char *url)
+{
+    char norm[WV_MAX_URL_LEN + 1u];
+    size_t nlen = 0u;
+    uint16_t hid = 0u;
+    SwTab *old_tab;
+    int idx;
+    SwUrlStatus ust;
+
+    if (sw_state_tab_count(&s_state) >= SW_UI_MAX_TABS) {
+        set_status_override("Maximum 4 tabs open", 180u);
+        return;
+    }
+
+    ust = sw_normalize_url(url, url ? strlen(url) : 0u, norm, sizeof(norm), &nlen);
+    if (ust != SW_URL_OK) {
+        set_status_override(sw_url_status_text(ust), 240u);
+        return;
+    }
+
+    old_tab = sw_state_active(&s_state);
+    if (old_tab && old_tab->host_tab_id != 0u) {
+        wv_set_visible(old_tab->host_tab_id, 0);
+    }
+    if (s_host_enabled) {
+        hid = wv_open_tab(s_layout.viewport.w, s_layout.viewport.h, norm);
+    }
+    idx = sw_state_add_tab(&s_state, hid, norm);
+    if (idx < 0) {
+        if (hid != 0u) wv_close_tab(hid);
+        return;
+    }
+    if (hid != 0u) {
+        wv_set_visible(hid, window_is_collapsed() ? 0 : 1);
+    }
+    s_last_visible_sent = window_is_collapsed() ? 0 : 1;
+    blur_url_bar();
+    sync_url_bar_from_tab();
+    sync_window_title();
+    sync_window_menu();
+    inval_chrome();
+    inval_viewport();
+}
+
+static void navigate_active_url(const char *raw_url, size_t raw_len)
+{
+    char norm[WV_MAX_URL_LEN + 1u];
+    size_t nlen = 0u;
+    SwUrlStatus ust = sw_normalize_url(raw_url, raw_len, norm, sizeof(norm), &nlen);
+    SwTab *tab = sw_state_active(&s_state);
+
+    if (ust != SW_URL_OK) {
+        set_status_override(sw_url_status_text(ust), 240u);
+        return;
+    }
+    if (!tab) {
+        open_new_tab_url(norm);
+        return;
+    }
+
+    strncpy(tab->url, norm, sizeof(tab->url) - 1u);
+    tab->url[sizeof(tab->url) - 1u] = '\0';
+    tab->hover[0] = '\0';
+    if (s_host_enabled) {
+        if (tab->host_tab_id == 0u) {
+            tab->host_tab_id = wv_open_tab(s_layout.viewport.w, s_layout.viewport.h, norm);
+            if (tab->host_tab_id != 0u) {
+                wv_set_visible(tab->host_tab_id, window_is_collapsed() ? 0 : 1);
+            }
+        } else {
+            (void)wv_navigate(tab->host_tab_id, norm, nlen);
+        }
+        tab->loading = 1u;
+        tab->progress = 0u;
+    }
+    blur_url_bar();
+    sync_url_bar_from_tab();
+    sync_window_title();
+    inval_chrome();
+    inval_viewport();
+}
+
+static void select_tab_at(int idx)
+{
+    SwTab *old_tab;
+    SwTab *new_tab;
+    if (idx == s_state.active_idx) return;
+    old_tab = sw_state_active(&s_state);
+    if (!sw_state_select_tab(&s_state, idx)) return;
+    if (old_tab && old_tab->host_tab_id != 0u) {
+        wv_set_visible(old_tab->host_tab_id, 0);
+    }
+    new_tab = sw_state_active(&s_state);
+    if (new_tab) {
+        new_tab->frame_seq = 0u;
+        if (s_host_enabled && new_tab->host_tab_id != 0u) {
+            wv_resize(new_tab->host_tab_id, s_layout.viewport.w, s_layout.viewport.h);
+            wv_set_visible(new_tab->host_tab_id, window_is_collapsed() ? 0 : 1);
+        }
+    }
+    sync_url_bar_from_tab();
+    sync_window_title();
+    sync_window_menu();
+    inval_chrome();
+    inval_viewport();
+}
+
+static void close_tab_at(int idx)
+{
+    SwTab *next_tab;
+    uint16_t old_hid = 0u;
+    if (idx < 0 || idx >= (int)SW_UI_MAX_TABS || !s_state.tabs[idx].occupied) return;
+    old_hid = s_state.tabs[idx].host_tab_id;
+    if (old_hid != 0u) wv_close_tab(old_hid);
+    (void)sw_state_close_tab(&s_state, idx);
+    if (sw_state_tab_count(&s_state) == 0u) {
+        open_new_tab_url(sw_home_url());
+        return;
+    }
+    next_tab = sw_state_active(&s_state);
+    if (next_tab) {
+        next_tab->frame_seq = 0u;
+        if (s_host_enabled && next_tab->host_tab_id != 0u) {
+            wv_resize(next_tab->host_tab_id, s_layout.viewport.w, s_layout.viewport.h);
+            wv_set_visible(next_tab->host_tab_id, window_is_collapsed() ? 0 : 1);
+        }
+    }
+    sync_url_bar_from_tab();
+    sync_window_title();
+    sync_window_menu();
+    inval_chrome();
+    inval_viewport();
+}
+
+static void show_about_dialog(void)
+{
+    /* Use a lightweight Platinum modal window (zero WarningAlert stalls). */
+    Rect r;
+    short sw = 320, sh = 136;
+    Rect scr = qd.screenBits.bounds;
+    WindowPtr dlg;
+    unsigned long bg = LabSurface();
+    unsigned long fg = LabText();
+    EventRecord ev;
+    int close_dlg = 0;
+
+    SetRect(&r, (short)((scr.right - sw) / 2), (short)((scr.bottom - sh) / 2),
+            (short)((scr.right + sw) / 2), (short)((scr.bottom + sh) / 2));
+    dlg = NewCWindow(NULL, &r, (ConstStr255Param)"\016About SheepWeb",
+                     true, dBoxProc, (WindowPtr)-1L, false, 0);
+    if (!dlg) return;
+    SetPort(dlg);
+    while (!close_dlg) {
+        boxFill(0, 0, sw, sh, bg);
+        bevel(12, 12, sw - 24, sh - 54, 0xEAECEFu, 1);
+        font(12, bold, ink);
+        label(26, 36, "SheepWeb 1.0.0");
+        font(9, normal, fg);
+        label(26, 56, "Classic Mac OS 9 Platinum Web Browser");
+        label(26, 72, "Protocol: SHEEP-WEBVIEW v1.0");
+        bevel((short)(sw - 84), (short)(sh - 34), 68, 22, 0xE6E8ECu, 0);
+        font(10, bold, fg);
+        label(sw - 60, sh - 19, "OK");
+        if (WaitNextEvent(everyEvent, &ev, 10, NULL)) {
+            if (ev.what == mouseDown || ev.what == keyDown) {
+                close_dlg = 1;
+            }
+        }
+    }
+    DisposeWindow(dlg);
+    if (s_win) {
+        SetPort(s_win);
+        inval_chrome();
+        inval_viewport();
+    }
+}
+
+/* ---- Resize helper ---- */
+
+static void apply_window_resize(int new_w, int new_h)
+{
+    SwTab *tab;
+    if (!s_win) return;
+    if (new_w < SW_MIN_WIN_W) new_w = SW_MIN_WIN_W;
+    if (new_h < SW_MIN_WIN_H) new_h = SW_MIN_WIN_H;
+
+    SizeWindow(s_win, (short)new_w, (short)new_h, true);
+    sw_compute_layout(new_w, new_h, &s_layout);
+    layout_url_te();
+    ensure_viewport_gworld(s_layout.viewport.w, s_layout.viewport.h);
+
+    tab = sw_state_active(&s_state);
+    if (s_host_enabled && tab && tab->host_tab_id != 0u) {
+        tab->frame_seq = 0u;
+        wv_resize(tab->host_tab_id, s_layout.viewport.w, s_layout.viewport.h);
+    }
+    inval_chrome();
+    inval_viewport();
+}
+
+/* ---- Toolbar / scroll button clicks ---- */
+
+static void run_toolbar_button(int idx)
+{
+    SwTab *tab = sw_state_active(&s_state);
+    if (!s_host_enabled || !tab) return;
+    switch (idx) {
+    case SW_TBTN_BACK:   wv_nav_action(tab->host_tab_id, WV_NAV_BACK); break;
+    case SW_TBTN_FWD:    wv_nav_action(tab->host_tab_id, WV_NAV_FORWARD); break;
+    case SW_TBTN_RELOAD: wv_nav_action(tab->host_tab_id, tab->loading ? WV_NAV_STOP : WV_NAV_RELOAD); break;
+    case SW_TBTN_HOME:   navigate_active_url(sw_home_url(), strlen(sw_home_url())); break;
+    case SW_TBTN_MUTE:   wv_nav_action(tab->host_tab_id, WV_NAV_MUTE_TOGGLE); break;
+    default: break;
+    }
+}
+
+static void run_scroll_button(int idx)
+{
+    SwTab *tab = sw_state_active(&s_state);
+    int cx = s_layout.viewport.w / 2;
+    int cy = s_layout.viewport.h / 2;
+    if (!s_host_enabled || !tab || tab->host_tab_id == 0u) return;
+    /* Host passes dy to CGEventCreateScrollWheelEvent: dy < 0 scrolls DOWN, dy > 0 scrolls UP. */
+    switch (idx) {
+    case SW_SBTN_UP:   wv_scroll(tab->host_tab_id, cx, cy, 0, SW_SCROLL_LINE_PX); break;
+    case SW_SBTN_PGUP: wv_scroll(tab->host_tab_id, cx, cy, 0, SW_SCROLL_PAGE_PX); break;
+    case SW_SBTN_PGDN: wv_scroll(tab->host_tab_id, cx, cy, 0, -SW_SCROLL_PAGE_PX); break;
+    case SW_SBTN_DOWN: wv_scroll(tab->host_tab_id, cx, cy, 0, -SW_SCROLL_LINE_PX); break;
+    default: break;
+    }
+}
+
+/* ---- Menu dispatch ---- */
+
+static void handle_menu_choice(long choice)
+{
+    short menu_id = (short)(choice >> 16);
+    short item = (short)(choice & 0xFFFF);
+    SwTab *tab = sw_state_active(&s_state);
+
+    HiliteMenu(0);
+    if (menu_id == MENU_APPLE) {
+        if (item == APPLE_ABOUT) {
+            show_about_dialog();
+        } else if (item > 2) {
+            Str255 name;
+            GetMenuItemText(s_menu_apple, item, name);
+            OpenDeskAcc(name);
+        }
+    } else if (menu_id == MENU_FILE) {
+        switch (item) {
+        case FILE_NEW_TAB:   open_new_tab_url(sw_home_url()); break;
+        case FILE_OPEN_LOC:  focus_url_bar(1); break;
+        case FILE_CLOSE_TAB: close_tab_at(s_state.active_idx); break;
+        case FILE_QUIT:      s_done = 1; break;
+        default: break;
+        }
+    } else if (menu_id == MENU_EDIT) {
+        if (s_url_focused) {
+            url_edit_command(item);
+        } else if (s_host_enabled && tab && tab->host_tab_id != 0u) {
+            switch (item) {
+            case EDIT_CUT:        wv_key(tab->host_tab_id, WV_KEY_DOWN, cmdKey, 0x07u, 'x'); break;
+            case EDIT_COPY:       wv_key(tab->host_tab_id, WV_KEY_DOWN, cmdKey, 0x08u, 'c'); break;
+            case EDIT_PASTE:      wv_key(tab->host_tab_id, WV_KEY_DOWN, cmdKey, 0x09u, 'v'); break;
+            case EDIT_SELECT_ALL: wv_key(tab->host_tab_id, WV_KEY_DOWN, cmdKey, 0x00u, 'a'); break;
+            default: break;
+            }
+        }
+    } else if (menu_id == MENU_VIEW) {
+        if (!s_host_enabled || !tab) return;
+        switch (item) {
+        case VIEW_RELOAD:     wv_nav_action(tab->host_tab_id, WV_NAV_RELOAD); break;
+        case VIEW_STOP:       wv_nav_action(tab->host_tab_id, WV_NAV_STOP); break;
+        case VIEW_ZOOM_IN:    wv_nav_action(tab->host_tab_id, WV_NAV_ZOOM_IN); break;
+        case VIEW_ZOOM_OUT:   wv_nav_action(tab->host_tab_id, WV_NAV_ZOOM_OUT); break;
+        case VIEW_ZOOM_RESET: wv_nav_action(tab->host_tab_id, WV_NAV_ZOOM_RESET); break;
+        case VIEW_MUTE:       wv_nav_action(tab->host_tab_id, WV_NAV_MUTE_TOGGLE); break;
+        default: break;
+        }
+    } else if (menu_id == MENU_HISTORY) {
+        switch (item) {
+        case HIST_BACK: if (s_host_enabled && tab) wv_nav_action(tab->host_tab_id, WV_NAV_BACK); break;
+        case HIST_FWD:  if (s_host_enabled && tab) wv_nav_action(tab->host_tab_id, WV_NAV_FORWARD); break;
+        case HIST_HOME: navigate_active_url(sw_home_url(), strlen(sw_home_url())); break;
+        default: break;
+        }
+    } else if (menu_id == MENU_BOOKMARKS) {
+        const SwBookmark *bm = sw_bookmark((size_t)(item - 1));
+        if (bm) navigate_active_url(bm->url, strlen(bm->url));
+    } else if (menu_id == MENU_WINDOW) {
+        select_tab_at((int)(item - 1));
+    } else if (s_os_help_menu != NULL && menu_id == s_os_help_menu_id &&
+               item == s_os_help_about_item) {
+        show_about_dialog();
+    } else if (s_menu_help != NULL && menu_id == MENU_HELP && item == HELP_ABOUT) {
+        show_about_dialog();
+    }
+}
+
+/* ---- AppleEvent handlers ---- */
+
+static pascal OSErr ae_core_handler(const AppleEvent *ev, AppleEvent *reply, long refcon)
+{
+    (void)ev;
+    (void)reply;
+    if (refcon == 1) {
+        s_done = 1;
+    }
+    return noErr;
+}
+
+static pascal OSErr ae_gurl_handler(const AppleEvent *ev, AppleEvent *reply, long refcon)
+{
+    DescType actual_type = 0;
+    Size actual_size = 0;
+    char url[WV_MAX_URL_LEN + 1u];
+    OSErr err;
+    (void)reply;
+    (void)refcon;
+
+    err = AEGetParamPtr((AERecord *)ev, keyDirectObject, typeChar, &actual_type,
+                        url, (Size)WV_MAX_URL_LEN, &actual_size);
+    if (err != noErr || actual_size <= 0) return err;
+    if (actual_size > (Size)WV_MAX_URL_LEN) actual_size = (Size)WV_MAX_URL_LEN;
+    url[actual_size] = '\0';
+
+    if (sw_state_tab_count(&s_state) < SW_UI_MAX_TABS) {
+        open_new_tab_url(url);
+    } else {
+        navigate_active_url(url, (size_t)actual_size);
+    }
+    if (s_win) SelectWindow(s_win);
+    return noErr;
+}
+
+/* ---- Event handling ---- */
+
+static void handle_content_click(Point local, unsigned short mods, unsigned long when)
+{
+    SwRect ur;
+    int i;
+    size_t count = sw_state_tab_count(&s_state);
+
+    /* URL bar click. */
+    sw_url_bar_rect(&s_layout, &ur);
+    if (sw_rect_contains(&ur, local.h, local.v)) {
+        focus_url_bar(0);
+        if (s_url_te) {
+            url_setup_font();
+            TEClick(local, (mods & shiftKey) ? true : false, s_url_te);
+        }
+        return;
+    }
+
+    /* Toolbar buttons. */
+    for (i = 0; i < SW_TBTN_COUNT; ++i) {
+        SwRect br;
+        sw_toolbar_button_rect(&s_layout, i, &br);
+        if (sw_rect_contains(&br, local.h, local.v)) {
+            int inside = 1;
+            s_active_btn = i;
+            inval_chrome();
+            draw_toolbar();
+            while (StillDown()) {
+                Point p;
+                GetMouse(&p);
+                inside = sw_rect_contains(&br, p.h, p.v);
+                s_active_btn = inside ? i : -1;
+                draw_toolbar();
+            }
+            s_active_btn = -1;
+            draw_toolbar();
+            if (inside) run_toolbar_button(i);
+            return;
+        }
+    }
+
+    /* Tab strip clicks. */
+    if (sw_rect_contains(&s_layout.tabstrip, local.h, local.v)) {
+        for (i = 0; (size_t)i < count; ++i) {
+            SwRect tr, cr;
+            sw_tab_rect(&s_layout, count, (size_t)i, &tr, &cr);
+            if (sw_rect_contains(&cr, local.h, local.v)) {
+                close_tab_at(i);
+                return;
+            }
+            if (sw_rect_contains(&tr, local.h, local.v)) {
+                select_tab_at(i);
+                return;
+            }
+        }
+        if (count < SW_UI_MAX_TABS) {
+            SwRect nr;
+            sw_new_tab_rect(&s_layout, count, &nr);
+            if (sw_rect_contains(&nr, local.h, local.v)) {
+                open_new_tab_url(sw_home_url());
+                return;
+            }
+        }
+        return;
+    }
+
+    /* Right-edge scroll strip. */
+    for (i = 0; i < SW_SBTN_COUNT; ++i) {
+        SwRect sr;
+        sw_scroll_button_rect(&s_layout, i, &sr);
+        if (sw_rect_contains(&sr, local.h, local.v)) {
+            int inside = 1;
+            s_active_sbtn = i;
+            draw_scrollstrip();
+            run_scroll_button(i);
+            while (StillDown()) {
+                Point p;
+                unsigned long t = (unsigned long)TickCount();
+                GetMouse(&p);
+                inside = sw_rect_contains(&sr, p.h, p.v);
+                s_active_sbtn = inside ? i : -1;
+                draw_scrollstrip();
+                if (inside && (t - s_last_frame_tick >= 4u)) {
+                    run_scroll_button(i);
+                    pump_active_frame();
+                    s_last_frame_tick = t;
+                }
+            }
+            s_active_sbtn = -1;
+            draw_scrollstrip();
+            return;
+        }
+    }
+
+    /* Viewport mouse forwarding (down/up/drag/dblclick/right-click). */
+    if (sw_rect_contains(&s_layout.viewport, local.h, local.v)) {
+        SwTab *tab = sw_state_active(&s_state);
+        int vx = local.h - s_layout.viewport.x;
+        int vy = local.v - s_layout.viewport.y;
+        uint16_t kind = WV_MOUSE_DOWN;
+        int is_right = ((mods & ControlKey) != 0 || (mods & optionKey) != 0);
+        int dx = local.h - s_last_click_pt.h;
+        int dy = local.v - s_last_click_pt.v;
+
+        blur_url_bar();
+        if (!s_host_enabled || !tab || tab->host_tab_id == 0u) return;
+
+        if (is_right) {
+            kind = WV_MOUSE_RIGHT_CLICK;
+        } else if ((when - s_last_click_tick) <= (unsigned long)GetDblTime() &&
+                   dx >= -4 && dx <= 4 && dy >= -4 && dy <= 4) {
+            kind = WV_MOUSE_DBLCLICK;
+        }
+        s_last_click_tick = when;
+        s_last_click_pt = local;
+
+        wv_mouse(tab->host_tab_id, kind, mods, vx, vy);
+        if (!is_right) {
+            Point prev = local;
+            while (StillDown()) {
+                Point cur;
+                GetMouse(&cur);
+                if (cur.h != prev.h || cur.v != prev.v) {
+                    int cx = cur.h - s_layout.viewport.x;
+                    int cy = cur.v - s_layout.viewport.y;
+                    if (cx < 0) cx = 0;
+                    if (cy < 0) cy = 0;
+                    if (cx >= s_layout.viewport.w) cx = s_layout.viewport.w - 1;
+                    if (cy >= s_layout.viewport.h) cy = s_layout.viewport.h - 1;
+                    wv_mouse(tab->host_tab_id, WV_MOUSE_DRAG, mods, cx, cy);
+                    prev = cur;
+                }
+                pump_active_frame();
+            }
+            {
+                int ux = prev.h - s_layout.viewport.x;
+                int uy = prev.v - s_layout.viewport.y;
+                if (ux < 0) ux = 0;
+                if (uy < 0) uy = 0;
+                if (ux >= s_layout.viewport.w) ux = s_layout.viewport.w - 1;
+                if (uy >= s_layout.viewport.h) uy = s_layout.viewport.h - 1;
+                wv_mouse(tab->host_tab_id, WV_MOUSE_UP, mods, ux, uy);
+            }
+        }
+    }
+}
+
+static void handle_mouse_down(const EventRecord *ev)
+{
+    WindowPtr hit = NULL;
+    short part = FindWindow(ev->where, &hit);
+
+    if (part == inMenuBar) {
+        sync_menus_before_open();
+        handle_menu_choice(MenuSelect(ev->where));
+        return;
+    }
+    if (hit != s_win) return;
+
+    if (part == inGoAway) {
+        if (TrackGoAway(s_win, ev->where)) s_done = 1;
+    } else if (part == inDrag) {
+        Rect drag_r = qd.screenBits.bounds;
+        drag_r.top += SW_MENUBAR_H;
+        DragWindow(s_win, ev->where, &drag_r);
+    } else if (part == inGrow) {
+        Rect limits;
+        long sz;
+        SetRect(&limits, SW_MIN_WIN_W, SW_MIN_WIN_H,
+                (short)(qd.screenBits.bounds.right - 8),
+                (short)(qd.screenBits.bounds.bottom - SW_CONTROL_STRIP_H));
+        sz = GrowWindow(s_win, ev->where, &limits);
+        if (sz != 0) {
+            apply_window_resize((int)(sz & 0xFFFF), (int)((sz >> 16) & 0xFFFF));
+        }
+    } else if (part == inZoomIn || part == inZoomOut) {
+        if (TrackBox(s_win, ev->where, part)) {
+            int x, y, w, h;
+            if (!s_zoomed) {
+                Point tl;
+                SetPort(s_win);
+                tl.h = 0; tl.v = 0;
+                LocalToGlobal(&tl);
+                s_saved_std_rect.left = tl.h;
+                s_saved_std_rect.top = tl.v;
+                s_saved_std_rect.right = (short)(tl.h + (s_win->portRect.right - s_win->portRect.left));
+                s_saved_std_rect.bottom = (short)(tl.v + (s_win->portRect.bottom - s_win->portRect.top));
+                s_has_saved_std = 1;
+                x = 4;
+                y = SW_MENUBAR_H + SW_TITLEBAR_H + 2;
+                w = qd.screenBits.bounds.right - 8;
+                h = qd.screenBits.bounds.bottom - y - SW_CONTROL_STRIP_H - 4;
+                s_zoomed = 1;
+            } else {
+                if (s_has_saved_std) {
+                    x = s_saved_std_rect.left;
+                    y = s_saved_std_rect.top;
+                    w = s_saved_std_rect.right - s_saved_std_rect.left;
+                    h = s_saved_std_rect.bottom - s_saved_std_rect.top;
+                } else {
+                    sw_initial_window_rect(qd.screenBits.bounds.right,
+                                           qd.screenBits.bounds.bottom,
+                                           &x, &y, &w, &h);
+                }
+                s_zoomed = 0;
+            }
+            MoveWindow(s_win, (short)x, (short)y, false);
+            apply_window_resize(w, h);
+        }
+    } else if (part == inContent) {
+        Point local = ev->where;
+        if (FrontWindow() != s_win) {
+            SelectWindow(s_win);
+            return;
+        }
+        SetPort(s_win);
+        GlobalToLocal(&local);
+        handle_content_click(local, ev->modifiers, (unsigned long)ev->when);
+    }
+}
+
+static void handle_key(const EventRecord *ev)
+{
+    uint16_t char_code = (uint16_t)(ev->message & charCodeMask);
+    uint16_t vkey = (uint16_t)((ev->message & keyCodeMask) >> 8);
+    uint16_t mods = (uint16_t)ev->modifiers;
+
+    if (mods & cmdKey) {
+        if (ev->what == keyDown) {
+            if (char_code == '=') {
+                SwTab *tab = sw_state_active(&s_state);
+                if (s_host_enabled && tab) wv_nav_action(tab->host_tab_id, WV_NAV_ZOOM_IN);
+                return;
+            }
+            sync_menus_before_open();
+            handle_menu_choice(MenuKey((short)char_code));
+        }
+        return;
+    }
+
+    if (s_url_focused && s_url_te) {
+        if (char_code == 0x0Du || char_code == 0x03u) {
+            char raw[WV_MAX_URL_LEN + 1u];
+            size_t rlen = read_url_te(raw, sizeof(raw));
+            navigate_active_url(raw, rlen);
+            return;
+        }
+        if (char_code == 0x1Bu) {
+            sync_url_bar_from_tab();
+            blur_url_bar();
+            return;
+        }
+        if (char_code == 0x09u) {
+            blur_url_bar();
+            return;
+        }
+        SetPort(s_win);
+        url_setup_font();
+        if (char_code == 0x7Fu) {
+            /* Forward delete. */
+            if ((**s_url_te).selStart == (**s_url_te).selEnd &&
+                (**s_url_te).selStart < (**s_url_te).teLength) {
+                TESetSelect((**s_url_te).selStart, (**s_url_te).selStart + 1, s_url_te);
+            }
+            TEDelete(s_url_te);
+        } else if (char_code == 0x08u || char_code == 0x1Cu || char_code == 0x1Du ||
+                   (char_code >= 0x20u && url_te_room() > 0)) {
+            TEKey((short)char_code, s_url_te);
+        }
+        return;
+    }
+
+    /* Forward keys to webpage when URL bar is NOT focused. */
+    {
+        SwTab *tab = sw_state_active(&s_state);
+        uint16_t kind = (ev->what == autoKey) ? WV_KEY_AUTO : WV_KEY_DOWN;
+        if (!s_host_enabled || !tab || tab->host_tab_id == 0u) return;
+        wv_key(tab->host_tab_id, kind, mods, vkey, char_code);
+        /* Fallback WV_OP_SCROLL for navigation keys (dy < 0 scrolls DOWN, dy > 0 scrolls UP). */
+        if (char_code == 0x0Bu) { /* PageUp */
+            wv_scroll(tab->host_tab_id, s_layout.viewport.w / 2,
+                      s_layout.viewport.h / 2, 0, SW_SCROLL_PAGE_PX);
+        } else if (char_code == 0x0Cu) { /* PageDown */
+            wv_scroll(tab->host_tab_id, s_layout.viewport.w / 2,
+                      s_layout.viewport.h / 2, 0, -SW_SCROLL_PAGE_PX);
+        } else if (char_code == 0x01u) { /* Home */
+            wv_scroll(tab->host_tab_id, s_layout.viewport.w / 2,
+                      s_layout.viewport.h / 2, 0, 16000);
+        } else if (char_code == 0x04u) { /* End */
+            wv_scroll(tab->host_tab_id, s_layout.viewport.w / 2,
+                      s_layout.viewport.h / 2, 0, -16000);
+        }
+    }
+}
+
+static void handle_idle(void)
+{
+    unsigned long now = (unsigned long)TickCount();
+    int collapsed = window_is_collapsed();
+    int vis = (s_win_active && !collapsed) ? 1 : 0;
+    SwTab *tab = sw_state_active(&s_state);
+
+    if (s_url_focused && s_url_te && s_win_active) {
+        SetPort(s_win);
+        url_setup_font();
+        TEIdle(s_url_te);
+    }
+
+    if (tab && tab->host_tab_id != 0u && s_last_visible_sent != vis) {
+        s_last_visible_sent = vis;
+        wv_set_visible(tab->host_tab_id, vis);
+    }
+
+    if (s_win_active && !collapsed && s_win) {
+        Point local;
+        SetPort(s_win);
+        GetMouse(&local);
+        apply_cursor_for_point(local);
+        /* Throttle hover events to <= 12 Hz (5 ticks @ 60 Hz). */
+        if (s_host_enabled && tab && tab->host_tab_id != 0u &&
+            sw_rect_contains(&s_layout.viewport, local.h, local.v) &&
+            (now - s_last_hover_tick) >= 5u) {
+            s_last_hover_tick = now;
+            wv_mouse(tab->host_tab_id, WV_MOUSE_MOVE, 0u,
+                     local.h - s_layout.viewport.x,
+                     local.v - s_layout.viewport.y);
+        }
+    }
+
+    if (s_host_enabled && !collapsed) {
+        unsigned long state_period = s_win_active ? 12u : 30u;
+        unsigned long frame_period = s_win_active ? 2u : 10u;
+        if ((now - s_last_state_tick) >= state_period) {
+            s_last_state_tick = now;
+            poll_active_state();
+        }
+        if ((now - s_last_frame_tick) >= frame_period) {
+            s_last_frame_tick = now;
+            pump_active_frame();
+        }
+    }
+
+    if (active_override() == NULL && s_status_override_until != 0u) {
+        s_status_override_until = 0u;
+        inval_chrome();
+    }
+}
+
+/* ---- Entry point ---- */
+
+int main(void)
+{
+    int wx, wy, ww, wh;
+    Rect wr;
+    EventRecord ev;
+
+    InitGraf(&qd.thePort);
+    InitFonts();
+    InitWindows();
+    InitMenus();
+    TEInit();
+    InitDialogs(NULL);
+    InitCursor();
+
+    s_registered = (RegisterAppearanceClient() == 0);
+    setup_menus();
+    sw_state_init(&s_state);
+
+    /* Prepare persistent MixedMode 68k trap descriptor for 0xfe67. */
+    MakeDataExecutable(kWebViewTrapStub, sizeof(kWebViewTrapStub));
+    s_trap_upp = NewRoutineDescriptor((ProcPtr)kWebViewTrapStub,
+                                      kWebViewTrapProcInfo, kM68kISA);
+
+    sw_initial_window_rect(qd.screenBits.bounds.right, qd.screenBits.bounds.bottom,
+                           &wx, &wy, &ww, &wh);
+    SetRect(&wr, (short)wx, (short)wy, (short)(wx + ww), (short)(wy + wh));
+    s_win = NewCWindow(NULL, &wr, (ConstStr255Param)"\010SheepWeb",
+                       false, kZoomDocProc, (WindowPtr)-1L, true, 0);
+    if (!s_win) goto cleanup;
+
+    /* Set theme background once at creation (never with doErase=true inside updates). */
+    (void)SetThemeWindowBackground(s_win, 1, false);
+    sw_compute_layout(ww, wh, &s_layout);
+    ensure_viewport_gworld(s_layout.viewport.w, s_layout.viewport.h);
+    create_url_te();
+
+    /* Install AppleEvent handlers (core + 'GURL'). */
+    s_ae_core_upp = NewAEEventHandlerUPP(ae_core_handler);
+    if (s_ae_core_upp) {
+        AEInstallEventHandler(kCoreEventClass, kAEOpenApplication, s_ae_core_upp, 0, false);
+        AEInstallEventHandler(kCoreEventClass, kAEQuitApplication, s_ae_core_upp, 1, false);
+    }
+    s_ae_gurl_upp = NewAEEventHandlerUPP(ae_gurl_handler);
+    if (s_ae_gurl_upp) {
+        AEInstallEventHandler(kAEClassGURL, kAEEventGURL, s_ae_gurl_upp, 0, false);
+    }
+
+    (void)wv_hello();
+    open_new_tab_url(sw_home_url());
+
+    ShowWindow(s_win);
+    SelectWindow(s_win);
+    s_win_active = 1;
+
+    while (!s_done) {
+        unsigned long sleep_ticks = (s_host_enabled && s_win_active && !window_is_collapsed()) ? 2u : 10u;
+        handle_idle();
+        if (!WaitNextEvent(everyEvent, &ev, sleep_ticks, NULL)) continue;
+        switch (ev.what) {
+        case updateEvt:
+            if ((WindowPtr)ev.message == s_win) {
+                BeginUpdate(s_win);
+                draw_window();
+                EndUpdate(s_win);
+            }
+            break;
+        case activateEvt:
+            if ((WindowPtr)ev.message == s_win) {
+                s_win_active = !!(ev.modifiers & activeFlag);
+                if (s_url_te && s_url_focused) {
+                    SetPort(s_win);
+                    url_setup_font();
+                    if (s_win_active) TEActivate(s_url_te);
+                    else TEDeactivate(s_url_te);
+                }
+                inval_chrome();
+            }
+            break;
+        case osEvt:
+            if (((ev.message >> 24) & 0xFFu) == kSuspendResumeMsg) {
+                s_win_active = !!(ev.message & kResumeFlag);
+                if (s_url_te && s_url_focused) {
+                    SetPort(s_win);
+                    url_setup_font();
+                    if (s_win_active) TEActivate(s_url_te);
+                    else TEDeactivate(s_url_te);
+                }
+                inval_chrome();
+            }
+            break;
+        case kHighLevelEvent:
+            AEProcessAppleEvent(&ev);
+            break;
+        case mouseDown:
+            handle_mouse_down(&ev);
+            break;
+        case keyDown:
+        case autoKey:
+            handle_key(&ev);
+            break;
+        default:
+            break;
+        }
+    }
+
+cleanup:
+    if (s_host_enabled) {
+        size_t i;
+        for (i = 0; i < SW_UI_MAX_TABS; ++i) {
+            if (s_state.tabs[i].occupied && s_state.tabs[i].host_tab_id != 0u) {
+                wv_close_tab(s_state.tabs[i].host_tab_id);
+            }
+        }
+    }
+    if (s_ae_gurl_upp) {
+        AERemoveEventHandler(kAEClassGURL, kAEEventGURL, s_ae_gurl_upp, false);
+        DisposeAEEventHandlerUPP(s_ae_gurl_upp);
+    }
+    if (s_ae_core_upp) {
+        AERemoveEventHandler(kCoreEventClass, kAEOpenApplication, s_ae_core_upp, false);
+        AERemoveEventHandler(kCoreEventClass, kAEQuitApplication, s_ae_core_upp, false);
+        DisposeAEEventHandlerUPP(s_ae_core_upp);
+    }
+    if (s_trap_upp) DisposeRoutineDescriptor(s_trap_upp);
+    dispose_url_te();
+    dispose_viewport_gworld();
+    if (s_os_help_menu != NULL && s_os_help_added_count > 0 && s_os_help_first_added > 0) {
+        short k;
+        for (k = (short)(s_os_help_added_count - 1); k >= 0; --k) {
+            short item = (short)(s_os_help_first_added + k);
+            if (CountMItems(s_os_help_menu) >= item) {
+                DeleteMenuItem(s_os_help_menu, item);
+            }
+        }
+        s_os_help_menu = NULL;
+        s_os_help_menu_id = 0;
+        s_os_help_first_added = 0;
+        s_os_help_about_item = 0;
+        s_os_help_added_count = 0;
+    }
+    if (s_win) DisposeWindow(s_win);
+    if (s_registered) UnregisterAppearanceClient();
+    return 0;
+}
