@@ -20,7 +20,7 @@ package format and runtime are experimental.
 | Work | Home in SheepStation-Apps |
 | --- | --- |
 | Color filter and text utility | `examples/ToneCheck/` and `examples/TypeCheck/`, each with its own PowerPC source, portable code, Rez resources and manifest |
-| Shared guest API | `kit/SheepHybrid/` for cooperative discovery and session startup, streamed package and document transfers, bounded byte and optional tile replies, cancellation and close |
+| Shared guest API | `kit/SheepHybrid/` for cooperative discovery and session startup, central `SheepHybridPump()` event demultiplexing, streamed package and document transfers, bounded byte and optional tile replies, cancellation, close, and `SheepHybridMac.{h,c}` Classic Mac OS 9 transport adapter |
 | Packaging | `tools/hybrid/` for manifest validation, `cfrg` 0 bounding, dynamic HFS disc sizing, package construction, optional `SHSG` v1 signing, module inspection and verification of the finished application |
 | Verification | `tests/hybrid/` for shared `1.0` package, wire and module ABI conformance cases and a simulated host. Keep app-specific format checks and deterministic document generators with their app. |
 
@@ -55,7 +55,8 @@ filters, project parsers, icons and example applications here. Use
    project size in the worker remains bounded by its `wasm32` memory quota). Verify Save
    Copy leaves the source dirty and unattended Quit preserves edits.
 3. Add opt-in Make and CMake targets, culminating in a single `make hybrid-app APP=<Name>`
-   entry point for reference and third-party builds. Use the pinned
+   entry point for reference and third-party builds (passing `--wasm <path>` for any
+   prebuilt module). Use the pinned
    [Retro68 image](../tools/retro68.lock) and a separately pinned engine toolchain.
    Materialize locked upstream sources and Rust crates explicitly, then compile with
    `--frozen --offline` from the prepared cache. Require no sibling checkout, Node
@@ -64,12 +65,18 @@ filters, project parsers, icons and example applications here. Use
 4. Compile the module against the generic module ABI, verify its fixed exports, zero arbitrary
    imports and memory limits, and embed it with the manifest. When appending a module to the
    data fork, bound `cfrg` 0 to the exact PEF byte length rather than `kWholeFork`. At runtime,
-   locate the running application via `GetProcessInformation` (`processAppSpec`) and stream
-   upload chunks with `FSpOpenDF` and `FSRead` through a small fixed buffer rather than
+   `SheepHybridMac.{h,c}` encapsulates Gestalt probing, one cached 68k MixedMode
+   `UniversalProcPtr` for `0xfe67` (released via `SheepHybridMacDispose()`), `'ShHM'` ID `128`
+   loading, and locating the running application via `GetProcessInformation` (`processAppSpec`)
+   to stream upload chunks with `FSpOpenDF` and `FSRead` through a small fixed buffer rather than
    `GetResource`, keeping the guest `SIZE` partition independent of engine size (targeted
    for acceptance up to a 128 MiB payload inside a 16 MiB guest partition: stage 0 tests CFM
    launch and bounded chunk streaming, stage 1 tests execution in the restricted worker, and
-   both remain `UNMEASURED` until run). Track module and resource inputs so an engine-only
+   both remain `UNMEASURED` until run). Guest-side `OPEN_CHUNK` does not re-hash the full PEF or
+   Wasm payload; the host broker verifies both SHA-256 digests on `OPEN_COMMIT`. Use
+   `SheepHybridPump()` (or the `*_Ex` tile/stream helpers) to demultiplex interleaved `POLL`
+   events through `SheepHybridEventHandlers` without dropping unrelated events. Track module
+   and resource inputs so an engine-only
    edit rebuilds the APPL. Use [the fork inspector](../tools/warm.py), adapt
    [the disk builder pattern](../tools/first_app.py) from its fixed 4 MiB image to dynamic
    HFS sizing verified by [catalog.py](../tools/catalog.py), and investigate reusing the

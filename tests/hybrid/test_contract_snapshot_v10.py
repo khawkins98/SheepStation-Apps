@@ -579,6 +579,7 @@ int main(int argc, char **argv) {
             subprocess.run(
                 [
                     "cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
+                    "-DSH_ENABLE_HOST_VALIDATION",
                     f"-I{ROOT / 'kit' / 'SheepHybrid'}",
                     str(ROOT / "kit" / "SheepHybrid" / "SheepHybrid.c"),
                     str(src),

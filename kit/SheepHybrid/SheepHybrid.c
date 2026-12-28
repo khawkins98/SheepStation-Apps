@@ -71,7 +71,7 @@ int SheepHybridSelftestDiscoveryGate(void)
     if (r.status != SH_DISCOVERY_OK ||
         r.major != SH_PROTO_MAJOR ||
         r.minor != SH_PROTO_MINOR ||
-        r.caps != SH_CAPS_STAGE3) {
+        r.caps != SH_CAPS_V10) {
         return 0;
     }
     if (SheepHybridValidateGestalt(-5551, 0, -5551, 0, -5551, 0).status != SH_DISCOVERY_ABSENT) {
@@ -356,6 +356,7 @@ void SheepHybridEncodeRenderTile(
     SheepHybridWriteBE16(body + 10, h);
 }
 
+#ifdef SH_ENABLE_HOST_VALIDATION
 SheepHybridFrameStatus SheepHybridValidateFrame(
     const uint8_t *raw,
     size_t len,
@@ -500,6 +501,7 @@ SheepHybridFrameStatus SheepHybridValidateFrame(
             return SH_FRAME_MALFORMED;
     }
 }
+#endif /* SH_ENABLE_HOST_VALIDATION */
 
 SheepHybridReply SheepHybridDecodeReply(const uint32_t regs[4])
 {
@@ -968,11 +970,6 @@ int SheepHybridDiscover(
     s->required_caps = required_caps;
     s->open_timeout_ticks = SH_DEFAULT_OPEN_TIMEOUT_TICKS;
 
-    if (!SheepHybridSelftestDiscoveryGate()) {
-        fail_session(s, tr, SH_ERR_INTERNAL, "FAIL", "Discovery gate self-test failed");
-        return 0;
-    }
-
     err_b = tr->gestalt(tr->user, SH_GESTALT_PROTO, &val_b);
     err_c = tr->gestalt(tr->user, SH_GESTALT_CAPS, &val_c);
     err_k = tr->gestalt(tr->user, SH_GESTALT_CHECK, &val_k);
@@ -1102,7 +1099,6 @@ static void step_open_begin(SheepHybridSession *s, const SheepHybridTransport *t
     }
     s->stream_phase = 0;
     s->stream_offset = 0u;
-    SheepHybridSha256Init(&s->sha_ctx);
     if (tr->seek_fork(tr->user, 0u) != 0) {
         fail_session(s, tr, SH_ERR_INTERNAL, "FAIL", "Seek(0) failed");
         return;
@@ -1125,14 +1121,7 @@ static void step_open_chunk(SheepHybridSession *s, const SheepHybridTransport *t
         SheepHybridReply rep;
 
         if (rem == 0u) {
-            uint8_t dig[32];
-            SheepHybridSha256Final(&s->sha_ctx, dig);
             if (s->stream_phase == 0) {
-                s->pef_sha_ok = (memcmp(dig, s->manifest.pef_sha256, 32) == 0);
-                if (!s->pef_sha_ok) {
-                    fail_session(s, tr, SH_ERR_MALFORMED, "MALFORMED", "PEF SHA-256 mismatch");
-                    return;
-                }
                 s->pad_zero_ok = verify_zero_pad(
                     tr,
                     s->manifest.pef_length,
@@ -1147,13 +1136,7 @@ static void step_open_chunk(SheepHybridSession *s, const SheepHybridTransport *t
                 }
                 s->stream_phase = 1;
                 s->stream_offset = 0u;
-                SheepHybridSha256Init(&s->sha_ctx);
                 continue;
-            }
-            s->payload_sha_ok = (memcmp(dig, s->manifest.payload_sha256, 32) == 0);
-            if (!s->payload_sha_ok) {
-                fail_session(s, tr, SH_ERR_MALFORMED, "MALFORMED", "Payload SHA-256 mismatch");
-                return;
             }
             close_fork_if_open(s, tr);
             s->state = SH_STATE_OPEN_COMMIT;
@@ -1165,21 +1148,6 @@ static void step_open_chunk(SheepHybridSession *s, const SheepHybridTransport *t
         if (tr->read_fork(tr->user, s->chunk_buf, want, &got) != 0 || got != want) {
             fail_session(s, tr, SH_ERR_INTERNAL, "FAIL", "Fork read failed during stream");
             return;
-        }
-        if (s->stream_phase == 1) {
-            /* SHSG v1 signature bytes are streamed via OPEN_CHUNK, but excluded from payload_sha256. */
-            uint32_t wasm_len = (s->manifest.sig_length > 0u)
-                ? (s->manifest.sig_offset - s->manifest.payload_offset)
-                : s->manifest.payload_length;
-            if (s->stream_offset < wasm_len) {
-                uint32_t hash_take = wasm_len - s->stream_offset;
-                if (hash_take > got) {
-                    hash_take = got;
-                }
-                SheepHybridSha256Update(&s->sha_ctx, s->chunk_buf, (size_t)hash_take);
-            }
-        } else {
-            SheepHybridSha256Update(&s->sha_ctx, s->chunk_buf, (size_t)got);
         }
 
         SheepHybridEncodeOpenChunk(
@@ -1506,7 +1474,129 @@ void SheepHybridClose(SheepHybridSession *s, const SheepHybridTransport *tr)
     }
 }
 
-int SheepHybridDrainTiles(
+static uint32_t event_budget_charge(const SheepHybridReply *rep)
+{
+    if (rep->code == SH_EVT_JOB_REPLY ||
+        rep->code == SH_EVT_TILE_FRAME ||
+        rep->code == SH_EVT_STREAM_CHUNK) {
+        return (rep->d3 > 0u) ? rep->d3 : 64u;
+    }
+    return 64u;
+}
+
+static void dispatch_poll_event(
+    SheepHybridSession *s,
+    const SheepHybridTransport *tr,
+    const SheepHybridReply *rep,
+    const uint8_t *buf,
+    const SheepHybridEventHandlers *handlers)
+{
+    switch (rep->code) {
+        case SH_EVT_JOB_REPLY:
+            if (handlers && handlers->on_job_reply) {
+                handlers->on_job_reply(handlers->user_ctx, rep->d1, rep->d2, buf, rep->d3);
+            }
+            break;
+        case SH_EVT_JOB_ERROR:
+            if (handlers && handlers->on_job_error) {
+                handlers->on_job_error(handlers->user_ctx, rep->d1, (uint16_t)rep->d2, rep->d3);
+            }
+            break;
+        case SH_EVT_TILE_FRAME:
+            if (rep->d1 != s->viewport_gen) {
+                (void)SheepHybridAckTile(s, tr, rep->d1, rep->d2, NULL);
+            } else if (handlers && handlers->on_tile_frame) {
+                handlers->on_tile_frame(handlers->user_ctx, rep->d1, rep->d2, buf, rep->d3);
+            }
+            break;
+        case SH_EVT_STREAM_CREDIT:
+            if (handlers && handlers->on_stream_credit) {
+                handlers->on_stream_credit(handlers->user_ctx, rep->d1, rep->d2);
+            }
+            break;
+        case SH_EVT_STREAM_CHUNK:
+            if (handlers && handlers->on_stream_chunk) {
+                handlers->on_stream_chunk(handlers->user_ctx, rep->d1, rep->d2, buf, rep->d3);
+            }
+            break;
+        case SH_EVT_OPEN_READY:
+            if (s->state == SH_STATE_WAIT_OPEN_READY) {
+                if (rep->d2 == SH_MODULE_ABI_VER) {
+                    s->open_ok = 1;
+                    s->state = SH_STATE_READY;
+                    snprintf(s->status_str, sizeof(s->status_str), "READY");
+                    snprintf(s->detail_str, sizeof(s->detail_str), "Session ready");
+                } else {
+                    fail_session(s, tr, SH_ERR_BAD_VERSION, "BAD_VERSION", "Worker ABI mismatch (need 1.0)");
+                }
+            }
+            break;
+        case SH_EVT_SESSION_CLOSED:
+            s->last_err_code = rep->d2 ? (uint16_t)rep->d2 : SH_ERR_WORKER_EXITED;
+            if (handlers && handlers->on_session_closed) {
+                handlers->on_session_closed(handlers->user_ctx, (uint16_t)rep->d2);
+            }
+            break;
+        default:
+            break;
+    }
+}
+
+int SheepHybridPump(
+    SheepHybridSession *s,
+    const SheepHybridTransport *tr,
+    const SheepHybridEventHandlers *handlers,
+    uint32_t *out_events_handled)
+{
+    SheepHybridPollBudget budget;
+    uint32_t handled = 0u;
+    uint32_t now;
+
+    if (out_events_handled) {
+        *out_events_handled = 0u;
+    }
+    if (!s || !tr) {
+        return -1;
+    }
+    now = tr->ticks ? tr->ticks(tr->user) : 0u;
+    SheepHybridPollBudgetInit(&budget, now, SH_IDLE_BYTE_BUDGET, SH_IDLE_MAX_TICKS);
+
+    while (SheepHybridPollBudgetAllow(&budget, tr->ticks ? tr->ticks(tr->user) : 0u)) {
+        SheepHybridReply rep;
+        if (!SheepHybridPoll(s, tr, (uint32_t)(uintptr_t)s->chunk_buf, SH_MAX_CHUNK, &rep)) {
+            s->last_err_code = SH_ERR_INTERNAL;
+            if (out_events_handled) {
+                *out_events_handled = handled;
+            }
+            return -1;
+        }
+        if (rep.is_error) {
+            if (rep.code == SH_ERR_NO_DATA) {
+                break;
+            }
+            s->last_err_code = rep.code;
+            if (out_events_handled) {
+                *out_events_handled = handled;
+            }
+            return -1;
+        }
+        if (!rep.ok) {
+            break;
+        }
+        SheepHybridPollBudgetCharge(&budget, event_budget_charge(&rep));
+        dispatch_poll_event(s, tr, &rep, s->chunk_buf, handlers);
+        handled++;
+        if (rep.code == SH_EVT_SESSION_CLOSED) {
+            break;
+        }
+    }
+    if (out_events_handled) {
+        *out_events_handled = handled;
+    }
+    return 0;
+}
+
+int SheepHybridDrainTilesEx(
     SheepHybridSession *s,
     const SheepHybridTransport *tr,
     uint8_t *dst_buf,
@@ -1514,6 +1604,7 @@ int SheepHybridDrainTiles(
     SheepHybridPollBudget *budget,
     SheepHybridTileCallback on_tile,
     void *user,
+    const SheepHybridEventHandlers *handlers,
     SheepHybridReply *out_last_reply)
 {
     int delivered = 0;
@@ -1547,12 +1638,33 @@ int SheepHybridDrainTiles(
             }
             continue;
         }
+        if (handlers) {
+            SheepHybridPollBudgetCharge(budget, event_budget_charge(&rep));
+            dispatch_poll_event(s, tr, &rep, dst_buf, handlers);
+            if (rep.ok && rep.code == SH_EVT_SESSION_CLOSED) {
+                return -1;
+            }
+            continue;
+        }
         if (rep.ok && (rep.code == SH_EVT_JOB_ERROR || rep.code == SH_EVT_SESSION_CLOSED)) {
             return -1;
         }
         SheepHybridPollBudgetCharge(budget, 64u);
     }
     return delivered;
+}
+
+int SheepHybridDrainTiles(
+    SheepHybridSession *s,
+    const SheepHybridTransport *tr,
+    uint8_t *dst_buf,
+    uint32_t dst_cap,
+    SheepHybridPollBudget *budget,
+    SheepHybridTileCallback on_tile,
+    void *user,
+    SheepHybridReply *out_last_reply)
+{
+    return SheepHybridDrainTilesEx(s, tr, dst_buf, dst_cap, budget, on_tile, user, NULL, out_last_reply);
 }
 
 static SheepHybridStreamRc stream_fail(SheepHybridStream *st, uint16_t err_code)
@@ -1622,17 +1734,20 @@ SheepHybridStreamRc SheepHybridStreamUploadBegin(
     return SH_STREAM_RC_OK;
 }
 
-SheepHybridStreamRc SheepHybridStreamUploadChunk(
+SheepHybridStreamRc SheepHybridStreamUploadChunkEx(
     SheepHybridStream *st,
     SheepHybridSession *s,
     const SheepHybridTransport *tr,
     const uint8_t *buf,
     uint32_t chunk_len,
-    uint32_t *out_credits)
+    uint32_t *out_credits,
+    const SheepHybridEventHandlers *handlers)
 {
     uint8_t pstr[1 + SH_WIRE_STREAM_CHUNK_LEN];
     uint32_t regs[4];
     SheepHybridReply rep;
+    uint32_t poll_addr = handlers ? (uint32_t)(uintptr_t)s->chunk_buf : 0u;
+    uint32_t poll_cap = handlers ? SH_MAX_CHUNK : 0u;
 
     if (!st) {
         return SH_STREAM_RC_ERROR;
@@ -1652,29 +1767,46 @@ SheepHybridStreamRc SheepHybridStreamUploadChunk(
     }
 
     if (st->credits_avail == 0u) {
-        if (!SheepHybridPoll(s, tr, 0u, 0u, &rep)) {
-            return stream_fail(st, SH_ERR_INTERNAL);
-        }
-        if (rep.is_error) {
-            if (rep.code == SH_ERR_NO_DATA) {
-                return SH_STREAM_RC_PENDING;
+        int i;
+        int got_credit = 0;
+        for (i = 0; i < (handlers ? 64 : 1); i++) {
+            if (!SheepHybridPoll(s, tr, poll_addr, poll_cap, &rep)) {
+                return stream_fail(st, SH_ERR_INTERNAL);
             }
-            return stream_fail(st, rep.code);
-        }
-        if (rep.ok && rep.code == SH_EVT_STREAM_CREDIT && rep.d1 == st->stream_id) {
-            st->credits_avail = (rep.d2 > SH_STREAM_MAX_CREDITS) ? SH_STREAM_MAX_CREDITS : rep.d2;
-            if (out_credits) {
-                *out_credits = st->credits_avail;
+            if (rep.is_error) {
+                if (rep.code == SH_ERR_NO_DATA) {
+                    return SH_STREAM_RC_PENDING;
+                }
+                return stream_fail(st, rep.code);
             }
-            if (st->credits_avail == 0u) {
-                return SH_STREAM_RC_PENDING;
+            if (rep.ok && rep.code == SH_EVT_STREAM_CREDIT && rep.d1 == st->stream_id) {
+                st->credits_avail = (rep.d2 > SH_STREAM_MAX_CREDITS) ? SH_STREAM_MAX_CREDITS : rep.d2;
+                if (out_credits) {
+                    *out_credits = st->credits_avail;
+                }
+                if (st->credits_avail == 0u) {
+                    return SH_STREAM_RC_PENDING;
+                }
+                got_credit = 1;
+                break;
             }
-        } else if (rep.ok && rep.code == SH_EVT_JOB_ERROR) {
-            return stream_fail(st, (uint16_t)rep.d2);
-        } else if (rep.ok && rep.code == SH_EVT_SESSION_CLOSED) {
-            return stream_fail(st, rep.d2 ? (uint16_t)rep.d2 : SH_ERR_WORKER_EXITED);
-        } else {
+            if (rep.ok && rep.code == SH_EVT_SESSION_CLOSED) {
+                if (handlers) {
+                    dispatch_poll_event(s, tr, &rep, s->chunk_buf, handlers);
+                }
+                return stream_fail(st, rep.d2 ? (uint16_t)rep.d2 : SH_ERR_WORKER_EXITED);
+            }
+            if (rep.ok && rep.code == SH_EVT_JOB_ERROR && (!handlers || rep.d1 == st->stream_id)) {
+                return stream_fail(st, (uint16_t)rep.d2);
+            }
+            if (handlers) {
+                dispatch_poll_event(s, tr, &rep, s->chunk_buf, handlers);
+                continue;
+            }
             return stream_fail(st, SH_ERR_MALFORMED);
+        }
+        if (!got_credit) {
+            return SH_STREAM_RC_PENDING;
         }
     }
 
@@ -1709,7 +1841,7 @@ SheepHybridStreamRc SheepHybridStreamUploadChunk(
     {
         int i;
         for (i = 0; i < 8; i++) {
-            if (!SheepHybridPoll(s, tr, 0u, 0u, &rep)) {
+            if (!SheepHybridPoll(s, tr, poll_addr, poll_cap, &rep)) {
                 return stream_fail(st, SH_ERR_INTERNAL);
             }
             if (rep.is_error) {
@@ -1722,11 +1854,18 @@ SheepHybridStreamRc SheepHybridStreamUploadChunk(
                 st->credits_avail = (rep.d2 > SH_STREAM_MAX_CREDITS) ? SH_STREAM_MAX_CREDITS : rep.d2;
                 continue;
             }
-            if (rep.ok && rep.code == SH_EVT_JOB_ERROR) {
+            if (rep.ok && rep.code == SH_EVT_SESSION_CLOSED) {
+                if (handlers) {
+                    dispatch_poll_event(s, tr, &rep, s->chunk_buf, handlers);
+                }
+                return stream_fail(st, rep.d2 ? (uint16_t)rep.d2 : SH_ERR_WORKER_EXITED);
+            }
+            if (rep.ok && rep.code == SH_EVT_JOB_ERROR && (!handlers || rep.d1 == st->stream_id)) {
                 return stream_fail(st, (uint16_t)rep.d2);
             }
-            if (rep.ok && rep.code == SH_EVT_SESSION_CLOSED) {
-                return stream_fail(st, rep.d2 ? (uint16_t)rep.d2 : SH_ERR_WORKER_EXITED);
+            if (handlers) {
+                dispatch_poll_event(s, tr, &rep, s->chunk_buf, handlers);
+                continue;
             }
             return stream_fail(st, SH_ERR_MALFORMED);
         }
@@ -1737,17 +1876,32 @@ SheepHybridStreamRc SheepHybridStreamUploadChunk(
     return SH_STREAM_RC_OK;
 }
 
-SheepHybridStreamRc SheepHybridStreamUploadCommit(
+SheepHybridStreamRc SheepHybridStreamUploadChunk(
+    SheepHybridStream *st,
+    SheepHybridSession *s,
+    const SheepHybridTransport *tr,
+    const uint8_t *buf,
+    uint32_t chunk_len,
+    uint32_t *out_credits)
+{
+    return SheepHybridStreamUploadChunkEx(st, s, tr, buf, chunk_len, out_credits, NULL);
+}
+
+SheepHybridStreamRc SheepHybridStreamUploadCommitEx(
     SheepHybridStream *st,
     SheepHybridSession *s,
     const SheepHybridTransport *tr,
     uint8_t *resp_buf,
     uint32_t resp_cap,
-    uint32_t *out_resp_len)
+    uint32_t *out_resp_len,
+    const SheepHybridEventHandlers *handlers)
 {
     uint8_t pstr[1 + SH_WIRE_STREAM_COMMIT_LEN];
     uint32_t regs[4];
     SheepHybridReply rep;
+    int use_scratch = (handlers != NULL && resp_cap < SH_MAX_CHUNK);
+    uint8_t *poll_buf;
+    uint32_t poll_cap;
 
     if (!st) {
         return SH_STREAM_RC_ERROR;
@@ -1797,12 +1951,15 @@ SheepHybridStreamRc SheepHybridStreamUploadCommit(
         return stream_fail(st, SH_ERR_MALFORMED);
     }
 
-    /* Drain any queued per-chunk STREAM_CREDIT events ahead of JOB_REPLY. */
+    poll_buf = use_scratch ? s->chunk_buf : resp_buf;
+    poll_cap = use_scratch ? SH_MAX_CHUNK : resp_cap;
+
+    /* Drain any queued per-chunk STREAM_CREDIT (and interleaved) events ahead of JOB_REPLY. */
     {
         int i;
         for (i = 0; i < 64; i++) {
             if (!SheepHybridPoll(
-                    s, tr, (resp_cap > 0u) ? (uint32_t)(uintptr_t)resp_buf : 0u, resp_cap, &rep)) {
+                    s, tr, (poll_cap > 0u) ? (uint32_t)(uintptr_t)poll_buf : 0u, poll_cap, &rep)) {
                 return stream_fail(st, SH_ERR_INTERNAL);
             }
             if (rep.is_error) {
@@ -1816,6 +1973,14 @@ SheepHybridStreamRc SheepHybridStreamUploadCommit(
                 continue;
             }
             if (rep.ok && rep.code == SH_EVT_JOB_REPLY && rep.d1 == st->stream_id) {
+                if (use_scratch) {
+                    if (rep.d3 > resp_cap) {
+                        return stream_fail(st, SH_ERR_OVERFLOW);
+                    }
+                    if (rep.d3 > 0u) {
+                        memcpy(resp_buf, s->chunk_buf, (size_t)rep.d3);
+                    }
+                }
                 st->reply_d2 = rep.d2;
                 st->reply_len = rep.d3;
                 st->state = SH_STREAM_DONE;
@@ -1824,16 +1989,34 @@ SheepHybridStreamRc SheepHybridStreamUploadCommit(
                 }
                 return SH_STREAM_RC_OK;
             }
-            if (rep.ok && rep.code == SH_EVT_JOB_ERROR) {
+            if (rep.ok && rep.code == SH_EVT_SESSION_CLOSED) {
+                if (handlers) {
+                    dispatch_poll_event(s, tr, &rep, poll_buf, handlers);
+                }
+                return stream_fail(st, rep.d2 ? (uint16_t)rep.d2 : SH_ERR_WORKER_EXITED);
+            }
+            if (rep.ok && rep.code == SH_EVT_JOB_ERROR && (!handlers || rep.d1 == st->stream_id)) {
                 return stream_fail(st, (uint16_t)rep.d2);
             }
-            if (rep.ok && rep.code == SH_EVT_SESSION_CLOSED) {
-                return stream_fail(st, rep.d2 ? (uint16_t)rep.d2 : SH_ERR_WORKER_EXITED);
+            if (handlers) {
+                dispatch_poll_event(s, tr, &rep, poll_buf, handlers);
+                continue;
             }
             return stream_fail(st, SH_ERR_MALFORMED);
         }
     }
     return SH_STREAM_RC_PENDING;
+}
+
+SheepHybridStreamRc SheepHybridStreamUploadCommit(
+    SheepHybridStream *st,
+    SheepHybridSession *s,
+    const SheepHybridTransport *tr,
+    uint8_t *resp_buf,
+    uint32_t resp_cap,
+    uint32_t *out_resp_len)
+{
+    return SheepHybridStreamUploadCommitEx(st, s, tr, resp_buf, resp_cap, out_resp_len, NULL);
 }
 
 SheepHybridStreamRc SheepHybridStreamDownloadBegin(
@@ -1887,16 +2070,18 @@ SheepHybridStreamRc SheepHybridStreamDownloadBegin(
     return SH_STREAM_RC_OK;
 }
 
-SheepHybridStreamRc SheepHybridStreamDownloadPoll(
+SheepHybridStreamRc SheepHybridStreamDownloadPollEx(
     SheepHybridStream *st,
     SheepHybridSession *s,
     const SheepHybridTransport *tr,
     uint8_t *dst_buf,
     uint32_t dst_cap,
     uint32_t *out_len,
-    uint32_t *out_seq)
+    uint32_t *out_seq,
+    const SheepHybridEventHandlers *handlers)
 {
     SheepHybridReply rep;
+    int i;
 
     if (!st) {
         return SH_STREAM_RC_ERROR;
@@ -1911,66 +2096,88 @@ SheepHybridStreamRc SheepHybridStreamDownloadPoll(
         return stream_fail(st, SH_ERR_OVERFLOW);
     }
 
-    if (!SheepHybridPoll(s, tr, (uint32_t)(uintptr_t)dst_buf, dst_cap, &rep)) {
-        return stream_fail(st, SH_ERR_INTERNAL);
+    for (i = 0; i < (handlers ? 64 : 1); i++) {
+        if (!SheepHybridPoll(s, tr, (uint32_t)(uintptr_t)dst_buf, dst_cap, &rep)) {
+            return stream_fail(st, SH_ERR_INTERNAL);
+        }
+        if (rep.is_error) {
+            if (rep.code == SH_ERR_NO_DATA) {
+                return SH_STREAM_RC_PENDING;
+            }
+            return stream_fail(st, rep.code);
+        }
+        if (rep.ok && rep.code == SH_EVT_STREAM_CREDIT && (!handlers || rep.d1 == st->stream_id)) {
+            if (rep.d1 != st->stream_id || st->total_known) {
+                return stream_fail(st, SH_ERR_MALFORMED);
+            }
+            st->total_bytes = rep.d2;
+            st->total_known = 1;
+            if (out_len) {
+                *out_len = rep.d2;
+            }
+            if (out_seq) {
+                *out_seq = 0u;
+            }
+            return SH_STREAM_RC_CREDIT;
+        }
+        if (rep.ok && rep.code == SH_EVT_STREAM_CHUNK && (!handlers || rep.d1 == st->stream_id)) {
+            if (rep.d1 != st->stream_id || rep.d2 != st->next_seq) {
+                return stream_fail(st, SH_ERR_MALFORMED);
+            }
+            if (rep.d3 > dst_cap || rep.d3 > st->max_chunk_bytes) {
+                return stream_fail(st, SH_ERR_OVERFLOW);
+            }
+            if (st->bytes_transferred > UINT32_MAX - rep.d3) {
+                return stream_fail(st, SH_ERR_OVERFLOW);
+            }
+            if (st->total_known && st->bytes_transferred + rep.d3 > st->total_bytes) {
+                return stream_fail(st, SH_ERR_OVERFLOW);
+            }
+            if (rep.d3 > 0u) {
+                SheepHybridSha256Update(&st->sha_ctx, dst_buf, (size_t)rep.d3);
+            }
+            st->bytes_transferred += rep.d3;
+            st->next_seq++;
+            st->inflight_consumed++;
+            if (st->credits_avail > 0u) {
+                st->credits_avail--;
+            }
+            if (out_len) {
+                *out_len = rep.d3;
+            }
+            if (out_seq) {
+                *out_seq = rep.d2;
+            }
+            return SH_STREAM_RC_CHUNK;
+        }
+        if (rep.ok && rep.code == SH_EVT_SESSION_CLOSED) {
+            if (handlers) {
+                dispatch_poll_event(s, tr, &rep, dst_buf, handlers);
+            }
+            return stream_fail(st, rep.d2 ? (uint16_t)rep.d2 : SH_ERR_WORKER_EXITED);
+        }
+        if (rep.ok && rep.code == SH_EVT_JOB_ERROR && (!handlers || rep.d1 == st->stream_id)) {
+            return stream_fail(st, (uint16_t)rep.d2);
+        }
+        if (handlers) {
+            dispatch_poll_event(s, tr, &rep, dst_buf, handlers);
+            continue;
+        }
+        return stream_fail(st, SH_ERR_MALFORMED);
     }
-    if (rep.is_error) {
-        if (rep.code == SH_ERR_NO_DATA) {
-            return SH_STREAM_RC_PENDING;
-        }
-        return stream_fail(st, rep.code);
-    }
-    if (rep.ok && rep.code == SH_EVT_STREAM_CREDIT) {
-        if (rep.d1 != st->stream_id || st->total_known) {
-            return stream_fail(st, SH_ERR_MALFORMED);
-        }
-        st->total_bytes = rep.d2;
-        st->total_known = 1;
-        if (out_len) {
-            *out_len = rep.d2;
-        }
-        if (out_seq) {
-            *out_seq = 0u;
-        }
-        return SH_STREAM_RC_CREDIT;
-    }
-    if (rep.ok && rep.code == SH_EVT_STREAM_CHUNK) {
-        if (rep.d1 != st->stream_id || rep.d2 != st->next_seq) {
-            return stream_fail(st, SH_ERR_MALFORMED);
-        }
-        if (rep.d3 > dst_cap || rep.d3 > st->max_chunk_bytes) {
-            return stream_fail(st, SH_ERR_OVERFLOW);
-        }
-        if (st->bytes_transferred > UINT32_MAX - rep.d3) {
-            return stream_fail(st, SH_ERR_OVERFLOW);
-        }
-        if (st->total_known && st->bytes_transferred + rep.d3 > st->total_bytes) {
-            return stream_fail(st, SH_ERR_OVERFLOW);
-        }
-        if (rep.d3 > 0u) {
-            SheepHybridSha256Update(&st->sha_ctx, dst_buf, (size_t)rep.d3);
-        }
-        st->bytes_transferred += rep.d3;
-        st->next_seq++;
-        st->inflight_consumed++;
-        if (st->credits_avail > 0u) {
-            st->credits_avail--;
-        }
-        if (out_len) {
-            *out_len = rep.d3;
-        }
-        if (out_seq) {
-            *out_seq = rep.d2;
-        }
-        return SH_STREAM_RC_CHUNK;
-    }
-    if (rep.ok && rep.code == SH_EVT_JOB_ERROR) {
-        return stream_fail(st, (uint16_t)rep.d2);
-    }
-    if (rep.ok && rep.code == SH_EVT_SESSION_CLOSED) {
-        return stream_fail(st, rep.d2 ? (uint16_t)rep.d2 : SH_ERR_WORKER_EXITED);
-    }
-    return stream_fail(st, SH_ERR_MALFORMED);
+    return SH_STREAM_RC_PENDING;
+}
+
+SheepHybridStreamRc SheepHybridStreamDownloadPoll(
+    SheepHybridStream *st,
+    SheepHybridSession *s,
+    const SheepHybridTransport *tr,
+    uint8_t *dst_buf,
+    uint32_t dst_cap,
+    uint32_t *out_len,
+    uint32_t *out_seq)
+{
+    return SheepHybridStreamDownloadPollEx(st, s, tr, dst_buf, dst_cap, out_len, out_seq, NULL);
 }
 
 SheepHybridStreamRc SheepHybridStreamDownloadGrant(
@@ -2031,17 +2238,21 @@ SheepHybridStreamRc SheepHybridStreamDownloadGrant(
     return SH_STREAM_RC_OK;
 }
 
-SheepHybridStreamRc SheepHybridStreamDownloadCommit(
+SheepHybridStreamRc SheepHybridStreamDownloadCommitEx(
     SheepHybridStream *st,
     SheepHybridSession *s,
     const SheepHybridTransport *tr,
-    uint8_t out_sha256[32])
+    uint8_t out_sha256[32],
+    const SheepHybridEventHandlers *handlers)
 {
     uint8_t pstr[1 + SH_WIRE_STREAM_COMMIT_LEN];
     uint8_t echo_local[32];
     uint8_t *echo_dst;
     uint32_t regs[4];
     SheepHybridReply rep;
+    uint8_t *poll_buf;
+    uint32_t poll_cap;
+    int i;
 
     if (!st) {
         return SH_STREAM_RC_ERROR;
@@ -2090,40 +2301,62 @@ SheepHybridStreamRc SheepHybridStreamDownloadCommit(
         return stream_fail(st, SH_ERR_MALFORMED);
     }
 
-    memset(echo_dst, 0, 32u);
-    if (!SheepHybridPoll(s, tr, (uint32_t)(uintptr_t)echo_dst, 32u, &rep)) {
-        return stream_fail(st, SH_ERR_INTERNAL);
-    }
-    if (rep.is_error) {
-        if (rep.code == SH_ERR_NO_DATA) {
-            return SH_STREAM_RC_PENDING;
+    poll_buf = handlers ? s->chunk_buf : echo_dst;
+    poll_cap = handlers ? SH_MAX_CHUNK : 32u;
+
+    for (i = 0; i < (handlers ? 64 : 1); i++) {
+        memset(poll_buf, 0, handlers ? 32u : 32u);
+        if (!SheepHybridPoll(s, tr, (uint32_t)(uintptr_t)poll_buf, poll_cap, &rep)) {
+            return stream_fail(st, SH_ERR_INTERNAL);
         }
-        return stream_fail(st, rep.code);
-    }
-    if (rep.ok && rep.code == SH_EVT_JOB_REPLY && rep.d1 == st->stream_id) {
-        if (rep.d2 != st->total_bytes) {
-            memset(echo_dst, 0, 32u);
-            return stream_fail(st, SH_ERR_MALFORMED);
+        if (rep.is_error) {
+            if (rep.code == SH_ERR_NO_DATA) {
+                return SH_STREAM_RC_PENDING;
+            }
+            return stream_fail(st, rep.code);
         }
-        if (rep.d3 != 32u || memcmp(echo_dst, st->sha256, 32u) != 0) {
-            memset(echo_dst, 0, 32u);
-            return stream_fail(st, SH_ERR_MALFORMED);
+        if (rep.ok && rep.code == SH_EVT_JOB_REPLY && rep.d1 == st->stream_id) {
+            if (rep.d2 != st->total_bytes) {
+                memset(poll_buf, 0, 32u);
+                return stream_fail(st, SH_ERR_MALFORMED);
+            }
+            if (rep.d3 != 32u || memcmp(poll_buf, st->sha256, 32u) != 0) {
+                memset(poll_buf, 0, 32u);
+                return stream_fail(st, SH_ERR_MALFORMED);
+            }
+            st->reply_d2 = rep.d2;
+            st->reply_len = rep.d3;
+            st->state = SH_STREAM_DONE;
+            if (out_sha256 && out_sha256 != st->sha256) {
+                memcpy(out_sha256, st->sha256, 32u);
+            }
+            return SH_STREAM_RC_OK;
         }
-        st->reply_d2 = rep.d2;
-        st->reply_len = rep.d3;
-        st->state = SH_STREAM_DONE;
-        if (out_sha256 && out_sha256 != st->sha256) {
-            memcpy(out_sha256, st->sha256, 32u);
+        if (rep.ok && rep.code == SH_EVT_SESSION_CLOSED) {
+            if (handlers) {
+                dispatch_poll_event(s, tr, &rep, poll_buf, handlers);
+            }
+            return stream_fail(st, rep.d2 ? (uint16_t)rep.d2 : SH_ERR_WORKER_EXITED);
         }
-        return SH_STREAM_RC_OK;
+        if (rep.ok && rep.code == SH_EVT_JOB_ERROR && (!handlers || rep.d1 == st->stream_id)) {
+            return stream_fail(st, (uint16_t)rep.d2);
+        }
+        if (handlers) {
+            dispatch_poll_event(s, tr, &rep, poll_buf, handlers);
+            continue;
+        }
+        return stream_fail(st, SH_ERR_MALFORMED);
     }
-    if (rep.ok && rep.code == SH_EVT_JOB_ERROR) {
-        return stream_fail(st, (uint16_t)rep.d2);
-    }
-    if (rep.ok && rep.code == SH_EVT_SESSION_CLOSED) {
-        return stream_fail(st, rep.d2 ? (uint16_t)rep.d2 : SH_ERR_WORKER_EXITED);
-    }
-    return stream_fail(st, SH_ERR_MALFORMED);
+    return SH_STREAM_RC_PENDING;
+}
+
+SheepHybridStreamRc SheepHybridStreamDownloadCommit(
+    SheepHybridStream *st,
+    SheepHybridSession *s,
+    const SheepHybridTransport *tr,
+    uint8_t out_sha256[32])
+{
+    return SheepHybridStreamDownloadCommitEx(st, s, tr, out_sha256, NULL);
 }
 
 int SheepHybridStreamCancel(

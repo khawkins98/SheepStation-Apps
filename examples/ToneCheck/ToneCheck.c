@@ -1,5 +1,6 @@
 #include "LabKit.h"
 #include "Platinum.h"
+#include "SheepHybridMac.h"
 #include "tonecheck_core.h"
 
 #include <stdio.h>
@@ -35,170 +36,10 @@ static const LabItem kMenu[] = {
 static SheepHybridSession s_hybrid;
 static uint8_t s_req_buf[16];
 static uint8_t s_tile_buf[TC_TILE_BYTES];
-static short s_fork_ref = 0;
 
 static GWorldPtr s_gworld;
 static const Rect s_tile_src = {0, 0, TC_TILE_HEIGHT, TC_TILE_WIDTH};
 static const Rect s_tile_dst = {TileY, TileX, TileY + TC_TILE_HEIGHT, TileX + TC_TILE_WIDTH};
-
-/*
- * 68k MixedMode stub matching kit/SheepKit/StationNative.h
- * (kCStackBased, void(const uint8_t *pstr, uint32_t *regs)):
- *   4(sp) == pstr at 0xfe67, d0..d3 zeroed before trap, saved back to regs[0..3].
- */
-static uint16_t kHybridTrapStub[] = {
-    0x2f02,
-    0x2f03,
-    0x2f2f, 0x000c,
-    0x42a7,
-    0x7000,
-    0x7200,
-    0x7400,
-    0x7600,
-    0xfe67,
-    0x508f,
-    0x226f, 0x0010,
-    0x22c0,
-    0x22c1,
-    0x22c2,
-    0x22c3,
-    0x261f,
-    0x241f,
-    0x4e75
-};
-
-/* kCStackBased(1) | noResult(0) | arg1=FourByte(3<<6) | arg2=FourByte(3<<8) */
-enum {
-    kHybridTrapProcInfo = 0x000003C1u
-};
-
-static int mac_gestalt(void *user, uint32_t selector, uint32_t *out_val)
-{
-    LONGINT val = 0;
-    OSErr err;
-    (void)user;
-    err = Gestalt((OSType)selector, &val);
-    if (out_val) {
-        *out_val = (uint32_t)val;
-    }
-    return (int)err;
-}
-
-static int mac_trap(void *user, const uint8_t *pstr, uint32_t out_regs[4])
-{
-    static int s_stub_synced = 0;
-    UniversalProcPtr upp;
-    (void)user;
-
-    out_regs[0] = out_regs[1] = out_regs[2] = out_regs[3] = 0u;
-    if (!s_stub_synced) {
-        MakeDataExecutable(kHybridTrapStub, sizeof(kHybridTrapStub));
-        s_stub_synced = 1;
-    }
-    upp = NewRoutineDescriptor((ProcPtr)kHybridTrapStub, kHybridTrapProcInfo, kM68kISA);
-    if (!upp) {
-        return 0;
-    }
-    CallUniversalProc(upp, kHybridTrapProcInfo, pstr, out_regs);
-    DisposeRoutineDescriptor(upp);
-    return 1;
-}
-
-static int mac_read_manifest(void *user, uint8_t out_buf[SH_MANIFEST_LEN])
-{
-    Handle mh;
-    (void)user;
-    mh = Get1Resource(SH_MANIFEST_RES_TYPE, SH_MANIFEST_RES_ID);
-    if (!mh || ResError() != noErr || GetHandleSize(mh) != (Size)SH_MANIFEST_LEN) {
-        if (mh) ReleaseResource(mh);
-        return -1;
-    }
-    memcpy(out_buf, *mh, SH_MANIFEST_LEN);
-    ReleaseResource(mh);
-    return 0;
-}
-
-static int mac_open_fork(void *user, uint32_t *out_eof)
-{
-    ProcessSerialNumber psn;
-    ProcessInfoRec pinfo;
-    FSSpec app_spec;
-    LONGINT eof_len = 0;
-    (void)user;
-
-    psn.highLongOfPSN = 0;
-    psn.lowLongOfPSN = kCurrentProcess;
-    memset(&pinfo, 0, sizeof(pinfo));
-    memset(&app_spec, 0, sizeof(app_spec));
-    pinfo.processInfoLength = sizeof(pinfo);
-    pinfo.processAppSpec = &app_spec;
-    if (GetProcessInformation(&psn, &pinfo) != noErr) {
-        return -1;
-    }
-    if (FSpOpenDF(&app_spec, fsRdPerm, &s_fork_ref) != noErr) {
-        s_fork_ref = 0;
-        return -1;
-    }
-    if (GetEOF(s_fork_ref, &eof_len) != noErr || eof_len < 0) {
-        FSClose(s_fork_ref);
-        s_fork_ref = 0;
-        return -1;
-    }
-    if (out_eof) {
-        *out_eof = (uint32_t)eof_len;
-    }
-    return 0;
-}
-
-static int mac_seek_fork(void *user, uint32_t offset)
-{
-    (void)user;
-    if (s_fork_ref == 0) return -1;
-    return (SetFPos(s_fork_ref, fsFromStart, (long)offset) == noErr) ? 0 : -1;
-}
-
-static int mac_read_fork(void *user, uint8_t *dst, uint32_t want, uint32_t *out_got)
-{
-    LONGINT count = (LONGINT)want;
-    OSErr err;
-    (void)user;
-    if (s_fork_ref == 0) return -1;
-    err = FSRead(s_fork_ref, &count, dst);
-    if (err != noErr && !(err == eofErr && count == (LONGINT)want)) {
-        return -1;
-    }
-    if (out_got) {
-        *out_got = (uint32_t)count;
-    }
-    return 0;
-}
-
-static void mac_close_fork(void *user)
-{
-    (void)user;
-    if (s_fork_ref != 0) {
-        FSClose(s_fork_ref);
-        s_fork_ref = 0;
-    }
-}
-
-static uint32_t mac_ticks(void *user)
-{
-    (void)user;
-    return (uint32_t)TickCount();
-}
-
-static const SheepHybridTransport kMacTransport = {
-    NULL,
-    mac_gestalt,
-    mac_trap,
-    mac_read_manifest,
-    mac_open_fork,
-    mac_seek_fork,
-    mac_read_fork,
-    mac_close_fork,
-    mac_ticks
-};
 
 typedef struct {
     tc_state state;
@@ -233,7 +74,7 @@ static void finish_with(const char *overall, const char *detail, int ok, int clo
     char detail_copy[sizeof(s_ctx.detail_str)];
     snprintf(detail_copy, sizeof(detail_copy), "%s", detail ? detail : "");
     if (close_session) {
-        SheepHybridClose(&s_hybrid, &kMacTransport);
+        SheepHybridClose(&s_hybrid, SheepHybridMacTransport());
     }
     s_ctx.elapsed_ticks = (uint32_t)(TickCount() - s_ctx.start_ticks);
     snprintf(s_ctx.overall_str, sizeof(s_ctx.overall_str), "%s", overall);
@@ -245,7 +86,7 @@ static void finish_with(const char *overall, const char *detail, int ok, int clo
 
 static void reset_run(uint8_t tone_level)
 {
-    SheepHybridClose(&s_hybrid, &kMacTransport);
+    SheepHybridClose(&s_hybrid, SheepHybridMacTransport());
     memset(&s_ctx, 0, sizeof(s_ctx));
     s_ctx.tone_level = (tone_level <= TC_MAX_TONE) ? tone_level : TC_DEFAULT_TONE;
     snprintf(s_ctx.session_str, sizeof(s_ctx.session_str), "N/A");
@@ -256,11 +97,11 @@ static void reset_run(uint8_t tone_level)
     snprintf(s_ctx.detail_str, sizeof(s_ctx.detail_str), "Starting discovery...");
     s_ctx.start_ticks = TickCount();
 
-    if (!SheepHybridDiscover(&s_hybrid, &kMacTransport, SH_CAP_VIEWPORT_TILES)) {
+    if (!SheepHybridDiscover(&s_hybrid, SheepHybridMacTransport(), SH_CAP_VIEWPORT_TILES)) {
         finish_with(s_hybrid.status_str, s_hybrid.detail_str, 0, 0);
         return;
     }
-    if (!SheepHybridOpen(&s_hybrid, &kMacTransport, SH_FEAT_VIEWPORT_TILES)) {
+    if (!SheepHybridOpen(&s_hybrid, SheepHybridMacTransport(), SH_FEAT_VIEWPORT_TILES)) {
         finish_with(s_hybrid.status_str, s_hybrid.detail_str, 0, 0);
         return;
     }
@@ -272,7 +113,7 @@ static void reset_run(uint8_t tone_level)
 static void step_opening(void)
 {
     SheepHybridState prev = s_hybrid.state;
-    (void)SheepHybridStep(&s_hybrid, &kMacTransport);
+    (void)SheepHybridStep(&s_hybrid, SheepHybridMacTransport());
     if (s_hybrid.state == SH_STATE_READY) {
         s_ctx.state = TC_ST_VIEWPORT_OPEN;
         snprintf(s_ctx.detail_str, sizeof(s_ctx.detail_str), "Opening viewport...");
@@ -289,7 +130,7 @@ static void step_viewport_open(void)
 {
     uint32_t vp_gen = 0u;
     if (!SheepHybridOpenViewport(
-            &s_hybrid, &kMacTransport,
+            &s_hybrid, SheepHybridMacTransport(),
             TC_TILE_WIDTH, TC_TILE_HEIGHT, TC_TILE_WIDTH, TC_MAX_INFLIGHT_TILES,
             &vp_gen)) {
         finish_with(s_hybrid.status_str, "VIEWPORT_OPEN rejected", 0, 1);
@@ -309,7 +150,7 @@ static void step_submit(void)
     uint32_t req_id = 0u;
     s_req_buf[0] = s_ctx.tone_level;
     if (!SheepHybridSubmit(
-            &s_hybrid, &kMacTransport,
+            &s_hybrid, SheepHybridMacTransport(),
             DocHandle, s_ctx.doc_rev, TC_APP_OP_SET_TONE,
             (uint32_t)(uintptr_t)s_req_buf, 1u, &req_id)) {
         finish_with(s_hybrid.status_str, "SUBMIT rejected", 0, 1);
@@ -325,7 +166,7 @@ static void step_wait_reply(void)
 {
     SheepHybridReply rep;
     if (!SheepHybridPoll(
-            &s_hybrid, &kMacTransport,
+            &s_hybrid, SheepHybridMacTransport(),
             (uint32_t)(uintptr_t)s_hybrid.chunk_buf, SH_MAX_CHUNK, &rep)) {
         finish_with("INTERNAL", "Trap failed in POLL", 0, 1);
         return;
@@ -375,7 +216,7 @@ static void step_render_tile(void)
 {
     uint32_t req_id = 0u;
     if (!SheepHybridRequestTile(
-            &s_hybrid, &kMacTransport,
+            &s_hybrid, SheepHybridMacTransport(),
             DocHandle, 0, 0, TC_TILE_WIDTH, TC_TILE_HEIGHT, &req_id)) {
         finish_with(s_hybrid.status_str, "RENDER_TILE rejected", 0, 1);
         return;
@@ -418,7 +259,7 @@ static int on_tile_frame(
     uint32_t byte_len)
 {
     (void)user;
-    (void)SheepHybridAckTile(&s_hybrid, &kMacTransport, viewport_gen, tile_seq, NULL);
+    (void)SheepHybridAckTile(&s_hybrid, SheepHybridMacTransport(), viewport_gen, tile_seq, NULL);
     s_ctx.tile_terminal = 1;
 
     if (byte_len != TC_TILE_BYTES) {
@@ -457,7 +298,7 @@ static void step_wait_tile(void)
     memset(&last_rep, 0, sizeof(last_rep));
     SheepHybridPollBudgetInit(&budget, (uint32_t)TickCount(), TC_IDLE_POLL_BUDGET, SH_IDLE_MAX_TICKS);
     rc = SheepHybridDrainTiles(
-        &s_hybrid, &kMacTransport, s_tile_buf, TC_TILE_BYTES, &budget, on_tile_frame, NULL, &last_rep);
+        &s_hybrid, SheepHybridMacTransport(), s_tile_buf, TC_TILE_BYTES, &budget, on_tile_frame, NULL, &last_rep);
     if (s_ctx.tile_terminal) {
         return;
     }
@@ -626,7 +467,7 @@ static void handle_command(int id)
     } else if (id == CmdRerun) {
         reset_run(s_ctx.tone_level);
     } else if (id == CmdQuit) {
-        SheepHybridClose(&s_hybrid, &kMacTransport);
+        SheepHybridClose(&s_hybrid, SheepHybridMacTransport());
         post_quit_apple_event();
     }
 }
@@ -680,10 +521,11 @@ int main(void)
         .command = handle_command,
         .idle = handle_idle
     });
-    SheepHybridClose(&s_hybrid, &kMacTransport);
+    SheepHybridClose(&s_hybrid, SheepHybridMacTransport());
     if (s_gworld) {
         DisposeGWorld(s_gworld);
         s_gworld = NULL;
     }
+    SheepHybridMacDispose();
     return 0;
 }

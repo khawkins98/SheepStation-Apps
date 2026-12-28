@@ -6,8 +6,12 @@ an external repository:
 
 - `kit/SheepHybrid/SheepHybrid.{h,c}`: pure C11 transport library (Gestalt
   3-selector discovery gate, `0xfe67` wire framing, `'ShHM'` ID 128 manifest
-  parser with `SHSG` v1 support, SHA-256, FNV-1a32, cooperative tile and
-  bidirectional streaming helpers).
+  parser with `SHSG` v1 support, SHA-256, FNV-1a32, central `SheepHybridPump()`
+  event demultiplexer, and cooperative tile / bidirectional streaming helpers).
+- `kit/SheepHybrid/SheepHybridMac.{h,c}`: Classic Mac OS 9 PowerPC transport
+  adapter (Gestalt probing, single cached 68k MixedMode `UniversalProcPtr` for
+  `0xfe67`, `'ShHM'` ID 128 resource reader, and bounded `FSpOpenDF`/`FSRead`
+  data-fork streaming with `SheepHybridMacDispose()` cleanup).
 - `tools/hybrid/`: packager (`pack.py`), verifier (`verify.py`), ECDSA P-256
   signer (`sign.py`), `'cfrg'` 0 patcher (`cfrg.py`), manifest codec
   (`manifest.py`), MacBinary II / resource fork codec (`rsrc.py`), and HFS
@@ -30,9 +34,24 @@ an external repository:
 
 ## 1. Build the PowerPC Shell
 
-Link `kit/SheepHybrid/SheepHybrid.c` into your Retro68 PowerPC application
-(`TYPE APPL`, unique 4-char creator code, `'SIZE'` ID `-1` resource with
-enough RAM for your UI and streaming buffers).
+Link `kit/SheepHybrid/SheepHybrid.c` and `kit/SheepHybrid/SheepHybridMac.c`
+into your Retro68 PowerPC application (`TYPE APPL`, unique 4-char creator code,
+`'SIZE'` ID `-1` resource with enough RAM for your UI and streaming buffers).
+Use `SheepHybridMacTransport()` as the `SheepHybridTransport` vtable, and call
+`SheepHybridMacDispose()` after `SheepHybridClose()` when exiting.
+
+For cooperative `POLL` handling when jobs, tiles, and streams may interleave
+on the same session, prefer `SheepHybridPump()` with a
+`SheepHybridEventHandlers` table (or the `*_Ex` tile/stream helpers:
+`SheepHybridDrainTilesEx`, `SheepHybridStreamUploadChunkEx`,
+`SheepHybridStreamUploadCommitEx`, `SheepHybridStreamDownloadPollEx`,
+`SheepHybridStreamDownloadCommitEx`). All event kinds are routed to their
+matching callback without dropping unrelated events.
+
+Note: `SheepHybridValidateFrame()` is host/test-only and guarded behind
+`#ifdef SH_ENABLE_HOST_VALIDATION`. Guest-side `OPEN_CHUNK` streaming skips
+redundant SHA-256 re-hashing of the PEF and Wasm payload; the host broker
+verifies both digests against `'ShHM'` ID `128` on `OPEN_COMMIT`.
 
 Frozen Hybrid 1.0 constants (defined in `kit/SheepHybrid/SheepHybrid.h`):
 

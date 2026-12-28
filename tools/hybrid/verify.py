@@ -312,15 +312,14 @@ def verify_forks(
     elif require_signed:
         raise ValueError("Package is unsigned (SHSG v1 signature required)")
 
-    wasm_max_pages: int | None = None
-    if wasm_payload.startswith(b"\x00asm\x01\x00\x00\x00"):
-        wasm_max_pages = read_wasm_max_pages(wasm_payload)
-        if wasm_max_pages is not None and manifest.requested_mem_mib * 16 < wasm_max_pages:
-            raise ValueError(
-                f"Manifest requested_mem_mib={manifest.requested_mem_mib} "
-                f"({manifest.requested_mem_mib * 16} pages) is smaller than "
-                f"Wasm max_pages={wasm_max_pages}"
-            )
+    validate_wasm_exports_for_features(wasm_payload, manifest.optional_features)
+    wasm_max_pages = read_wasm_max_pages(wasm_payload)
+    if wasm_max_pages is not None and manifest.requested_mem_mib * 16 < wasm_max_pages:
+        raise ValueError(
+            f"Manifest requested_mem_mib={manifest.requested_mem_mib} "
+            f"({manifest.requested_mem_mib * 16} pages) is smaller than "
+            f"Wasm max_pages={wasm_max_pages}"
+        )
 
     result = {
         "package_id": manifest.package_id,

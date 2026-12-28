@@ -17,6 +17,7 @@ add_application(TypeCheck
     "${CMAKE_CURRENT_SOURCE_DIR}/TypeCheck.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/typecheck_core.c"
     "${HYBRID_DIR}/SheepHybrid.c"
+    "${HYBRID_DIR}/SheepHybridMac.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/TypeCheck.r"
     TYPE APPL
     CREATOR TpCh
