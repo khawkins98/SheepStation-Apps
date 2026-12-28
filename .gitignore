@@ -3,6 +3,8 @@
 *.dsk
 *.pcm
 *.bin
+!tests/hybrid/contracts_v1_0/fixtures/package/*.bin
+!tests/hybrid/contracts_v1_0/fixtures/wire/*.bin
 *.xcoff
 *.pef
 *.wav

@@ -1,0 +1,12 @@
+{
+  "contracts": {
+    "guest_protocol": "1.0",
+    "module_abi": "1.0",
+    "package_format": "1.0"
+  },
+  "manifest_file": "fixtures/contracts_v1_0.json",
+  "manifest_sha256": "2ff7580ac29e710f04ce3a5a2eb44671474a722c5a4aa797602fa48e3bf56e68",
+  "snapshot_sha256": "1186d5d84d712d6cbf6326678661f9c457df9451a22aff445c4ec7f11de1bf78",
+  "source_commit": "f1415d179eb13e0864ce5209fe4dfff08f188ac9",
+  "source_repo": "SheepStation"
+}
