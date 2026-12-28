@@ -130,6 +130,7 @@ def validate_wasm_exports_for_features(wasm_bytes: bytes, optional_features: int
     pos = 8
     end = len(wasm_bytes)
     has_bounded_mem = False
+    seen_mem_section = False
     mem_count = 0
     types: list[tuple[tuple[int, ...], tuple[int, ...]]] = []
     func_types: list[int] = []
@@ -172,6 +173,9 @@ def validate_wasm_exports_for_features(wasm_bytes: bytes, optional_features: int
             if p != sec_end:
                 raise ValueError("Trailing bytes in Wasm function section")
         elif sec_id == 5:
+            if seen_mem_section:
+                raise ValueError("Duplicate Wasm memory section")
+            seen_mem_section = True
             count, p = _read_uleb128(wasm_bytes, pos, sec_end)
             mem_count = count
             for _ in range(count):
@@ -408,11 +412,15 @@ def _extract_hfs_app_forks(volume: bytes, app_name: str | None = None) -> tuple[
     data_len = struct.unpack_from(">I", meta, 26)[0]
     data_first = struct.unpack_from(">H", meta, 74)[0]
     data_pos = start + data_first * unit
+    if data_pos < 0 or data_pos + data_len > len(volume):
+        raise ValueError("HFS data fork extent exceeds volume bounds")
     data_fork = bytes(volume[data_pos : data_pos + data_len])
 
     rsrc_len = struct.unpack_from(">I", meta, 36)[0]
     rsrc_first = struct.unpack_from(">H", meta, 86)[0]
     rsrc_pos = start + rsrc_first * unit
+    if rsrc_pos < 0 or rsrc_pos + rsrc_len > len(volume):
+        raise ValueError("HFS resource fork extent exceeds volume bounds")
     rsrc_fork = bytes(volume[rsrc_pos : rsrc_pos + rsrc_len])
     return chosen_name, ftype, data_fork, rsrc_fork
 
@@ -438,6 +446,10 @@ def verify_hfs_disc(
     pm_part_type = image[512 + 48 : 512 + 80].split(b"\x00", 1)[0]
     if pm_part_type != b"Apple_HFS" or pm_part_start != 64:
         raise ValueError(f"Unexpected partition entry: type={pm_part_type!r} start={pm_part_start}")
+    if pm_part_cnt == 0 or pm_part_start + pm_part_cnt > blk_count:
+        raise ValueError(
+            f"Partition extent out of bounds: start={pm_part_start} count={pm_part_cnt} total={blk_count}"
+        )
     volume = image[pm_part_start * 512 : (pm_part_start + pm_part_cnt) * 512]
     vol_info = read_hfs_volume_info(volume)
     chosen_name, ftype, data_fork, rsrc_fork = _extract_hfs_app_forks(volume, app_name=app_name)

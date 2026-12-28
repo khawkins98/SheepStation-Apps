@@ -17,7 +17,19 @@ from tools.hybrid.pack import pack_hybrid_macbinary
 from tools.hybrid.verify import verify_macbinary
 
 
+_APP_NAME_RE = re.compile(r"^[A-Za-z0-9._-]+$")
+
+
+def _validate_app_name(app_name: str) -> str:
+    if app_name in (".", "..") or not _APP_NAME_RE.fullmatch(app_name):
+        raise ValueError(
+            f"Invalid app name {app_name!r}: expected a single safe segment matching ^[A-Za-z0-9._-]+$"
+        )
+    return app_name
+
+
 def _resolve_app_dir(app_name: str) -> Path:
+    _validate_app_name(app_name)
     for parent in ("examples", "apps"):
         cand = ROOT / parent / app_name
         if (cand / "CMakeLists.txt").is_file():

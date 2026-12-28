@@ -393,7 +393,7 @@ SheepHybridFrameStatus SheepHybridValidateFrame(
     if (hdr.op < SH_OP_HELLO || hdr.op > SH_OP_RENDER_TILE) {
         return SH_FRAME_MALFORMED;
     }
-    if (hdr.payload_len != (uint32_t)(len - SH_WIRE_BASE_LEN)) {
+    if ((size_t)hdr.payload_len != len - SH_WIRE_BASE_LEN) {
         return SH_FRAME_MALFORMED;
     }
     body = raw + SH_WIRE_BASE_LEN;
@@ -946,6 +946,10 @@ static int verify_zero_pad(const SheepHybridTransport *tr, uint32_t start_off, u
     return 1;
 }
 
+/*
+ * Precondition: `s` must be zero-initialized on first use (or hold a prior
+ * valid session state, which is closed before resetting `s`).
+ */
 int SheepHybridDiscover(
     SheepHybridSession *s,
     const SheepHybridTransport *tr,
@@ -2035,7 +2039,8 @@ SheepHybridStreamRc SheepHybridStreamDownloadCommit(
 {
     uint8_t pstr[1 + SH_WIRE_STREAM_COMMIT_LEN];
     uint8_t echo_local[32];
-    uint8_t *echo_dst = out_sha256 ? out_sha256 : echo_local;
+    /* Guard against out_sha256 aliasing st->sha256 before zeroing/polling. */
+    uint8_t *echo_dst = (out_sha256 && out_sha256 != st->sha256) ? out_sha256 : echo_local;
     uint32_t regs[4];
     SheepHybridReply rep;
 
@@ -2043,7 +2048,7 @@ SheepHybridStreamRc SheepHybridStreamDownloadCommit(
         return SH_STREAM_RC_ERROR;
     }
     if (st->state == SH_STREAM_DONE && st->dir == SH_STREAM_DIR_DOWNLOAD) {
-        if (out_sha256) {
+        if (out_sha256 && out_sha256 != st->sha256) {
             memcpy(out_sha256, st->sha256, 32u);
         }
         return SH_STREAM_RC_OK;
@@ -2106,7 +2111,7 @@ SheepHybridStreamRc SheepHybridStreamDownloadCommit(
         st->reply_d2 = rep.d2;
         st->reply_len = rep.d3;
         st->state = SH_STREAM_DONE;
-        if (out_sha256) {
+        if (out_sha256 && out_sha256 != st->sha256) {
             memcpy(out_sha256, st->sha256, 32u);
         }
         return SH_STREAM_RC_OK;

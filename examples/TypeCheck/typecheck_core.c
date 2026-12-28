@@ -10,7 +10,7 @@ size_t tc_ref_transform(uint32_t op, const uint8_t *in, size_t in_len, char *out
         return 0;
     }
     if (op == TC_APP_OP_UPPER) {
-        if (in_len + 1 > out_cap) return 0;
+        if (in_len >= out_cap) return 0;
         for (i = 0; i < in_len; i++) {
             uint8_t b = in[i];
             out[i] = (char)((b >= 'a' && b <= 'z') ? (b - 32u) : b);
@@ -19,7 +19,7 @@ size_t tc_ref_transform(uint32_t op, const uint8_t *in, size_t in_len, char *out
         return in_len;
     }
     if (op == TC_APP_OP_REVERSE) {
-        if (in_len + 1 > out_cap) return 0;
+        if (in_len >= out_cap) return 0;
         for (i = 0; i < in_len; i++) {
             out[i] = (char)in[in_len - 1u - i];
         }

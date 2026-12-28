@@ -547,7 +547,7 @@ static void draw_app(void)
     font(14, bold, fg);
     label(PanelX, 32, "ToneCheck 1.0");
     font(9, normal, muted);
-    label(PanelX, 46, "Stage 2 Viewport Tile Proof");
+    label(PanelX, 46, "Viewport Tile Demo");
     boxFill(PanelX, 54, PanelW, 1, shade);
 
     if (s_hybrid.disc.status == SH_DISCOVERY_OK && s_hybrid.hello.ok) {

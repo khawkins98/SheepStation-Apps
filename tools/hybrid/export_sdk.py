@@ -26,7 +26,6 @@ EXPORT_FILES = (
     ("tools/hybrid/manifest.py", "tools/hybrid/manifest.py"),
     ("tools/hybrid/pack.py", "tools/hybrid/pack.py"),
     ("tools/hybrid/rsrc.py", "tools/hybrid/rsrc.py"),
-    ("tools/hybrid/scaffold_hybrid_app.py", "tools/hybrid/scaffold_hybrid_app.py"),
     ("tools/hybrid/sign.py", "tools/hybrid/sign.py"),
     ("tools/hybrid/verify.py", "tools/hybrid/verify.py"),
     ("tools/retro68.lock", "retro68.lock"),
@@ -43,6 +42,8 @@ FORBIDDEN_LEAK_TOKENS = (
     "stage4_build",
     "LabKit",
     "SheepKit",
+    "SheepHybridUI",
+    "SheepHybridShell",
 )
 
 
@@ -50,10 +51,28 @@ def _sha256(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def export_sdk_snapshot(out_dir: Path) -> dict:
-    if out_dir.exists():
-        shutil.rmtree(out_dir)
-    out_dir.mkdir(parents=True, exist_ok=True)
+def _validate_out_dir(out_dir: Path, *, force: bool) -> Path:
+    if out_dir.is_symlink():
+        raise ValueError(f"Refusing to write SDK snapshot to symlink: {out_dir}")
+    if out_dir == Path(".") or str(out_dir) == "/":
+        raise ValueError(f"Refusing unsafe SDK snapshot destination: {out_dir}")
+    resolved = out_dir.resolve()
+    if resolved == resolved.parent or resolved == ROOT.resolve():
+        raise ValueError(f"Refusing unsafe SDK snapshot destination: {resolved}")
+    if resolved.exists():
+        if not force:
+            raise FileExistsError(
+                f"Destination already exists: {out_dir} (pass --force to replace)"
+            )
+        if not resolved.is_dir():
+            raise ValueError(f"Destination exists and is not a directory: {out_dir}")
+        shutil.rmtree(resolved)
+    resolved.mkdir(parents=True, exist_ok=True)
+    return resolved
+
+
+def export_sdk_snapshot(out_dir: Path, *, force: bool = False) -> dict:
+    out_dir = _validate_out_dir(out_dir, force=force)
 
     # Copy explicit generic SDK files.
     for src_rel, dst_rel in EXPORT_FILES:
@@ -132,8 +151,13 @@ def main() -> int:
         default=ROOT / "out/hybrid-sdk-1.0",
         help="Destination directory for the standalone SDK snapshot",
     )
+    parser.add_argument(
+        "--force",
+        action="store_true",
+        help="Replace an existing destination directory",
+    )
     args = parser.parse_args()
-    manifest = export_sdk_snapshot(args.out_dir)
+    manifest = export_sdk_snapshot(args.out_dir, force=args.force)
     print(
         f"Exported standalone Hybrid {manifest['sdk_version']} SDK to {args.out_dir}: "
         f"files={manifest['file_count']} bytes={manifest['total_bytes']} "
