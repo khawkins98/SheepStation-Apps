@@ -45,7 +45,7 @@ def date_fields(volume):
 
 def _scan(b, clean, root_flags=None, dates=None):
     folders = {}
-    unused, empty_dirs = [], []
+    first_slack = None
 
     def short(p):
         return struct.unpack_from('>H', b, p)[0]
@@ -87,8 +87,8 @@ def _scan(b, clean, root_flags=None, dates=None):
                 'leaf header')
         offsets = [short(s+510-2*i) for i in range(count+1)]
         require(offsets[0] == 14 and offsets[-1] <= 510-2*count, 'offset table')
-        if dates is not None:
-            unused.append((s+offsets[-1], s+510-2*count))
+        if dates is not None and not prev:
+            first_slack = (s+offsets[-1], s+510-2*count)
         for a, end in zip(offsets, offsets[1:]):
             require(end-a >= 10 and not (a|end)&1, 'record boundaries')
             key = s+a
@@ -108,12 +108,18 @@ def _scan(b, clean, root_flags=None, dates=None):
                 if dates is not None:
                     require(rec+18 <= s+end, 'directory dates')
                     dates[rec+10] = 'directory'
-                    # A split can leave an earlier empty directory in leaf slack.
-                    # Its key length may be overwritten. Match the parent, name,
-                    # record type, flags, zero child count, ID and creation time.
-                    created = bytes(b[rec+10:rec+14])
-                    empty_dirs.append(bytes(b[key+2:rec+4]) + bytes(2)
-                                      + bytes(b[rec+6:rec+10]) + created*2)
+                    if path[1] == b'Player' and folders.get(path[0]) == (2, b'Rehearsal'):
+                        # The split left a 54-byte directory thread followed by
+                        # the empty Player entry in the first leaf's free space.
+                        # Both key lengths were cleared. Match the whole 14-byte
+                        # key and 70-byte directory, never a prefix found elsewhere.
+                        start, limit = first_slack
+                        old = start + 54
+                        created = bytes(b[rec+10:rec+14])
+                        entry = (bytes(2) + bytes(b[key+2:rec+4]) + bytes(2)
+                                 + bytes(b[rec+6:rec+10]) + created*2 + bytes(52))
+                        if old+84 <= limit and b[old:old+84] == entry:
+                            dates[old+24] = 'empty directory copy'
                 if folder == 2 and root_flags is not None:
                     # dirUsrInfo starts with an eight-byte window rectangle.
                     require(rec+32 <= s+end, 'root Finder flags')
@@ -139,12 +145,6 @@ def _scan(b, clean, root_flags=None, dates=None):
     require(prev == long(tree+28) and len(keys) == long(tree+20)
             and len(files) == long(m+84) and len(used)+short(m+34) == blocks,
             'catalog or allocation counts')
-    for start, end in unused:
-        slack = bytes(b[start:end])
-        for prefix in empty_dirs:
-            index = slack.find(prefix)
-            if index >= 0:
-                dates[start+index+len(prefix)-8] = 'empty directory copy'
     return files, words, folders
 
 

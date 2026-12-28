@@ -25,9 +25,11 @@ modification dates at offsets 91–98 and their header CRC at 124–125
 elsewhere in the file. On the disc it permits only creation and modification
 dates in the two HFS master directory blocks and in catalog file and folder
 records. A catalog split can leave a copy of the empty Player directory
-in unused leaf space. Its two dates must both match the live directory's
-creation time, and the parent, name and directory ID must agree. Other
-unused bytes must match. The report counts changed bytes by record type. Run
+in unused leaf space. The comparison recognizes only the complete empty
+Player entry following the 54-byte directory thread in the first leaf's
+free space. Its two dates must both match the live directory's creation
+time, and the parent, name and directory ID must agree. Other unused
+bytes must match. The report counts changed bytes by record type. Run
 `python3 tests/corruption.py` after packaging to check that changes outside
 these fields still fail, even alongside legitimate date differences.
 

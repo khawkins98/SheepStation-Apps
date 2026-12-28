@@ -2,7 +2,7 @@ import tempfile, shutil, sys
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'tools'))
 from verify import verify
-from catalog import date_fields, inventory
+from catalog import inventory
 from disc_dates import compare_disc
 from volume_icons import root_flags_offset
 
@@ -32,23 +32,50 @@ def check_dates(image):
             raise RuntimeError(f'Accepted non-date difference at byte {pos}')
         copy[pos] ^= 1
     print('Rejected partition, volume, Finder, backup date, fork and trailing changes')
-    for offset, kind in date_fields(image[volume:]).items():
-        if kind != 'empty directory copy':
-            continue
-        # A stale timestamp may vary between builds but must still match its source.
-        bad = bytearray(image)
-        bad[volume+offset] ^= 1
-        try:
-            compare_disc(image, bad)
-        except ValueError as exc:
-            if str(exc) != 'HFS date field layout changed':
-                raise
-        else:
-            raise RuntimeError('Accepted unrelated bytes in catalog slack')
-        print('Rejected a stale date inconsistent with its directory')
 
 
-check_dates(Path('out/CueSheet.dsk').read_bytes())
+def check_slack(image):
+    # Find the empty and populated Player entries by name, type, flags and
+    # child count, independently of the date scanner. Skip the directory ID.
+    prefix = b'\x06Player\0\x01\0\0\0\0'
+    stale = image.index(prefix + b'\0') + len(prefix) + 1 + 4
+    live = image.index(prefix + b'\x01') + len(prefix) + 1 + 4
+    changed = bytearray(image)
+    changed[stale] ^= 1
+    try:
+        compare_disc(image, changed)
+    except ValueError as exc:
+        if str(exc) != 'HFS date field layout changed':
+            raise
+    else:
+        raise RuntimeError('Accepted a stale date inconsistent with its directory')
+    changed[stale+4] ^= 1
+    changed[live] ^= 1
+    if compare_disc(image, changed) != {'directory': 1, 'empty directory copy': 2}:
+        raise RuntimeError('Expected matching Player creation dates')
+
+    # A partial Cues entry at an odd address in the slack used to mask
+    # unrelated changes if its dates tracked the live Cues creation time.
+    cues = image.index(b'\x04Cues\0\x01\0\0\0\0\x03') - 4
+    fake = stale + 35
+    pair = [bytearray(image), bytearray(image)]
+    pair[1][cues+20] ^= 1
+    for disk in pair:
+        disk[fake:fake+28] = (disk[cues:cues+14] + bytes(2)
+                              + disk[cues+16:cues+20] + disk[cues+20:cues+24]*2)
+    try:
+        compare_disc(*pair)
+    except ValueError as exc:
+        if str(exc) != f'CueSheet.dsk difference outside HFS dates at byte {fake+20}':
+            raise
+    else:
+        raise RuntimeError('Accepted fabricated Cues dates in catalog slack')
+    print('Verified the Player copy and rejected fabricated catalog dates')
+
+
+image = Path('out/CueSheet.dsk').read_bytes()
+check_dates(image)
+check_slack(image)
 
 with tempfile.TemporaryDirectory() as t:
     stage=Path(t)/'fixture'
