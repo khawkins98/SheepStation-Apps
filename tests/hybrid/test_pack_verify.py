@@ -481,6 +481,7 @@ class PackVerifyAndHfsTests(unittest.TestCase):
         def _make_v11_wasm(
             *,
             abi_bytes: bytes = b"\x81\x80\x04",
+            abi_body_override: bytes | None = None,
             include_surface: bool = True,
             extra_exports: list[tuple[str, int, int]] = (),
         ) -> bytes:
@@ -517,7 +518,9 @@ class PackVerifyAndHfsTests(unittest.TestCase):
                 exps.append(_exp(name, kind, idx))
             exp_sec = _sec(7, _vec(exps))
             bodies = [
-                bytes([1 + len(abi_bytes) + 2, 0x00, 0x41]) + abi_bytes + b"\x0b",
+                abi_body_override if abi_body_override is not None else (
+                    bytes([1 + len(abi_bytes) + 2, 0x00, 0x41]) + abi_bytes + b"\x0b"
+                ),
                 b"\x04\x00\x41\x00\x0b",
                 b"\x02\x00\x0b",
                 b"\x04\x00\x41\x00\x0b",
@@ -566,6 +569,7 @@ class PackVerifyAndHfsTests(unittest.TestCase):
             ("missing_surface_export", _make_v11_wasm(include_surface=False), 4, "export mismatch"),
             ("unknown_feature_bit_8", _make_v11_wasm(), 8, "Unknown required_features"),
             ("bad_abi_version", _make_v11_wasm(abi_bytes=b"\x80\x80\x08"), 4, "sh_abi_version"),
+            ("non_canonical_abi_body", _make_v11_wasm(abi_body_override=b"\x07\x00\x01\x41\x81\x80\x04\x0b"), 4, "canonical i32.const"),
         )
         for label, bad_wasm, req_feat, pattern in bad_cases:
             with self.subTest(case=label):

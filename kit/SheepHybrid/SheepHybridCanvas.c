@@ -4,8 +4,8 @@
 
 static int valid_dims(uint32_t width, uint32_t height)
 {
-    /* QuickDraw Rect coordinates are signed 16-bit integers. */
-    if (width == 0u || height == 0u || width > 0x7FFFu || height > 0x7FFFu) {
+    /* QuickDraw Rect coordinates are signed 16-bit integers and PixMap.rowBytes is 14-bit. */
+    if (width == 0u || height == 0u || width > 4095u || height > 0x7FFFu) {
         return 0;
     }
     if (width > (0x7FFFFFFFu / 4u)) {

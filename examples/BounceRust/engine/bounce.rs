@@ -6,7 +6,9 @@ use core::panic::PanicInfo;
 
 const SH_ABI_VERSION_V11: i32 = 0x0001_0001;
 const HEAP_CAP: usize = 256 * 1024;
-const SURFACE_CAP: usize = 512 * 384 * 4;
+const MAX_SURFACE_W: i32 = 512;
+const MAX_SURFACE_H: i32 = 384;
+const SURFACE_CAP: usize = (MAX_SURFACE_W as usize) * (MAX_SURFACE_H as usize) * 4;
 
 const OP_INFO: i32 = 1;
 const OP_RESET: i32 = 2;
@@ -181,7 +183,7 @@ pub extern "C" fn sh_render_surface(
     arg1: i32,
     ts_ms: i32,
 ) -> i32 {
-    if width <= 0 || height <= 0 {
+    if width <= 0 || height <= 0 || width > MAX_SURFACE_W || height > MAX_SURFACE_H {
         return 0;
     }
     let w = width as usize;
@@ -199,9 +201,11 @@ pub extern "C" fn sh_render_surface(
     }
 
     let min_dim = if width < height { width } else { height };
-    let radius = (min_dim / 7).max(10).min(36);
+    let radius = (min_dim / 7).max(1).min(36).min(min_dim / 2).max(1);
     let max_x = (width - radius * 2).max(1);
     let max_y = (height - radius * 2).max(1);
+    let hi_x = (width - radius).max(radius);
+    let hi_y = (height - radius).max(radius);
 
     let (bx, by) = unsafe {
         let st = &mut *STATE.0.get();
@@ -209,8 +213,8 @@ pub extern "C" fn sh_render_surface(
             st.anchored = false;
         } else if arg0 > 0 || arg1 > 0 {
             st.anchored = true;
-            st.anchor_x = arg0.max(radius).min(width - radius);
-            st.anchor_y = arg1.max(radius).min(height - radius);
+            st.anchor_x = arg0.max(radius).min(hi_x);
+            st.anchor_y = arg1.max(radius).min(hi_y);
             st.anchor_ts = ts_ms;
         }
         let elapsed = if st.anchored {
@@ -235,11 +239,12 @@ pub extern "C" fn sh_render_surface(
         (x, y)
     };
 
-    let r2 = radius * radius;
+    let r2 = (radius as i64) * (radius as i64);
     let floor_y = (height * 5) / 6;
     let shadow_dx = 6;
     let shadow_dy = 8;
-    let sr2 = (radius + 4) * (radius + 4);
+    let sr = (radius as i64) + 4;
+    let sr2 = sr * sr;
     let spec_x = bx - radius / 3;
     let spec_y = by - radius / 3;
     let stripe_phase = ts_ms / 24;
@@ -278,8 +283,8 @@ pub extern "C" fn sh_render_surface(
                 }
 
                 // Soft offset drop shadow behind the ball.
-                let sdx = x - (bx + shadow_dx);
-                let sdy = y - (by + shadow_dy);
+                let sdx = (x - (bx + shadow_dx)) as i64;
+                let sdy = (y - (by + shadow_dy)) as i64;
                 if sdx * sdx + sdy * sdy <= sr2 {
                     r = (r * 3) / 5;
                     g = (g * 3) / 5;
@@ -287,21 +292,22 @@ pub extern "C" fn sh_render_surface(
                 }
 
                 // Shaded coral-gold sphere with specular highlight.
-                let dx = x - bx;
-                let dy = y - by;
+                let dx = (x - bx) as i64;
+                let dy = (y - by) as i64;
                 let d2 = dx * dx + dy * dy;
                 if d2 <= r2 {
-                    let nz = isqrt_i32(r2 - d2);
+                    let nz = isqrt_i32((r2 - d2) as i32);
                     let shade = (nz * 180) / radius + 75;
-                    let hx = x - spec_x;
-                    let hy = y - spec_y;
+                    let hx = (x - spec_x) as i64;
+                    let hy = (y - spec_y) as i64;
                     let h2 = hx * hx + hy * hy;
-                    let spec = if h2 < (r2 / 6) {
-                        ((r2 / 6 - h2) * 140) / (r2 / 6).max(1)
+                    let spec_r2 = (r2 / 6).max(1);
+                    let spec = if h2 < spec_r2 {
+                        (((spec_r2 - h2) * 140) / spec_r2) as i32
                     } else {
                         0
                     };
-                    let band = if ((dx + dy + ts_ms / 18) & 16) == 0 { 16 } else { 0 };
+                    let band = if (((x - bx) + (y - by) + ts_ms / 18) & 16) == 0 { 16 } else { 0 };
                     r = (232 * shade) / 255 + spec + band;
                     g = (96 * shade) / 255 + spec + band / 2;
                     b = (74 * shade) / 255 + spec;

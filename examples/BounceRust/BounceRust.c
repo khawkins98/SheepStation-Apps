@@ -161,6 +161,13 @@ static void step_hybrid(void)
         }
         s_state = kStateOpening;
         snprintf(s_status, sizeof(s_status), "Loading Rust Wasm module...");
+        if (s_win) {
+            GrafPtr saved;
+            GetPort(&saved);
+            SetPort((GrafPtr)s_win);
+            InvalRect(&s_win->portRect);
+            SetPort(saved);
+        }
         return;
     }
 
@@ -188,7 +195,7 @@ static void step_hybrid(void)
 
     if (s_state == kStateRunning) {
         uint32_t now = (uint32_t)TickCount();
-        uint32_t ts_ms = (uint32_t)((now - s_start_ticks) * 1000u / 60u);
+        uint32_t ts_ms = (uint32_t)((now - s_start_ticks) * 50u / 3u);
         uint32_t arg0 = s_click_pending ? s_last_click_x : 0u;
         uint32_t arg1 = s_click_pending ? s_last_click_y : 0u;
         uint32_t req_id = 0u;

@@ -1820,12 +1820,11 @@ int SheepHybridGetLastError(
         return 0;
     }
     n = (rep.d2 > cap) ? cap : rep.d2;
+    if (out_cap > 0u && n >= out_cap) {
+        n = out_cap - 1u;
+    }
     if (cap > 0u && out_buf) {
-        if (n < out_cap) {
-            out_buf[n] = '\0';
-        } else {
-            out_buf[out_cap - 1u] = '\0';
-        }
+        out_buf[n] = '\0';
     }
     if (out_code) *out_code = (uint16_t)(rep.d1 & 0xFFFFu);
     if (out_len) *out_len = n;

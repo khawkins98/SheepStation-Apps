@@ -117,7 +117,7 @@ def _read_sleb128_i32(data: bytes, pos: int, end: int) -> tuple[int, int]:
             if shift < 32 and (b & 0x40):
                 val |= -(1 << shift)
             return val & 0xFFFFFFFF, pos
-        if shift > 35:
+        if shift >= 35:
             raise ValueError("SLEB128 overflow in Wasm module")
 
 
@@ -176,6 +176,7 @@ def validate_wasm_exports_for_features(
     seen_func_section = False
     seen_mem_section = False
     seen_export_section = False
+    seen_code_section = False
     mem_count = 0
     types: list[tuple[tuple[int, ...], tuple[int, ...]]] = []
     func_types: list[int] = []
@@ -275,6 +276,9 @@ def validate_wasm_exports_for_features(
         elif sec_id == 8:
             raise ValueError("Wasm start section is forbidden")
         elif sec_id == 10:
+            if seen_code_section:
+                raise ValueError("Duplicate Wasm code section")
+            seen_code_section = True
             count, p = _read_uleb128(wasm_bytes, pos, sec_end)
             for _ in range(count):
                 blen, p = _read_uleb128(wasm_bytes, p, sec_end)
@@ -325,16 +329,24 @@ def validate_wasm_exports_for_features(
             raise ValueError(
                 f"Export {ename!r} signature mismatch: expected {want_sig}, got {got_sig}"
             )
+    if len(code_bodies) != len(func_types):
+        raise ValueError(
+            f"Wasm code section count mismatch: {len(code_bodies)} bodies for {len(func_types)} functions"
+        )
     if check_abi_version:
         abi_idx = contract_exports["sh_abi_version"][1]
-        if abi_idx < len(code_bodies):
-            body = code_bodies[abi_idx]
-            if len(body) >= 4 and body[0] == 0x00 and body[1] == 0x41 and body[-1] == 0x0B:
-                abi_val, end_pos = _read_sleb128_i32(body, 2, len(body) - 1)
-                if end_pos == len(body) - 1 and abi_val not in EXPECTED_ABI_VERSIONS:
-                    raise ValueError(
-                        f"Unsupported sh_abi_version() return value: 0x{abi_val:08x}"
-                    )
+        if abi_idx >= len(code_bodies):
+            raise ValueError(f"sh_abi_version code index {abi_idx} out of bounds")
+        body = code_bodies[abi_idx]
+        if len(body) < 4 or body[0] != 0x00 or body[1] != 0x41 or body[-1] != 0x0B:
+            raise ValueError("sh_abi_version() body must be canonical i32.const")
+        abi_val, end_pos = _read_sleb128_i32(body, 2, len(body) - 1)
+        if end_pos != len(body) - 1:
+            raise ValueError("sh_abi_version() body must be canonical i32.const")
+        if abi_val not in EXPECTED_ABI_VERSIONS:
+            raise ValueError(
+                f"Unsupported sh_abi_version() return value: 0x{abi_val:08x}"
+            )
     return sorted(got)
 
 

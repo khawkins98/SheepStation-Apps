@@ -1315,6 +1315,17 @@ int main(void)
         assert(env.last_diag_cap_seen == SH_MAX_DIAG_ERR_BYTES);
         assert(diag_code == SH_ERR_QUOTA_EXCEEDED);
         assert(strcmp(diag_buf, "Surface quota exceeded") == 0);
+        assert(diag_len == (uint32_t)strlen(diag_buf));
+
+        /* Truncation check: out_len must match strlen(out_buf) == out_cap - 1. */
+        {
+            char small_diag[8];
+            env.last_diag_dst = small_diag;
+            assert(SheepHybridGetLastError(&s, &tr, small_diag, sizeof(small_diag), &diag_len, &diag_code) == 1);
+            assert(diag_len == sizeof(small_diag) - 1u);
+            assert(strlen(small_diag) == diag_len);
+            assert(strcmp(small_diag, "Surface") == 0);
+        }
 
         /* Surface open, render, acquire (strided rowbytes), unchanged seq, NO_DATA, and validation. */
         assert(SheepHybridSurfaceOpen(&s, &tr, 4u, 4u, &sgen) == 1 && sgen == 1u);
