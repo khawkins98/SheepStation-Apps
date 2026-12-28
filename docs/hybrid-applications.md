@@ -74,8 +74,10 @@ filters, project parsers, icons and example applications here. Use
    launch and bounded chunk streaming, stage 1 tests execution in the restricted worker, and
    both remain `UNMEASURED` until run). Guest-side `OPEN_CHUNK` does not re-hash the full PEF or
    Wasm payload; the host broker verifies both SHA-256 digests on `OPEN_COMMIT`. Use
-   `SheepHybridPump()` (or the `*_Ex` tile/stream helpers) to demultiplex interleaved `POLL`
-   events through `SheepHybridEventHandlers` without dropping unrelated events. Track module
+   `SheepHybridPump()` with a caller-supplied buffer (up to 256 KiB for full tiles or
+   >32 KiB replies) or the `*_Ex` tile/stream helpers to demultiplex interleaved `POLL`
+   events through `SheepHybridEventHandlers` without dropping unrelated events (callback
+   buffer pointers are transient and callbacks must not re-enter the pump). Track module
    and resource inputs so an engine-only
    edit rebuilds the APPL. Use [the fork inspector](../tools/warm.py), adapt
    [the disk builder pattern](../tools/first_app.py) from its fixed 4 MiB image to dynamic

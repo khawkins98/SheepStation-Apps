@@ -316,7 +316,12 @@ typedef int (*SheepHybridTileCallback)(
     const uint8_t *pixels,
     uint32_t byte_len);
 
-/* Event demultiplexer callbacks for SheepHybridPump and *_Ex helpers. */
+/*
+ * Event demultiplexer callbacks for SheepHybridPump and *_Ex helpers.
+ * Buffer pointers (`data`, `pixels`) are borrowed and valid only for the
+ * duration of the callback. Callbacks must not re-enter SheepHybridPump or
+ * any SheepHybrid*Ex helper on the same session.
+ */
 typedef struct {
     void (*on_job_reply)(
         void *user_ctx,
@@ -584,15 +589,21 @@ void SheepHybridClose(
     const SheepHybridTransport *tr);
 
 /*
- * Central bounded POLL event demultiplexer. Drains ready events into
- * s->chunk_buf within one idle budget (SH_IDLE_BYTE_BUDGET / SH_IDLE_MAX_TICKS)
- * and routes every event kind to the matching callback in `handlers`.
- * Stale tile frames are ACKed cleanly. Returns 0 on success (including NO_DATA
- * or budget exhaustion), or -1 on transport/reply error.
+ * Central bounded POLL event demultiplexer. Drains ready events into the
+ * caller-supplied `dst_buf` (`0 < dst_cap <= SH_POLL_MAX_CAP`) within one idle
+ * budget (SH_IDLE_BYTE_BUDGET / SH_IDLE_MAX_TICKS) and routes every event kind
+ * to the matching callback in `handlers`. Pass a 256 KiB (SH_TILE_RGBA8_BYTES)
+ * buffer when expecting full viewport tiles or >32 KiB job replies.
+ * Stale tile frames are ACKed cleanly. Oversized event lengths (d3 > dst_cap)
+ * fail with s->last_err_code = SH_ERR_OVERFLOW without invoking the callback.
+ * Returns 0 on success (including NO_DATA or budget exhaustion), or -1 on
+ * transport, reply, overflow, or SH_EVT_SESSION_CLOSED error.
  */
 int SheepHybridPump(
     SheepHybridSession *s,
     const SheepHybridTransport *tr,
+    uint8_t *dst_buf,
+    uint32_t dst_cap,
     const SheepHybridEventHandlers *handlers,
     uint32_t *out_events_handled);
 
@@ -628,6 +639,13 @@ int SheepHybridDrainTilesEx(
 /*
  * Cooperative bidirectional streaming helpers (1.0).
  * Zero retained caller pointers: all buffers are passed transiently per call.
+ *
+ * The *_Ex variants route interleaved non-matching events through `handlers`
+ * using s->chunk_buf (32 KiB) for compact non-tile events (except
+ * DownloadPollEx, which polls into `dst_buf`, and UploadCommitEx, which polls
+ * into `resp_buf` when `resp_cap >= SH_MAX_CHUNK`). Callers expecting 256 KiB
+ * TILE_FRAME events should drain via SheepHybridPump() or
+ * SheepHybridDrainTilesEx() with a 256 KiB buffer.
  */
 typedef enum {
     SH_STREAM_DIR_UPLOAD = 0,

@@ -130,7 +130,11 @@ def validate_wasm_exports_for_features(wasm_bytes: bytes, optional_features: int
     pos = 8
     end = len(wasm_bytes)
     has_bounded_mem = False
+    seen_type_section = False
+    seen_import_section = False
+    seen_func_section = False
     seen_mem_section = False
+    seen_export_section = False
     mem_count = 0
     types: list[tuple[tuple[int, ...], tuple[int, ...]]] = []
     func_types: list[int] = []
@@ -143,6 +147,9 @@ def validate_wasm_exports_for_features(wasm_bytes: bytes, optional_features: int
         if sec_end > end:
             raise ValueError("Truncated Wasm section")
         if sec_id == 1:
+            if seen_type_section:
+                raise ValueError("Duplicate Wasm type section")
+            seen_type_section = True
             count, p = _read_uleb128(wasm_bytes, pos, sec_end)
             for _ in range(count):
                 if p >= sec_end or wasm_bytes[p] != 0x60:
@@ -162,10 +169,18 @@ def validate_wasm_exports_for_features(wasm_bytes: bytes, optional_features: int
             if p != sec_end:
                 raise ValueError("Trailing bytes in Wasm type section")
         elif sec_id == 2:
-            count, _ = _read_uleb128(wasm_bytes, pos, sec_end)
+            if seen_import_section:
+                raise ValueError("Duplicate Wasm import section")
+            seen_import_section = True
+            count, p = _read_uleb128(wasm_bytes, pos, sec_end)
             if count != 0:
                 raise ValueError(f"Wasm module must have zero imports, found {count}")
+            if p != sec_end:
+                raise ValueError("Trailing bytes in Wasm import section")
         elif sec_id == 3:
+            if seen_func_section:
+                raise ValueError("Duplicate Wasm function section")
+            seen_func_section = True
             count, p = _read_uleb128(wasm_bytes, pos, sec_end)
             for _ in range(count):
                 tidx, p = _read_uleb128(wasm_bytes, p, sec_end)
@@ -177,22 +192,29 @@ def validate_wasm_exports_for_features(wasm_bytes: bytes, optional_features: int
                 raise ValueError("Duplicate Wasm memory section")
             seen_mem_section = True
             count, p = _read_uleb128(wasm_bytes, pos, sec_end)
+            if count > 1:
+                raise ValueError(f"Wasm module must declare at most 1 memory, found {count}")
             mem_count = count
             for _ in range(count):
                 if p >= sec_end:
                     raise ValueError("Truncated Wasm memory section")
                 flags = wasm_bytes[p]
                 p += 1
+                if flags & ~0x01:
+                    raise ValueError(f"Unsupported Wasm memory flags: 0x{flags:02x}")
                 min_pages, p = _read_uleb128(wasm_bytes, p, sec_end)
                 if (flags & 0x01) == 0:
                     raise ValueError("Wasm memory must declare explicit max_pages")
                 max_pages, p = _read_uleb128(wasm_bytes, p, sec_end)
-                if max_pages == 0 or max_pages < min_pages:
+                if max_pages == 0 or max_pages < min_pages or max_pages > 65536:
                     raise ValueError(f"Invalid Wasm memory bounds: min={min_pages} max={max_pages}")
                 has_bounded_mem = True
             if p != sec_end:
                 raise ValueError("Trailing bytes in Wasm memory section")
         elif sec_id == 7:
+            if seen_export_section:
+                raise ValueError("Duplicate Wasm export section")
+            seen_export_section = True
             count, p = _read_uleb128(wasm_bytes, pos, sec_end)
             for _ in range(count):
                 nlen, p = _read_uleb128(wasm_bytes, p, sec_end)

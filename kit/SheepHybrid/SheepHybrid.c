@@ -1484,13 +1484,21 @@ static uint32_t event_budget_charge(const SheepHybridReply *rep)
     return 64u;
 }
 
-static void dispatch_poll_event(
+static int dispatch_poll_event(
     SheepHybridSession *s,
     const SheepHybridTransport *tr,
     const SheepHybridReply *rep,
     const uint8_t *buf,
+    uint32_t dst_cap,
     const SheepHybridEventHandlers *handlers)
 {
+    if ((rep->code == SH_EVT_JOB_REPLY ||
+         rep->code == SH_EVT_TILE_FRAME ||
+         rep->code == SH_EVT_STREAM_CHUNK) &&
+        rep->d3 > dst_cap) {
+        s->last_err_code = SH_ERR_OVERFLOW;
+        return -1;
+    }
     switch (rep->code) {
         case SH_EVT_JOB_REPLY:
             if (handlers && handlers->on_job_reply) {
@@ -1531,20 +1539,26 @@ static void dispatch_poll_event(
                 }
             }
             break;
-        case SH_EVT_SESSION_CLOSED:
-            s->last_err_code = rep->d2 ? (uint16_t)rep->d2 : SH_ERR_WORKER_EXITED;
+        case SH_EVT_SESSION_CLOSED: {
+            const uint16_t err = rep->d2 ? (uint16_t)rep->d2 : SH_ERR_WORKER_EXITED;
+            s->open_ok = 0;
+            s->last_err_code = err;
             if (handlers && handlers->on_session_closed) {
-                handlers->on_session_closed(handlers->user_ctx, (uint16_t)rep->d2);
+                handlers->on_session_closed(handlers->user_ctx, err);
             }
             break;
+        }
         default:
             break;
     }
+    return 0;
 }
 
 int SheepHybridPump(
     SheepHybridSession *s,
     const SheepHybridTransport *tr,
+    uint8_t *dst_buf,
+    uint32_t dst_cap,
     const SheepHybridEventHandlers *handlers,
     uint32_t *out_events_handled)
 {
@@ -1555,7 +1569,14 @@ int SheepHybridPump(
     if (out_events_handled) {
         *out_events_handled = 0u;
     }
-    if (!s || !tr) {
+    if (!s || !tr || !dst_buf || dst_cap == 0u) {
+        if (s) {
+            s->last_err_code = SH_ERR_MALFORMED;
+        }
+        return -1;
+    }
+    if (dst_cap > SH_POLL_MAX_CAP) {
+        s->last_err_code = SH_ERR_OVERFLOW;
         return -1;
     }
     now = tr->ticks ? tr->ticks(tr->user) : 0u;
@@ -1563,7 +1584,7 @@ int SheepHybridPump(
 
     while (SheepHybridPollBudgetAllow(&budget, tr->ticks ? tr->ticks(tr->user) : 0u)) {
         SheepHybridReply rep;
-        if (!SheepHybridPoll(s, tr, (uint32_t)(uintptr_t)s->chunk_buf, SH_MAX_CHUNK, &rep)) {
+        if (!SheepHybridPoll(s, tr, (uint32_t)(uintptr_t)dst_buf, dst_cap, &rep)) {
             s->last_err_code = SH_ERR_INTERNAL;
             if (out_events_handled) {
                 *out_events_handled = handled;
@@ -1583,11 +1604,19 @@ int SheepHybridPump(
         if (!rep.ok) {
             break;
         }
+        if (dispatch_poll_event(s, tr, &rep, dst_buf, dst_cap, handlers) != 0) {
+            if (out_events_handled) {
+                *out_events_handled = handled;
+            }
+            return -1;
+        }
         SheepHybridPollBudgetCharge(&budget, event_budget_charge(&rep));
-        dispatch_poll_event(s, tr, &rep, s->chunk_buf, handlers);
         handled++;
         if (rep.code == SH_EVT_SESSION_CLOSED) {
-            break;
+            if (out_events_handled) {
+                *out_events_handled = handled;
+            }
+            return -1;
         }
     }
     if (out_events_handled) {
@@ -1627,6 +1656,10 @@ int SheepHybridDrainTilesEx(
         }
         if (rep.ok && rep.code == SH_EVT_TILE_FRAME) {
             uint32_t charge = (rep.d3 > 0u) ? rep.d3 : 64u;
+            if (rep.d3 > dst_cap) {
+                s->last_err_code = SH_ERR_OVERFLOW;
+                return -1;
+            }
             SheepHybridPollBudgetCharge(budget, charge);
             if (rep.d1 != s->viewport_gen) {
                 (void)SheepHybridAckTile(s, tr, rep.d1, rep.d2, NULL);
@@ -1639,8 +1672,10 @@ int SheepHybridDrainTilesEx(
             continue;
         }
         if (handlers) {
+            if (dispatch_poll_event(s, tr, &rep, dst_buf, dst_cap, handlers) != 0) {
+                return -1;
+            }
             SheepHybridPollBudgetCharge(budget, event_budget_charge(&rep));
-            dispatch_poll_event(s, tr, &rep, dst_buf, handlers);
             if (rep.ok && rep.code == SH_EVT_SESSION_CLOSED) {
                 return -1;
             }
@@ -1792,7 +1827,10 @@ SheepHybridStreamRc SheepHybridStreamUploadChunkEx(
             }
             if (rep.ok && rep.code == SH_EVT_SESSION_CLOSED) {
                 if (handlers) {
-                    dispatch_poll_event(s, tr, &rep, s->chunk_buf, handlers);
+                    (void)dispatch_poll_event(s, tr, &rep, s->chunk_buf, SH_MAX_CHUNK, handlers);
+                } else {
+                    s->open_ok = 0;
+                    s->last_err_code = rep.d2 ? (uint16_t)rep.d2 : SH_ERR_WORKER_EXITED;
                 }
                 return stream_fail(st, rep.d2 ? (uint16_t)rep.d2 : SH_ERR_WORKER_EXITED);
             }
@@ -1800,7 +1838,9 @@ SheepHybridStreamRc SheepHybridStreamUploadChunkEx(
                 return stream_fail(st, (uint16_t)rep.d2);
             }
             if (handlers) {
-                dispatch_poll_event(s, tr, &rep, s->chunk_buf, handlers);
+                if (dispatch_poll_event(s, tr, &rep, s->chunk_buf, SH_MAX_CHUNK, handlers) != 0) {
+                    return stream_fail(st, s->last_err_code);
+                }
                 continue;
             }
             return stream_fail(st, SH_ERR_MALFORMED);
@@ -1856,7 +1896,10 @@ SheepHybridStreamRc SheepHybridStreamUploadChunkEx(
             }
             if (rep.ok && rep.code == SH_EVT_SESSION_CLOSED) {
                 if (handlers) {
-                    dispatch_poll_event(s, tr, &rep, s->chunk_buf, handlers);
+                    (void)dispatch_poll_event(s, tr, &rep, s->chunk_buf, SH_MAX_CHUNK, handlers);
+                } else {
+                    s->open_ok = 0;
+                    s->last_err_code = rep.d2 ? (uint16_t)rep.d2 : SH_ERR_WORKER_EXITED;
                 }
                 return stream_fail(st, rep.d2 ? (uint16_t)rep.d2 : SH_ERR_WORKER_EXITED);
             }
@@ -1864,7 +1907,9 @@ SheepHybridStreamRc SheepHybridStreamUploadChunkEx(
                 return stream_fail(st, (uint16_t)rep.d2);
             }
             if (handlers) {
-                dispatch_poll_event(s, tr, &rep, s->chunk_buf, handlers);
+                if (dispatch_poll_event(s, tr, &rep, s->chunk_buf, SH_MAX_CHUNK, handlers) != 0) {
+                    return stream_fail(st, s->last_err_code);
+                }
                 continue;
             }
             return stream_fail(st, SH_ERR_MALFORMED);
@@ -1991,7 +2036,10 @@ SheepHybridStreamRc SheepHybridStreamUploadCommitEx(
             }
             if (rep.ok && rep.code == SH_EVT_SESSION_CLOSED) {
                 if (handlers) {
-                    dispatch_poll_event(s, tr, &rep, poll_buf, handlers);
+                    (void)dispatch_poll_event(s, tr, &rep, poll_buf, poll_cap, handlers);
+                } else {
+                    s->open_ok = 0;
+                    s->last_err_code = rep.d2 ? (uint16_t)rep.d2 : SH_ERR_WORKER_EXITED;
                 }
                 return stream_fail(st, rep.d2 ? (uint16_t)rep.d2 : SH_ERR_WORKER_EXITED);
             }
@@ -1999,7 +2047,9 @@ SheepHybridStreamRc SheepHybridStreamUploadCommitEx(
                 return stream_fail(st, (uint16_t)rep.d2);
             }
             if (handlers) {
-                dispatch_poll_event(s, tr, &rep, poll_buf, handlers);
+                if (dispatch_poll_event(s, tr, &rep, poll_buf, poll_cap, handlers) != 0) {
+                    return stream_fail(st, s->last_err_code);
+                }
                 continue;
             }
             return stream_fail(st, SH_ERR_MALFORMED);
@@ -2152,7 +2202,10 @@ SheepHybridStreamRc SheepHybridStreamDownloadPollEx(
         }
         if (rep.ok && rep.code == SH_EVT_SESSION_CLOSED) {
             if (handlers) {
-                dispatch_poll_event(s, tr, &rep, dst_buf, handlers);
+                (void)dispatch_poll_event(s, tr, &rep, dst_buf, dst_cap, handlers);
+            } else {
+                s->open_ok = 0;
+                s->last_err_code = rep.d2 ? (uint16_t)rep.d2 : SH_ERR_WORKER_EXITED;
             }
             return stream_fail(st, rep.d2 ? (uint16_t)rep.d2 : SH_ERR_WORKER_EXITED);
         }
@@ -2160,7 +2213,9 @@ SheepHybridStreamRc SheepHybridStreamDownloadPollEx(
             return stream_fail(st, (uint16_t)rep.d2);
         }
         if (handlers) {
-            dispatch_poll_event(s, tr, &rep, dst_buf, handlers);
+            if (dispatch_poll_event(s, tr, &rep, dst_buf, dst_cap, handlers) != 0) {
+                return stream_fail(st, s->last_err_code);
+            }
             continue;
         }
         return stream_fail(st, SH_ERR_MALFORMED);
@@ -2305,7 +2360,7 @@ SheepHybridStreamRc SheepHybridStreamDownloadCommitEx(
     poll_cap = handlers ? SH_MAX_CHUNK : 32u;
 
     for (i = 0; i < (handlers ? 64 : 1); i++) {
-        memset(poll_buf, 0, handlers ? 32u : 32u);
+        memset(poll_buf, 0, 32u);
         if (!SheepHybridPoll(s, tr, (uint32_t)(uintptr_t)poll_buf, poll_cap, &rep)) {
             return stream_fail(st, SH_ERR_INTERNAL);
         }
@@ -2334,7 +2389,10 @@ SheepHybridStreamRc SheepHybridStreamDownloadCommitEx(
         }
         if (rep.ok && rep.code == SH_EVT_SESSION_CLOSED) {
             if (handlers) {
-                dispatch_poll_event(s, tr, &rep, poll_buf, handlers);
+                (void)dispatch_poll_event(s, tr, &rep, poll_buf, poll_cap, handlers);
+            } else {
+                s->open_ok = 0;
+                s->last_err_code = rep.d2 ? (uint16_t)rep.d2 : SH_ERR_WORKER_EXITED;
             }
             return stream_fail(st, rep.d2 ? (uint16_t)rep.d2 : SH_ERR_WORKER_EXITED);
         }
@@ -2342,7 +2400,9 @@ SheepHybridStreamRc SheepHybridStreamDownloadCommitEx(
             return stream_fail(st, (uint16_t)rep.d2);
         }
         if (handlers) {
-            dispatch_poll_event(s, tr, &rep, poll_buf, handlers);
+            if (dispatch_poll_event(s, tr, &rep, poll_buf, poll_cap, handlers) != 0) {
+                return stream_fail(st, s->last_err_code);
+            }
             continue;
         }
         return stream_fail(st, SH_ERR_MALFORMED);

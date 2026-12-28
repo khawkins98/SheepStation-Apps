@@ -41,12 +41,17 @@ Use `SheepHybridMacTransport()` as the `SheepHybridTransport` vtable, and call
 `SheepHybridMacDispose()` after `SheepHybridClose()` when exiting.
 
 For cooperative `POLL` handling when jobs, tiles, and streams may interleave
-on the same session, prefer `SheepHybridPump()` with a
-`SheepHybridEventHandlers` table (or the `*_Ex` tile/stream helpers:
-`SheepHybridDrainTilesEx`, `SheepHybridStreamUploadChunkEx`,
+on the same session, prefer `SheepHybridPump(s, tr, dst_buf, dst_cap, handlers,
+out_events_handled)` with a caller-supplied buffer (up to `SH_POLL_MAX_CAP` =
+256 KiB for full viewport tiles or >32 KiB job replies) and a
+`SheepHybridEventHandlers` table. The `*_Ex` tile/stream helpers also route
+interleaved events (`SheepHybridDrainTilesEx`, `SheepHybridStreamUploadChunkEx`,
 `SheepHybridStreamUploadCommitEx`, `SheepHybridStreamDownloadPollEx`,
-`SheepHybridStreamDownloadCommitEx`). All event kinds are routed to their
-matching callback without dropping unrelated events.
+`SheepHybridStreamDownloadCommitEx`). Note that `SheepHybridStream*Ex` use
+`s->chunk_buf` (32 KiB) for compact non-tile events; drain 256 KiB
+`TILE_FRAME`s via `SheepHybridPump()` or `SheepHybridDrainTilesEx()`.
+Callback buffer pointers are borrowed for the callback duration only, and
+callbacks must not re-enter `SheepHybridPump()` or any `*_Ex` helper.
 
 Note: `SheepHybridValidateFrame()` is host/test-only and guarded behind
 `#ifdef SH_ENABLE_HOST_VALIDATION`. Guest-side `OPEN_CHUNK` streaming skips

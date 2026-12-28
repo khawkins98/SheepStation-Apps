@@ -53,6 +53,9 @@ static int mac_gestalt(void *user, uint32_t selector, uint32_t *out_val)
 static int mac_trap(void *user, const uint8_t *pstr, uint32_t out_regs[4])
 {
     (void)user;
+    if (!pstr || !out_regs) {
+        return 0;
+    }
     out_regs[0] = out_regs[1] = out_regs[2] = out_regs[3] = 0u;
     if (!s_stub_synced) {
         MakeDataExecutable(kHybridTrapStub, sizeof(kHybridTrapStub));
@@ -129,7 +132,7 @@ static int mac_open_fork(void *user, uint32_t *out_eof)
 static int mac_seek_fork(void *user, uint32_t offset)
 {
     (void)user;
-    if (s_fork_ref == 0) {
+    if (s_fork_ref == 0 || offset > 0x7FFFFFFFu) {
         return -1;
     }
     return (SetFPos(s_fork_ref, fsFromStart, (long)offset) == noErr) ? 0 : -1;
@@ -137,12 +140,13 @@ static int mac_seek_fork(void *user, uint32_t offset)
 
 static int mac_read_fork(void *user, uint8_t *dst, uint32_t want, uint32_t *out_got)
 {
-    LONGINT count = (LONGINT)want;
+    LONGINT count;
     OSErr err;
     (void)user;
-    if (s_fork_ref == 0 || !dst) {
+    if (s_fork_ref == 0 || !dst || want > 0x7FFFFFFFu) {
         return -1;
     }
+    count = (LONGINT)want;
     err = FSRead(s_fork_ref, &count, dst);
     if (err != noErr && !(err == eofErr && count == (LONGINT)want)) {
         return -1;

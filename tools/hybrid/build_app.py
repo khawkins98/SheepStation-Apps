@@ -104,6 +104,8 @@ def main() -> int:
         base_bin_path = _build_retro68(app_dir, build_dir, target, args.app)
 
     wasm_path = args.wasm if args.wasm is not None else args.payload
+    if not wasm_path.is_file():
+        raise FileNotFoundError(f"Missing Wasm module: {wasm_path}")
     wasm = wasm_path.read_bytes()
     opt_feat = args.optional_features
 

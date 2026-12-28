@@ -74,6 +74,7 @@ typedef struct {
         uint32_t d2;
         uint32_t d3;
         uint8_t data[32];
+        const uint8_t *ext_data;
     } evt_q[16];
     uint8_t *last_poll_dst;
 } FakeEnv;
@@ -301,8 +302,12 @@ static int fake_trap(void *user, const uint8_t *pstr, uint32_t regs[4])
                 int idx = e->evt_q_head++;
                 uint32_t out_cap = SheepHybridReadBE32(pstr + 59);
                 if (e->evt_q[idx].d3 > 0u && e->last_poll_dst) {
-                    assert(e->evt_q[idx].d3 <= out_cap);
-                    memcpy(e->last_poll_dst, e->evt_q[idx].data, e->evt_q[idx].d3);
+                    const uint8_t *src = e->evt_q[idx].ext_data
+                        ? e->evt_q[idx].ext_data
+                        : e->evt_q[idx].data;
+                    if (e->evt_q[idx].d3 <= out_cap) {
+                        memcpy(e->last_poll_dst, src, e->evt_q[idx].d3);
+                    }
                 }
                 regs[0] = SH_REPLY_OK_TAG | e->evt_q[idx].code;
                 regs[1] = e->evt_q[idx].d1;
@@ -570,9 +575,13 @@ static void push_evt(FakeEnv *e, uint16_t code, uint32_t d1, uint32_t d2, uint32
     e->evt_q[idx].d1 = d1;
     e->evt_q[idx].d2 = d2;
     e->evt_q[idx].d3 = d3;
+    e->evt_q[idx].ext_data = NULL;
     if (d3 > 0u && data) {
-        assert(d3 <= sizeof(e->evt_q[idx].data));
-        memcpy(e->evt_q[idx].data, data, d3);
+        if (d3 <= sizeof(e->evt_q[idx].data)) {
+            memcpy(e->evt_q[idx].data, data, d3);
+        } else {
+            e->evt_q[idx].ext_data = (const uint8_t *)data;
+        }
     }
 }
 
@@ -999,8 +1008,9 @@ int main(void)
         push_evt(&env, SH_EVT_JOB_ERROR, 102u, SH_ERR_BUSY, 0u, NULL);
         push_evt(&env, SH_EVT_SESSION_CLOSED, 0u, SH_ERR_CANCELLED, 0u, NULL);
 
-        assert(SheepHybridPump(&s, &tr, &handlers, &handled) == 0);
+        assert(SheepHybridPump(&s, &tr, s.chunk_buf, SH_MAX_CHUNK, &handlers, &handled) == -1);
         assert(handled == 7u);
+        assert(s.open_ok == 0 && s.last_err_code == SH_ERR_CANCELLED);
         assert(env.ack_count == 1 && env.last_ack_vp == 99u && env.last_ack_seq == 7u);
         assert(mux.tiles == 1 && mux.last_tile_vp == vp_gen && mux.last_tile_seq == 8u &&
                mux.last_tile_len == 8u && memcmp(mux.last_tile_data, tile_px, 8u) == 0);
@@ -1011,6 +1021,59 @@ int main(void)
                mux.last_chunk_len == 6u && memcmp(mux.last_chunk_data, chunk_bytes, 6u) == 0);
         assert(mux.job_errors == 1 && mux.last_err_req == 102u && mux.last_err_code == SH_ERR_BUSY);
         assert(mux.session_closed == 1 && mux.last_close_err == SH_ERR_CANCELLED);
+        s.open_ok = 1;
+
+        /* 10a-large. Full 256 KiB TILE_FRAME and 48 KiB (>32 KiB) JOB_REPLY via SheepHybridPump. */
+        {
+            static uint8_t big_tile[SH_TILE_RGBA8_BYTES];
+            static uint8_t big_reply[49152u];
+            static uint8_t pump_buf[SH_TILE_RGBA8_BYTES];
+            uint32_t k;
+            for (k = 0u; k < SH_TILE_RGBA8_BYTES; k++) big_tile[k] = (uint8_t)(k * 31u + 7u);
+            for (k = 0u; k < sizeof(big_reply); k++) big_reply[k] = (uint8_t)(k * 17u + 3u);
+
+            memset(&mux, 0, sizeof(mux));
+            env.evt_q_head = env.evt_q_tail = 0;
+            env.last_poll_dst = pump_buf;
+            env.ticks = 30u;
+            push_evt(&env, SH_EVT_TILE_FRAME, vp_gen, 21u, SH_TILE_RGBA8_BYTES, big_tile);
+            assert(SheepHybridPump(&s, &tr, pump_buf, sizeof(pump_buf), &handlers, &handled) == 0);
+            assert(handled == 1u && mux.tiles == 1 && mux.last_tile_seq == 21u &&
+                   mux.last_tile_len == SH_TILE_RGBA8_BYTES);
+            assert(memcmp(pump_buf, big_tile, SH_TILE_RGBA8_BYTES) == 0);
+
+            memset(&mux, 0, sizeof(mux));
+            env.evt_q_head = env.evt_q_tail = 0;
+            push_evt(&env, SH_EVT_JOB_REPLY, 501u, 11u, (uint32_t)sizeof(big_reply), big_reply);
+            assert(SheepHybridPump(&s, &tr, pump_buf, sizeof(pump_buf), &handlers, &handled) == 0);
+            assert(handled == 1u && mux.job_replies == 1 && mux.last_job_req == 501u &&
+                   mux.last_job_len == (uint32_t)sizeof(big_reply));
+            assert(memcmp(pump_buf, big_reply, sizeof(big_reply)) == 0);
+
+            /* Forged/oversized rep->d3 > dst_cap must fail SH_ERR_OVERFLOW without calling callback. */
+            {
+                const uint16_t overflow_evts[3] = {
+                    SH_EVT_JOB_REPLY, SH_EVT_TILE_FRAME, SH_EVT_STREAM_CHUNK
+                };
+                int oi;
+                for (oi = 0; oi < 3; oi++) {
+                    uint8_t tiny[16];
+                    memset(&mux, 0, sizeof(mux));
+                    env.evt_q_head = env.evt_q_tail = 0;
+                    env.last_poll_dst = NULL;
+                    push_evt(&env, overflow_evts[oi],
+                             (overflow_evts[oi] == SH_EVT_TILE_FRAME) ? vp_gen : 600u,
+                             1u, 64u, NULL);
+                    s.last_err_code = 0u;
+                    assert(SheepHybridPump(&s, &tr, tiny, (uint32_t)sizeof(tiny), &handlers, &handled) == -1);
+                    assert(handled == 0u && s.last_err_code == SH_ERR_OVERFLOW);
+                    assert(mux.job_replies == 0 && mux.tiles == 0 && mux.stream_chunks == 0);
+                }
+            }
+            /* dst_cap > SH_POLL_MAX_CAP rejected with SH_ERR_OVERFLOW. */
+            assert(SheepHybridPump(&s, &tr, pump_buf, SH_POLL_MAX_CAP + 1u, &handlers, &handled) == -1);
+            assert(s.last_err_code == SH_ERR_OVERFLOW);
+        }
 
         /* 10b. Interleaved TILE_FRAME + JOB_REPLY + foreign STREAM_CREDIT/CHUNK during UploadChunkEx/CommitEx. */
         memset(&mux, 0, sizeof(mux));
