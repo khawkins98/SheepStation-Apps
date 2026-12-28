@@ -12,6 +12,9 @@ an external repository:
   adapter (Gestalt probing, single cached 68k MixedMode `UniversalProcPtr` for
   `0xfe67`, `'ShHM'` ID 128 resource reader, and bounded `FSpOpenDF`/`FSRead`
   data-fork streaming with `SheepHybridMacDispose()` cleanup).
+- `kit/SheepHybrid/SheepHybridCanvas.{h,c}`: standalone Classic Mac OS 9
+  32-bit `GWorld` surface helper for Hybrid `1.1` (`Init`, `Resize`,
+  `AcquireAndBlit`, `Blit`, and `Dispose`) using `CopyBits(srcCopy)`.
 - `tools/hybrid/`: packager (`pack.py`), verifier (`verify.py`), ECDSA P-256
   signer (`sign.py`), `'cfrg'` 0 patcher (`cfrg.py`), manifest codec
   (`manifest.py`), MacBinary II / resource fork codec (`rsrc.py`), and HFS
@@ -70,6 +73,22 @@ Frozen Hybrid 1.0 constants (defined in `kit/SheepHybrid/SheepHybrid.h`):
 Always call `SheepHybridDiscover()` before any `0xfe67` trap. When the host
 broker is absent, fall back gracefully without trapping.
 
+### Additive Hybrid 1.1 Surface and Diagnostics API
+
+Hybrid `1.1` is backwards-compatible with `1.0` brokers and modules. On a
+`1.1` host (`proto_minor >= 1`, `SH_CAP_SHM_SURFACE = 0x0010`,
+`SH_CAP_DIAG_ERR = 0x0020`), `SheepHybrid` exposes:
+
+- `SheepHybridSurfaceOpen(s, tr, width, height, &out_surface_gen)` (`0x000F`)
+- `SheepHybridSurfaceRender(s, tr, doc_handle, surface_gen, arg0, arg1, ts_ms, &out_req_id)` (`0x0010`)
+- `SheepHybridSurfaceAcquire(s, tr, surface_gen, dst_buf, dst_rowbytes, w, h, last_seq, &out_seq, &out_w, &out_h, &out_updated)` (`0x0011`)
+- `SheepHybridGetLastError(s, tr, out_buf, out_cap, &out_len, &out_code)` (`0x0012`, clamped `<= 256` bytes)
+
+Against a `1.0` host (`s->proto_minor < 1`), all four helpers return `0`
+locally with `s->last_err_code = SH_ERR_BAD_VERSION` without invoking `0xfe67`.
+For Classic Mac OS 9 rendering, link `kit/SheepHybrid/SheepHybridCanvas.c` to
+acquire pixels directly into a locked 32-bit `GWorld` and blit via `CopyBits`.
+
 ## 2. Build the Zero-Import WebAssembly Engine
 
 Your `.wasm` module must satisfy `contracts/v1.0/module-abi.md`:
@@ -79,10 +98,18 @@ Your `.wasm` module must satisfy `contracts/v1.0/module-abi.md`:
 - Exported linear `"memory"` with an explicit `max_pages` limit
 - Core exports (`optional_features = 0`, 6 total):
   `memory`, `sh_abi_version`, `sh_alloc`, `sh_free`, `sh_dispatch`, `sh_close`
-- `sh_abi_version()` must return `0x00010000` (65536)
+- `sh_abi_version()` must return `0x00010000` (65536) for `1.0` or `0x00010001` (65537) for `1.1`
 - Optional `0x0001` (`VIEWPORT_TILES`, +1 export): `sh_render_tile`
 - Optional `0x0002` (`STREAMS`, +2 exports): `sh_stream_commit`,
   `sh_stream_export`
+- Hybrid `1.1` feature `0x0004` (`SH_FEAT_SURFACE`, +1 export):
+  `sh_render_surface(doc_handle, width, height, arg0, arg1, ts_ms) -> i32`
+  (allowed in `required_features` or `optional_features` on `1.1` manifests;
+  unknown feature bits `>= 0x08` are rejected)
+- Benign LLVM/lld `wasm32` linker exports permitted alongside the exact
+  contract set: `__data_end` (global `0x03`), `__heap_base` (global `0x03`),
+  and `__indirect_function_table` (table `0x01`). Any other extra export,
+  wrong-kind linker export, or import is rejected.
 
 Ensure `requested_mem_mib * 16 >= max_pages` (1 MiB equals 16 Wasm 64 KiB
 pages) or the host broker will reject instantiation with `QUOTA_EXCEEDED`.

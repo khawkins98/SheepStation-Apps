@@ -336,21 +336,38 @@ class PackVerifyAndHfsTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "2 GiB"):
             compute_hfs_volume_size(2 * 1024 * 1024 * 1024, 1024)
 
-    def _pack_raw_for_verify_test(self, base_bin: bytes, wasm: bytes, *, optional_features: int = 0) -> bytes:
+    def _pack_raw_for_verify_test(
+        self,
+        base_bin: bytes,
+        wasm: bytes,
+        *,
+        format_minor: int = 0,
+        module_abi_minor: int = 0,
+        required_features: int = 0,
+        optional_features: int = 0,
+    ) -> bytes:
         mb = parse_macbinary(base_bin, strict_length=False)
         pef = mb.data_fork
         pay_off = (len(pef) + 7) & ~7
         data_fork = pef + b"\x00" * (pay_off - len(pef)) + wasm
-        manifest_bytes = encode_manifest(HybridManifest(
-            pef_length=len(pef),
-            payload_offset=pay_off,
-            payload_length=len(wasm),
-            pef_sha256=hashlib.sha256(pef).digest(),
-            payload_sha256=hashlib.sha256(wasm).digest(),
-            package_id="dev.sheepstation.badwasm",
-            app_version="1.0.0",
-            optional_features=optional_features,
-        ))
+        manifest_bytes = encode_manifest(
+            HybridManifest(
+                pef_length=len(pef),
+                payload_offset=pay_off,
+                payload_length=len(wasm),
+                pef_sha256=hashlib.sha256(pef).digest(),
+                payload_sha256=hashlib.sha256(wasm).digest(),
+                package_id="dev.sheepstation.badwasm",
+                app_version="1.0.0",
+                format_minor=format_minor,
+                min_sdk_minor=format_minor,
+                min_runtime_minor=format_minor,
+                module_abi_minor=module_abi_minor,
+                required_features=required_features,
+                optional_features=optional_features,
+            ),
+            expected_minor=format_minor,
+        )
         _, entries = parse_resource_fork(mb.rsrc_fork)
         cfrg = get_resource(entries, CFRG_RES_TYPE, CFRG_RES_ID)
         entries = set_resource(entries, CFRG_RES_TYPE, CFRG_RES_ID, patch_cfrg_length(cfrg.data, len(pef)))
@@ -406,7 +423,7 @@ class PackVerifyAndHfsTests(unittest.TestCase):
                 exps.append(_exp("sh_extra_bogus", 0x00, fn_offset + 5))
             exp_sec = _sec(7, _vec(exps))
             bodies = [
-                b"\x05\x00\x41\x80\x80\x04\x0b",
+                b"\x06\x00\x41\x80\x80\x04\x0b",
                 b"\x04\x00\x41\x00\x0b",
                 b"\x02\x00\x0b",
                 b"\x04\x00\x41\x00\x0b",
@@ -438,6 +455,143 @@ class PackVerifyAndHfsTests(unittest.TestCase):
                 )
                 with self.assertRaisesRegex(ValueError, pattern):
                     verify_macbinary(tampered_bin)
+
+    def test_v11_surface_and_benign_linker_exports(self) -> None:
+        def _uleb(val: int) -> bytes:
+            out = bytearray()
+            while True:
+                b = val & 0x7F
+                val >>= 7
+                if val:
+                    b |= 0x80
+                out.append(b)
+                if not val:
+                    return bytes(out)
+
+        def _sec(sid: int, body: bytes) -> bytes:
+            return bytes([sid]) + _uleb(len(body)) + body
+
+        def _vec(items: list[bytes]) -> bytes:
+            return _uleb(len(items)) + b"".join(items)
+
+        def _exp(name: str, kind: int, idx: int) -> bytes:
+            nb = name.encode("ascii")
+            return _uleb(len(nb)) + nb + bytes([kind]) + _uleb(idx)
+
+        def _make_v11_wasm(
+            *,
+            abi_bytes: bytes = b"\x81\x80\x04",
+            abi_body_override: bytes | None = None,
+            include_surface: bool = True,
+            extra_exports: list[tuple[str, int, int]] = (),
+        ) -> bytes:
+            type_sec = _sec(1, _vec([
+                b"\x60\x00\x01\x7f",
+                b"\x60\x01\x7f\x01\x7f",
+                b"\x60\x02\x7f\x7f\x00",
+                b"\x60\x06" + b"\x7f" * 6 + b"\x01\x7f",
+            ]))
+            funcs = [b"\x00", b"\x01", b"\x02", b"\x03", b"\x01"]
+            if include_surface:
+                funcs.append(b"\x03")
+            for name, kind, _ in extra_exports:
+                if kind == 0x00:
+                    funcs.append(b"\x00")
+            func_sec = _sec(3, _vec(funcs))
+            table_sec = _sec(4, _vec([b"\x70\x00\x01"]))
+            mem_sec = _sec(5, _vec([b"\x01\x01\x10"]))
+            global_sec = _sec(6, _vec([
+                b"\x7f\x00\x41\x10\x0b",
+                b"\x7f\x00\x41\x20\x0b",
+            ]))
+            exps = [
+                _exp("memory", 0x02, 0),
+                _exp("sh_abi_version", 0x00, 0),
+                _exp("sh_alloc", 0x00, 1),
+                _exp("sh_free", 0x00, 2),
+                _exp("sh_dispatch", 0x00, 3),
+                _exp("sh_close", 0x00, 4),
+            ]
+            if include_surface:
+                exps.append(_exp("sh_render_surface", 0x00, 5))
+            for name, kind, idx in extra_exports:
+                exps.append(_exp(name, kind, idx))
+            exp_sec = _sec(7, _vec(exps))
+            bodies = [
+                abi_body_override if abi_body_override is not None else (
+                    bytes([1 + len(abi_bytes) + 2, 0x00, 0x41]) + abi_bytes + b"\x0b"
+                ),
+                b"\x04\x00\x41\x00\x0b",
+                b"\x02\x00\x0b",
+                b"\x04\x00\x41\x00\x0b",
+                b"\x04\x00\x41\x00\x0b",
+            ]
+            if include_surface:
+                bodies.append(b"\x04\x00\x41\x00\x0b")
+            for _, kind, _ in extra_exports:
+                if kind == 0x00:
+                    bodies.append(b"\x04\x00\x41\x00\x0b")
+            code_sec = _sec(10, _vec(bodies))
+            return (
+                b"\x00asm\x01\x00\x00\x00"
+                + type_sec + func_sec + table_sec + mem_sec + global_sec + exp_sec + code_sec
+            )
+
+        base_bin = _make_synthetic_app_bin(pef_size=1029)
+
+        # Benign linker exports accepted for 1.1 with required_features=4.
+        good_wasm = _make_v11_wasm(
+            extra_exports=[
+                ("__data_end", 0x03, 0),
+                ("__heap_base", 0x03, 1),
+                ("__indirect_function_table", 0x01, 0),
+            ]
+        )
+        packed, _ = pack_hybrid_macbinary(
+            base_bin,
+            good_wasm,
+            package_id="dev.sheepstation.v11good",
+            format_minor=1,
+            module_abi_minor=1,
+            required_features=4,
+        )
+        ver = verify_macbinary(packed)
+        self.assertEqual(ver["format_version"], "1.1")
+        self.assertEqual(ver["required_features"], 4)
+
+        # Wrong-kind __data_end, unknown exported func/global/table, missing sh_render_surface,
+        # unknown feature bit 0x08, and unsupported sh_abi_version() return rejected.
+        bad_cases = (
+            ("wrong_kind_data_end", _make_v11_wasm(extra_exports=[("__data_end", 0x00, 6)]), 4, "kind mismatch"),
+            ("unknown_export_func", _make_v11_wasm(extra_exports=[("sneaky_fn", 0x00, 6)]), 4, "export mismatch"),
+            ("unknown_export_global", _make_v11_wasm(extra_exports=[("__other_global", 0x03, 0)]), 4, "export mismatch"),
+            ("unknown_export_table", _make_v11_wasm(extra_exports=[("my_table", 0x01, 0)]), 4, "export mismatch"),
+            ("missing_surface_export", _make_v11_wasm(include_surface=False), 4, "export mismatch"),
+            ("unknown_feature_bit_8", _make_v11_wasm(), 8, "Unknown required_features"),
+            ("bad_abi_version", _make_v11_wasm(abi_bytes=b"\x80\x80\x08"), 4, "sh_abi_version"),
+            ("non_canonical_abi_body", _make_v11_wasm(abi_body_override=b"\x07\x00\x01\x41\x81\x80\x04\x0b"), 4, "canonical i32.const"),
+        )
+        for label, bad_wasm, req_feat, pattern in bad_cases:
+            with self.subTest(case=label):
+                with self.assertRaisesRegex(ValueError, pattern):
+                    pack_hybrid_macbinary(
+                        base_bin,
+                        bad_wasm,
+                        package_id="dev.sheepstation.v11bad",
+                        format_minor=1,
+                        module_abi_minor=1,
+                        required_features=req_feat,
+                    )
+                if req_feat != 8:
+                    raw = self._pack_raw_for_verify_test(
+                        base_bin,
+                        bad_wasm,
+                        format_minor=1,
+                        module_abi_minor=1,
+                        required_features=req_feat,
+                    )
+                    with self.assertRaisesRegex(ValueError, pattern):
+                        verify_macbinary(raw)
 
 
 if __name__ == "__main__":

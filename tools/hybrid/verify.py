@@ -15,13 +15,15 @@ from tools import catalog
 from tools.hybrid import (
     CFRG_RES_ID,
     CFRG_RES_TYPE,
-    FEAT_KNOWN_MASK,
     FEAT_STREAMS,
+    FEAT_SURFACE,
+    FEAT_V11_KNOWN_MASK,
     FEAT_VIEWPORT_TILES,
     FORMAT_MAJOR,
-    FORMAT_MINOR,
     MANIFEST_RES_ID,
     MANIFEST_RES_TYPE,
+    MODULE_ABI_V11_VERSION,
+    MODULE_ABI_VERSION,
 )
 from tools.hybrid.cfrg import verify_cfrg
 from tools.hybrid.manifest import (
@@ -43,7 +45,15 @@ CORE_WASM_EXPORTS = frozenset({
     "sh_dispatch",
     "sh_close",
 })
-EXPECTED_EXPORT_COUNTS = {0: 6, 1: 7, 2: 8, 3: 9}
+EXPECTED_EXPORT_COUNTS = {0: 6, 1: 7, 2: 8, 3: 9, 4: 7, 5: 8, 6: 9, 7: 10}
+EXPECTED_ABI_VERSIONS = frozenset({MODULE_ABI_VERSION, MODULE_ABI_V11_VERSION})
+
+# Benign LLVM/lld wasm32 linker exports permitted alongside the exact contract set.
+BENIGN_LINKER_EXPORTS: dict[str, int] = {
+    "__data_end": 0x03,                # global
+    "__heap_base": 0x03,               # global
+    "__indirect_function_table": 0x01, # table
+}
 
 _WASM_I32 = 0x7F
 EXPECTED_EXPORT_SIGNATURES: dict[str, tuple[tuple[int, ...], tuple[int, ...]]] = {
@@ -55,19 +65,25 @@ EXPECTED_EXPORT_SIGNATURES: dict[str, tuple[tuple[int, ...], tuple[int, ...]]] =
     "sh_render_tile": ((_WASM_I32,) * 7, (_WASM_I32,)),
     "sh_stream_commit": ((_WASM_I32,) * 8, (_WASM_I32,)),
     "sh_stream_export": ((_WASM_I32,) * 5, (_WASM_I32,)),
+    "sh_render_surface": ((_WASM_I32,) * 6, (_WASM_I32,)),
 }
 
 
-def expected_wasm_exports(optional_features: int) -> frozenset[str]:
-    """Return the exact required export set for a Hybrid 1.0 optional_features mask."""
-    if optional_features & ~FEAT_KNOWN_MASK:
+def expected_wasm_exports(optional_features: int, *, required_features: int = 0) -> frozenset[str]:
+    """Return the exact required export set for a Hybrid 1.0/1.1 feature mask."""
+    if required_features & ~FEAT_V11_KNOWN_MASK:
+        raise ValueError(f"Unknown required_features bits: 0x{required_features:04x}")
+    if optional_features & ~FEAT_V11_KNOWN_MASK:
         raise ValueError(f"Unknown optional_features bits: 0x{optional_features:04x}")
+    features = optional_features | required_features
     names = set(CORE_WASM_EXPORTS)
-    if optional_features & FEAT_VIEWPORT_TILES:
+    if features & FEAT_VIEWPORT_TILES:
         names.add("sh_render_tile")
-    if optional_features & FEAT_STREAMS:
+    if features & FEAT_STREAMS:
         names.add("sh_stream_commit")
         names.add("sh_stream_export")
+    if features & FEAT_SURFACE:
+        names.add("sh_render_surface")
     return frozenset(names)
 
 
@@ -85,6 +101,24 @@ def _read_uleb128(data: bytes, pos: int, end: int) -> tuple[int, int]:
         shift += 7
         if shift > 35:
             raise ValueError("ULEB128 overflow in Wasm module")
+
+
+def _read_sleb128_i32(data: bytes, pos: int, end: int) -> tuple[int, int]:
+    val = 0
+    shift = 0
+    while True:
+        if pos >= end:
+            raise ValueError("Truncated SLEB128 in Wasm module")
+        b = data[pos]
+        pos += 1
+        val |= (b & 0x7F) << shift
+        shift += 7
+        if (b & 0x80) == 0:
+            if shift < 32 and (b & 0x40):
+                val |= -(1 << shift)
+            return val & 0xFFFFFFFF, pos
+        if shift >= 35:
+            raise ValueError("SLEB128 overflow in Wasm module")
 
 
 def read_wasm_max_pages(wasm_bytes: bytes) -> int | None:
@@ -122,9 +156,16 @@ def read_wasm_max_pages(wasm_bytes: bytes) -> int | None:
     return max_pages_seen
 
 
-def validate_wasm_exports_for_features(wasm_bytes: bytes, optional_features: int) -> list[str]:
-    """Validate structural invariants, exact export set, and exact signatures for feat=0/1/2/3."""
-    want = expected_wasm_exports(optional_features)
+def validate_wasm_exports_for_features(
+    wasm_bytes: bytes,
+    optional_features: int,
+    *,
+    required_features: int = 0,
+    check_abi_version: bool = False,
+) -> list[str]:
+    """Validate structural invariants, exact export set, signatures, and benign linker exports."""
+    features = optional_features | required_features
+    want = expected_wasm_exports(optional_features, required_features=required_features)
     if len(wasm_bytes) < 8 or wasm_bytes[:8] != b"\x00asm\x01\x00\x00\x00":
         raise ValueError("Invalid Wasm magic or version")
     pos = 8
@@ -135,10 +176,12 @@ def validate_wasm_exports_for_features(wasm_bytes: bytes, optional_features: int
     seen_func_section = False
     seen_mem_section = False
     seen_export_section = False
+    seen_code_section = False
     mem_count = 0
     types: list[tuple[tuple[int, ...], tuple[int, ...]]] = []
     func_types: list[int] = []
     exports: dict[str, tuple[int, int]] = {}
+    code_bodies: list[bytes] = []
     while pos < end:
         sec_id = wasm_bytes[pos]
         pos += 1
@@ -232,19 +275,45 @@ def validate_wasm_exports_for_features(wasm_bytes: bytes, optional_features: int
                 raise ValueError("Trailing bytes in Wasm export section")
         elif sec_id == 8:
             raise ValueError("Wasm start section is forbidden")
+        elif sec_id == 10:
+            if seen_code_section:
+                raise ValueError("Duplicate Wasm code section")
+            seen_code_section = True
+            count, p = _read_uleb128(wasm_bytes, pos, sec_end)
+            for _ in range(count):
+                blen, p = _read_uleb128(wasm_bytes, p, sec_end)
+                if p + blen > sec_end:
+                    raise ValueError("Truncated Wasm code body")
+                code_bodies.append(wasm_bytes[p : p + blen])
+                p += blen
+            if p != sec_end:
+                raise ValueError("Trailing bytes in Wasm code section")
         pos = sec_end
 
     mem_exp = exports.get("memory")
     if not has_bounded_mem or mem_exp is None or mem_exp[0] != 0x02 or mem_exp[1] >= mem_count:
         raise ValueError("Wasm module missing bounded exported 'memory'")
-    got = frozenset(exports.keys())
+
+    contract_exports: dict[str, tuple[int, int]] = {}
+    for ename, (ekind, eidx) in exports.items():
+        if ename in BENIGN_LINKER_EXPORTS:
+            want_kind = BENIGN_LINKER_EXPORTS[ename]
+            if ekind != want_kind:
+                raise ValueError(
+                    f"Benign linker export {ename!r} kind mismatch: "
+                    f"expected 0x{want_kind:02x}, got 0x{ekind:02x}"
+                )
+            continue
+        contract_exports[ename] = (ekind, eidx)
+
+    got = frozenset(contract_exports.keys())
     if got != want:
         raise ValueError(
-            f"Wasm export mismatch for optional_features=0x{optional_features:04x}: "
-            f"expected {sorted(want)} ({EXPECTED_EXPORT_COUNTS[optional_features]}), "
+            f"Wasm export mismatch for features=0x{features:04x}: "
+            f"expected {sorted(want)} ({EXPECTED_EXPORT_COUNTS[features]}), "
             f"got {sorted(got)} ({len(got)})"
         )
-    for ename, (ekind, eidx) in exports.items():
+    for ename, (ekind, eidx) in contract_exports.items():
         if ename == "memory":
             continue
         if ekind != 0x00:
@@ -260,6 +329,24 @@ def validate_wasm_exports_for_features(wasm_bytes: bytes, optional_features: int
             raise ValueError(
                 f"Export {ename!r} signature mismatch: expected {want_sig}, got {got_sig}"
             )
+    if len(code_bodies) != len(func_types):
+        raise ValueError(
+            f"Wasm code section count mismatch: {len(code_bodies)} bodies for {len(func_types)} functions"
+        )
+    if check_abi_version:
+        abi_idx = contract_exports["sh_abi_version"][1]
+        if abi_idx >= len(code_bodies):
+            raise ValueError(f"sh_abi_version code index {abi_idx} out of bounds")
+        body = code_bodies[abi_idx]
+        if len(body) < 4 or body[0] != 0x00 or body[1] != 0x41 or body[-1] != 0x0B:
+            raise ValueError("sh_abi_version() body must be canonical i32.const")
+        abi_val, end_pos = _read_sleb128_i32(body, 2, len(body) - 1)
+        if end_pos != len(body) - 1:
+            raise ValueError("sh_abi_version() body must be canonical i32.const")
+        if abi_val not in EXPECTED_ABI_VERSIONS:
+            raise ValueError(
+                f"Unsupported sh_abi_version() return value: 0x{abi_val:08x}"
+            )
     return sorted(got)
 
 
@@ -270,7 +357,7 @@ def verify_forks(
     ftype: bytes = b"APPL",
     extract_payload: bool = False,
     expected_major: int = FORMAT_MAJOR,
-    expected_minor: int = FORMAT_MINOR,
+    expected_minor: int | None = None,
     require_signed: bool = False,
 ) -> dict:
     """Verify hybrid package invariants (including optional SHSG v1 signature) on raw forks."""
@@ -334,7 +421,12 @@ def verify_forks(
     elif require_signed:
         raise ValueError("Package is unsigned (SHSG v1 signature required)")
 
-    validate_wasm_exports_for_features(wasm_payload, manifest.optional_features)
+    validate_wasm_exports_for_features(
+        wasm_payload,
+        manifest.optional_features,
+        required_features=manifest.required_features,
+        check_abi_version=True,
+    )
     wasm_max_pages = read_wasm_max_pages(wasm_payload)
     if wasm_max_pages is not None and manifest.requested_mem_mib * 16 < wasm_max_pages:
         raise ValueError(
@@ -347,6 +439,7 @@ def verify_forks(
         "package_id": manifest.package_id,
         "app_version": manifest.app_version,
         "format_version": f"{manifest.format_major}.{manifest.format_minor}",
+        "required_features": manifest.required_features,
         "optional_features": manifest.optional_features,
         "requested_mem_mib": manifest.requested_mem_mib,
         "pef_length": manifest.pef_length,
@@ -374,7 +467,7 @@ def verify_macbinary(
     *,
     extract_payload: bool = False,
     expected_major: int = FORMAT_MAJOR,
-    expected_minor: int = FORMAT_MINOR,
+    expected_minor: int | None = None,
     require_signed: bool = False,
 ) -> dict:
     """Verify a packaged MacBinary II .bin file."""
@@ -452,7 +545,7 @@ def verify_hfs_disc(
     app_name: str | None = None,
     extract_payload: bool = False,
     expected_major: int = FORMAT_MAJOR,
-    expected_minor: int = FORMAT_MINOR,
+    expected_minor: int | None = None,
     require_signed: bool = False,
 ) -> dict:
     """Verify a driver-free wrapped HFS .dsk image containing a packaged hybrid APPL."""
@@ -497,7 +590,7 @@ def verify_path(
     app_name: str | None = None,
     extract_payload: bool = False,
     expected_major: int = FORMAT_MAJOR,
-    expected_minor: int = FORMAT_MINOR,
+    expected_minor: int | None = None,
     require_signed: bool = False,
 ) -> dict:
     """Auto-detect MacBinary II .bin vs wrapped HFS .dsk and verify strictly."""
@@ -526,7 +619,7 @@ def main() -> int:
     parser.add_argument("--app-name", default=None, help="Application name inside HFS image")
     parser.add_argument("--extract-payload", type=Path, default=None, help="Write verified trailing .wasm payload here")
     parser.add_argument("--expected-major", type=int, default=FORMAT_MAJOR)
-    parser.add_argument("--expected-minor", type=int, default=FORMAT_MINOR)
+    parser.add_argument("--expected-minor", type=int, default=None)
     parser.add_argument("--require-signed", action="store_true", help="Fail if package lacks a valid SHSG v1 signature")
     parser.add_argument("--json", action="store_true", help="Print JSON summary")
     args = parser.parse_args()

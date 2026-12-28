@@ -19,8 +19,8 @@ package format and runtime are experimental.
 
 | Work | Home in SheepStation-Apps |
 | --- | --- |
-| Color filter and text utility | `examples/ToneCheck/` and `examples/TypeCheck/`, each with its own PowerPC source, portable code, Rez resources and manifest |
-| Shared guest API | `kit/SheepHybrid/` for cooperative discovery and session startup, central `SheepHybridPump()` event demultiplexing, streamed package and document transfers, bounded byte and optional tile replies, cancellation, close, and `SheepHybridMac.{h,c}` Classic Mac OS 9 transport adapter |
+| Color filter, text utility, and Rust surface starter | `examples/ToneCheck/`, `examples/TypeCheck/`, and `examples/BounceRust/` (`#![no_std]` zero-crate Rust `wasm32-unknown-unknown` Hybrid `1.1` starter), each with its own PowerPC source, portable code, Rez resources and manifest |
+| Shared guest API | `kit/SheepHybrid/` for cooperative discovery and session startup, central `SheepHybridPump()` event demultiplexing, streamed package and document transfers, bounded byte and optional tile replies, additive `1.1` surface and diagnostics helpers, cancellation, close, `SheepHybridMac.{h,c}` Classic Mac OS 9 transport adapter, and standalone `SheepHybridCanvas.{h,c}` 32-bit `GWorld` helper |
 | Packaging | `tools/hybrid/` for manifest validation, `cfrg` 0 bounding, dynamic HFS disc sizing, package construction, optional `SHSG` v1 signing, module inspection and verification of the finished application |
 | Verification | `tests/hybrid/` for shared `1.0` package, wire and module ABI conformance cases and a simulated host. Keep app-specific format checks and deterministic document generators with their app. |
 
@@ -62,8 +62,9 @@ filters, project parsers, icons and example applications here. Use
    `--frozen --offline` from the prepared cache. Require no sibling checkout, Node
    installation on the user's Mac, Linux appliance or host app installer. Keep ordinary
    builds and `make test` independent of the optional engine toolchain.
-4. Compile the module against the generic module ABI, verify its fixed exports, zero arbitrary
-   imports and memory limits, and embed it with the manifest. When appending a module to the
+4. Compile the module against the generic module ABI, verify its fixed exports (plus only the
+   three benign LLVM/lld linker exports `__data_end`, `__heap_base`, and
+   `__indirect_function_table`), zero arbitrary imports and memory limits, and embed it with the manifest. When appending a module to the
    data fork, bound `cfrg` 0 to the exact PEF byte length rather than `kWholeFork`. At runtime,
    `SheepHybridMac.{h,c}` encapsulates Gestalt probing, one cached 68k MixedMode
    `UniversalProcPtr` for `0xfe67` (released via `SheepHybridMacDispose()`), `'ShHM'` ID `128`

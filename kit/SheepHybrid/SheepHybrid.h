@@ -47,7 +47,17 @@ extern "C" {
 #define SH_MODULE_ABI_MINOR       0u
 #define SH_MODULE_ABI_VER         0x00010000u
 
-/* Guest-to-broker opcodes (0x0001..0x000E). */
+/* Additive Hybrid 1.1 protocol, ABI, capabilities, and feature bits. */
+#define SH_PROTO_V11_MINOR        1u
+#define SH_ABI_VERSION_V11        0x00010001u
+#define SH_CAP_SHM_SURFACE        0x0010u
+#define SH_CAP_DIAG_ERR           0x0020u
+#define SH_CAPS_V11               0x003Fu
+#define SH_FEAT_SURFACE           (1u << 2)
+#define SH_FEAT_V11_KNOWN_MASK    0x0007u
+#define SH_MAX_DIAG_ERR_BYTES     256u
+
+/* Guest-to-broker opcodes (0x0001..0x000E in 1.0, 0x000F..0x0012 in 1.1). */
 #define SH_OP_HELLO               0x0001u
 #define SH_OP_OPEN_BEGIN          0x0002u
 #define SH_OP_OPEN_CHUNK          0x0003u
@@ -62,6 +72,10 @@ extern "C" {
 #define SH_OP_CANCEL              0x000Cu
 #define SH_OP_CLOSE               0x000Du
 #define SH_OP_RENDER_TILE         0x000Eu
+#define SH_OP_SURFACE_OPEN        0x000Fu
+#define SH_OP_SURFACE_RENDER      0x0010u
+#define SH_OP_SURFACE_ACQUIRE     0x0011u
+#define SH_OP_GET_LAST_ERROR      0x0012u
 
 /* Wire envelope lengths (excluding the leading Pascal length byte). */
 #define SH_WIRE_PREFIX            "[SHEEP-HYBRID]"
@@ -70,20 +84,24 @@ extern "C" {
 #define SH_WIRE_BASE_LEN          (SH_WIRE_PREFIX_LEN + SH_WIRE_HDR_LEN)
 #define SH_MAX_INLINE_PAYLOAD     201u
 
-#define SH_WIRE_HELLO_LEN         SH_WIRE_BASE_LEN
-#define SH_WIRE_OPEN_BEGIN_LEN    (SH_WIRE_BASE_LEN + 16u)
-#define SH_WIRE_OPEN_CHUNK_LEN    (SH_WIRE_BASE_LEN + 12u)
-#define SH_WIRE_OPEN_COMMIT_LEN   SH_WIRE_BASE_LEN
-#define SH_WIRE_SUBMIT_LEN        (SH_WIRE_BASE_LEN + 12u)
-#define SH_WIRE_POLL_LEN          (SH_WIRE_BASE_LEN + 8u)
-#define SH_WIRE_STREAM_BEGIN_LEN  (SH_WIRE_BASE_LEN + 16u)
-#define SH_WIRE_STREAM_CHUNK_LEN  (SH_WIRE_BASE_LEN + 16u)
-#define SH_WIRE_STREAM_COMMIT_LEN (SH_WIRE_BASE_LEN + 8u)
-#define SH_WIRE_VIEWPORT_OPEN_LEN (SH_WIRE_BASE_LEN + 8u)
-#define SH_WIRE_TILE_ACK_LEN      (SH_WIRE_BASE_LEN + 8u)
-#define SH_WIRE_CANCEL_LEN        (SH_WIRE_BASE_LEN + 4u)
-#define SH_WIRE_CLOSE_LEN         SH_WIRE_BASE_LEN
-#define SH_WIRE_RENDER_TILE_LEN   (SH_WIRE_BASE_LEN + 12u)
+#define SH_WIRE_HELLO_LEN           SH_WIRE_BASE_LEN
+#define SH_WIRE_OPEN_BEGIN_LEN      (SH_WIRE_BASE_LEN + 16u)
+#define SH_WIRE_OPEN_CHUNK_LEN      (SH_WIRE_BASE_LEN + 12u)
+#define SH_WIRE_OPEN_COMMIT_LEN     SH_WIRE_BASE_LEN
+#define SH_WIRE_SUBMIT_LEN          (SH_WIRE_BASE_LEN + 12u)
+#define SH_WIRE_POLL_LEN            (SH_WIRE_BASE_LEN + 8u)
+#define SH_WIRE_STREAM_BEGIN_LEN    (SH_WIRE_BASE_LEN + 16u)
+#define SH_WIRE_STREAM_CHUNK_LEN    (SH_WIRE_BASE_LEN + 16u)
+#define SH_WIRE_STREAM_COMMIT_LEN   (SH_WIRE_BASE_LEN + 8u)
+#define SH_WIRE_VIEWPORT_OPEN_LEN   (SH_WIRE_BASE_LEN + 8u)
+#define SH_WIRE_TILE_ACK_LEN        (SH_WIRE_BASE_LEN + 8u)
+#define SH_WIRE_CANCEL_LEN          (SH_WIRE_BASE_LEN + 4u)
+#define SH_WIRE_CLOSE_LEN           SH_WIRE_BASE_LEN
+#define SH_WIRE_RENDER_TILE_LEN     (SH_WIRE_BASE_LEN + 12u)
+#define SH_WIRE_SURFACE_OPEN_LEN    (SH_WIRE_BASE_LEN + 8u)
+#define SH_WIRE_SURFACE_RENDER_LEN  (SH_WIRE_BASE_LEN + 12u)
+#define SH_WIRE_SURFACE_ACQUIRE_LEN (SH_WIRE_BASE_LEN + 16u)
+#define SH_WIRE_GET_LAST_ERROR_LEN  (SH_WIRE_BASE_LEN + 8u)
 
 /* Reply register D0 tags. */
 #define SH_REPLY_TAG_MASK         0xFFFF8000u
@@ -301,6 +319,7 @@ typedef struct {
     uint32_t open_timeout_ticks;
     uint16_t required_caps;
     uint16_t allow_optional_features;
+    uint16_t proto_minor;
     uint16_t last_err_code;
     char status_str[24];
     char detail_str[72];
@@ -493,6 +512,46 @@ void SheepHybridEncodeRenderTile(
     uint16_t w,
     uint16_t h);
 
+/* Additive 1.1 Pascal-string wire encoders for opcodes 0x000F..0x0012. */
+void SheepHybridEncodeSurfaceOpen(
+    uint8_t out_pstr[1 + SH_WIRE_SURFACE_OPEN_LEN],
+    uint32_t boot_epoch,
+    uint32_t session_id,
+    uint32_t session_gen,
+    uint32_t request_id,
+    uint32_t width,
+    uint32_t height);
+void SheepHybridEncodeSurfaceRender(
+    uint8_t out_pstr[1 + SH_WIRE_SURFACE_RENDER_LEN],
+    uint32_t boot_epoch,
+    uint32_t session_id,
+    uint32_t session_gen,
+    uint32_t surface_gen,
+    uint32_t request_id,
+    uint32_t doc_handle,
+    uint32_t arg0,
+    uint32_t arg1,
+    uint32_t ts_ms);
+void SheepHybridEncodeSurfaceAcquire(
+    uint8_t out_pstr[1 + SH_WIRE_SURFACE_ACQUIRE_LEN],
+    uint32_t boot_epoch,
+    uint32_t session_id,
+    uint32_t session_gen,
+    uint32_t surface_gen,
+    uint32_t request_id,
+    uint32_t dst_addr,
+    uint32_t dst_rowbytes,
+    uint32_t packed_wh,
+    uint32_t last_seq);
+void SheepHybridEncodeGetLastError(
+    uint8_t out_pstr[1 + SH_WIRE_GET_LAST_ERROR_LEN],
+    uint32_t boot_epoch,
+    uint32_t session_id,
+    uint32_t session_gen,
+    uint32_t request_id,
+    uint32_t out_addr,
+    uint32_t out_cap);
+
 #ifdef SH_ENABLE_HOST_VALIDATION
 /* Host/test-only wire frame validator (raw frame without leading Pascal length byte). */
 SheepHybridFrameStatus SheepHybridValidateFrame(
@@ -587,6 +646,43 @@ int SheepHybridCancel(
 void SheepHybridClose(
     SheepHybridSession *s,
     const SheepHybridTransport *tr);
+
+/* Additive 1.1 surface and diagnostics helpers (return SH_ERR_BAD_VERSION on 1.0 hosts). */
+int SheepHybridSurfaceOpen(
+    SheepHybridSession *s,
+    const SheepHybridTransport *tr,
+    uint32_t width,
+    uint32_t height,
+    uint32_t *out_surface_gen);
+int SheepHybridSurfaceRender(
+    SheepHybridSession *s,
+    const SheepHybridTransport *tr,
+    uint32_t doc_handle,
+    uint32_t surface_gen,
+    uint32_t arg0,
+    uint32_t arg1,
+    uint32_t ts_ms,
+    uint32_t *out_req_id);
+int SheepHybridSurfaceAcquire(
+    SheepHybridSession *s,
+    const SheepHybridTransport *tr,
+    uint32_t surface_gen,
+    uint8_t *dst_buf,
+    uint32_t dst_rowbytes,
+    uint32_t w,
+    uint32_t h,
+    uint32_t last_seq,
+    uint32_t *out_seq,
+    uint32_t *out_w,
+    uint32_t *out_h,
+    int *out_updated);
+int SheepHybridGetLastError(
+    SheepHybridSession *s,
+    const SheepHybridTransport *tr,
+    char *out_buf,
+    uint32_t out_cap,
+    uint32_t *out_len,
+    uint16_t *out_code);
 
 /*
  * Central bounded POLL event demultiplexer. Drains ready events into the

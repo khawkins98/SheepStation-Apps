@@ -26,6 +26,7 @@ from examples.TypeCheck.typecheck_wasm import (
     expected_transform,
 )
 from tests.hybrid.sim_host import (
+    DEFAULT_JSC_PATH,
     ERR_STALE_REV,
     ERR_UNAPPROVED,
     EVT_JOB_REPLY,
@@ -106,6 +107,7 @@ class TypeCheckTests(unittest.TestCase):
             for tok in banned:
                 self.assertNotIn(tok, text, f"Forbidden token {tok!r} found in {path}")
 
+    @unittest.skipUnless(DEFAULT_JSC_PATH.is_file(), "macOS JavaScriptCore jsc not available")
     def test_wasm_module_via_jsc(self) -> None:
         self.assertTrue(JSC_PATH.is_file(), f"Missing jsc at {JSC_PATH}")
         wasm = build_typecheck_wasm()
@@ -210,6 +212,7 @@ print("TYPECHECK_JSC_OK:" + exportsList.length);
             self.assertEqual(proc.returncode, 0, msg=f"stdout={proc.stdout}\nstderr={proc.stderr}")
             self.assertIn("TYPECHECK_JSC_OK:6", proc.stdout)
 
+    @unittest.skipUnless(DEFAULT_JSC_PATH.is_file(), "macOS JavaScriptCore jsc not available")
     def test_wasm_end_to_end_via_sim_host_v10(self) -> None:
         wasm = build_typecheck_wasm()
         pef = b"Joy!peffpwpc" + b"\x11" * 1024

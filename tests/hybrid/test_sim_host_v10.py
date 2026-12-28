@@ -13,6 +13,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from tests.hybrid.sim_host import (
+    DEFAULT_JSC_PATH,
     ERR_BAD_VERSION,
     ERR_BUSY,
     ERR_DISABLED,
@@ -371,6 +372,7 @@ class SimHostV10Tests(unittest.TestCase):
             _, _, kcommit = _stream_open_commit_raw(self.host, self.mem, man_bytes, pef, payload)
             self.assertTrue(_is_err(kcommit, ERR_DISABLED), kcommit)
 
+    @unittest.skipUnless(DEFAULT_JSC_PATH.is_file(), "macOS JavaScriptCore jsc not available")
     def test_upload_binding_and_download_credit_pacing_feat2_and_feat3(self) -> None:
         for feat in (FEAT_STREAMS, FEAT_KNOWN_MASK):
             with self.subTest(optional_features=feat):

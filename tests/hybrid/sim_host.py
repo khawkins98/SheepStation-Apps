@@ -28,18 +28,25 @@ PROTO_MINOR = 3
 PROTO_MINOR_V04 = 4
 PROTO_MAJOR_V10 = 1
 PROTO_MINOR_V10 = 0
+PROTO_MINOR_V11 = 1
 MODULE_ABI_V10 = 0x00010000
+MODULE_ABI_V11 = 0x00010001
 GESTALT_MAGIC_VAL = 0x53480003
 GESTALT_MAGIC_VAL_V04 = 0x53480004
 GESTALT_MAGIC_VAL_V10 = 0x53480100
+GESTALT_MAGIC_VAL_V11 = 0x53480101
 CAP_DISCOVERY = 0x0001
 CAP_PKG_STREAM = 0x0002
 CAP_DOC_STREAM = 0x0004
 CAP_VIEWPORT_TILES = 0x0008
+CAP_SHM_SURFACE = 0x0010
+CAP_DIAG_ERR = 0x0020
 GESTALT_CAPS_VAL = 0x4859000F
+GESTALT_CAPS_VAL_V11 = 0x4859003F
 GESTALT_KEY_VAL = GESTALT_MAGIC_VAL ^ GESTALT_CAPS_VAL ^ GESTALT_MAGIC_SEL
 GESTALT_KEY_VAL_V04 = GESTALT_MAGIC_VAL_V04 ^ GESTALT_CAPS_VAL ^ GESTALT_MAGIC_SEL
 GESTALT_KEY_VAL_V10 = GESTALT_MAGIC_VAL_V10 ^ GESTALT_CAPS_VAL ^ GESTALT_MAGIC_SEL
+GESTALT_KEY_VAL_V11 = GESTALT_MAGIC_VAL_V11 ^ GESTALT_CAPS_VAL_V11 ^ GESTALT_MAGIC_SEL
 assert GESTALT_KEY_VAL == 0x4879486E
 assert GESTALT_KEY_VAL_V04 == 0x48794869
 assert GESTALT_KEY_VAL_V10 == 0x4879496D
@@ -47,9 +54,12 @@ assert GESTALT_KEY_VAL_V10 == 0x4879496D
 FEAT_VIEWPORT_TILES = 0x0001
 FEAT_STREAMS = 0x0002
 FEAT_KNOWN_MASK = 0x0003
+FEAT_SURFACE = 0x0004
+FEAT_V11_KNOWN_MASK = 0x0007
 MAX_STREAM_META_BYTES = 4096
 STREAM_MAX_CREDITS = 4
 MAX_STREAM_RESP_BYTES = 65536
+MAX_DIAG_ERR_BYTES = 256
 
 WIRE_PREFIX = b"[SHEEP-HYBRID]"
 WIRE_HDR_STRUCT = struct.Struct(">HHHHIIIIIIII")
@@ -69,6 +79,10 @@ OP_TILE_ACK = 0x000B
 OP_CANCEL = 0x000C
 OP_CLOSE = 0x000D
 OP_RENDER_TILE = 0x000E
+OP_SURFACE_OPEN = 0x000F
+OP_SURFACE_RENDER = 0x0010
+OP_SURFACE_ACQUIRE = 0x0011
+OP_GET_LAST_ERROR = 0x0012
 
 REPLY_OK_TAG = 0x53480000
 REPLY_ERR_TAG = 0x53488000
@@ -211,6 +225,15 @@ class _ViewportState:
 
 
 @dataclass
+class _SurfaceState:
+    surface_gen: int
+    width: int
+    height: int
+    seq: int = 0
+    pixels: bytes = b""
+
+
+@dataclass
 class _SessionState:
     session_id: int
     session_gen: int
@@ -224,6 +247,7 @@ class _SessionState:
     wasm_len: int = 0
     sig_offset: int = 0
     sig_length: int = 0
+    required_features: int = 0
     optional_features: int = 0
     pef_buf: bytearray = field(default_factory=bytearray)
     payload_buf: bytearray = field(default_factory=bytearray)
@@ -237,6 +261,10 @@ class _SessionState:
     viewport: _ViewportState | None = None
     next_viewport_gen: int = 1
     next_render_tile_seq: int = 1
+    surface: _SurfaceState | None = None
+    next_surface_gen: int = 1
+    last_diag_code: int = 0
+    last_diag_msg: str = ""
     cancelled_reqs: set[int] = field(default_factory=set)
     worker_alive: bool = False
     wasm_path: Path | None = None
@@ -258,7 +286,7 @@ class SimulatedHybridHost:
         jsc_timeout_s: float = 0.5,
         jsc_path: Path = DEFAULT_JSC_PATH,
     ) -> None:
-        if (proto_major, proto_minor) not in ((0, 2), (0, 3), (0, 4), (1, 0)):
+        if (proto_major, proto_minor) not in ((0, 2), (0, 3), (0, 4), (1, 0), (1, 1)):
             raise ValueError(f"Unsupported simulated protocol: {proto_major}.{proto_minor}")
         self.enabled = enabled
         self.boot_epoch = boot_epoch
@@ -276,7 +304,12 @@ class SimulatedHybridHost:
         self._sessions: dict[int, _SessionState] = {}
         self._next_session_id = 1
         self._next_session_gen = 1
+        self._last_diag_code = 0
+        self._last_diag_msg = ""
         self._tmpdir = tempfile.TemporaryDirectory(prefix="ss-simhost-")
+
+    def _is_v11_plus(self) -> bool:
+        return (self.proto_major, self.proto_minor) >= (1, 1)
 
     def _is_v04_plus(self) -> bool:
         return (self.proto_major, self.proto_minor) >= (0, 4)
@@ -285,15 +318,20 @@ class SimulatedHybridHost:
         return (self.proto_major, self.proto_minor) >= (0, 3)
 
     def _module_abi_int(self) -> int:
+        if (self.proto_major, self.proto_minor) == (1, 1):
+            return MODULE_ABI_V11
         if (self.proto_major, self.proto_minor) == (1, 0):
             return MODULE_ABI_V10
         return (self.proto_major << 16) | self.proto_minor
+
+    def _caps_val(self) -> int:
+        return GESTALT_CAPS_VAL_V11 if self._is_v11_plus() else GESTALT_CAPS_VAL
 
     def _magic_val(self) -> int:
         return 0x53480000 | (self.proto_major << 8) | self.proto_minor
 
     def _key_val(self) -> int:
-        return self._magic_val() ^ GESTALT_CAPS_VAL ^ GESTALT_MAGIC_SEL
+        return self._magic_val() ^ self._caps_val() ^ GESTALT_MAGIC_SEL
 
     def _tiles_allowed(self, s: _SessionState) -> bool:
         if s.canonical_digest in self.tile_approvals:
@@ -369,7 +407,7 @@ class SimulatedHybridHost:
         if selector == GESTALT_MAGIC_SEL:
             return (0, self._magic_val())
         if selector == GESTALT_CAPS_SEL:
-            return (0, GESTALT_CAPS_VAL)
+            return (0, self._caps_val())
         if selector == GESTALT_KEY_SEL:
             return (0, self._key_val())
         return (-5551, 0)
@@ -430,14 +468,19 @@ class SimulatedHybridHost:
         payload = frame[WIRE_MIN_LEN:]
         if payload_len != len(payload):
             return err_reply(ERR_MALFORMED)
-        if (proto_major, proto_minor) != (self.proto_major, self.proto_minor):
+        if self._is_v11_plus():
+            if proto_major != self.proto_major or proto_minor not in (0, 1):
+                return err_reply(ERR_BAD_VERSION)
+            if op >= OP_SURFACE_OPEN and proto_minor < 1:
+                return err_reply(ERR_BAD_VERSION)
+        elif (proto_major, proto_minor) != (self.proto_major, self.proto_minor):
             return err_reply(ERR_BAD_VERSION)
 
         if op == OP_HELLO:
             if flags != 0 or payload_len != 0 or epoch not in (0, self.boot_epoch):
                 return err_reply(ERR_MALFORMED)
             return ok_reply(
-                code=GESTALT_CAPS_VAL & 0xFFFF,
+                code=self._caps_val() & 0xFFFF,
                 d1=(self.proto_major << 16) | self.proto_minor,
                 d2=self.boot_epoch,
                 d3=MAX_CHUNK_BYTES,
@@ -449,12 +492,15 @@ class SimulatedHybridHost:
         if op == OP_OPEN_BEGIN:
             return self._handle_open_begin(payload, mem)
 
+        if op == OP_GET_LAST_ERROR and session_id == 0:
+            return self._handle_get_last_error(None, payload, mem)
+
         s = self._validate_session(session_id, session_gen)
         if s is None:
             return err_reply(ERR_STALE_SESSION)
 
         # Retry deduplication window applies to non-POLL mutating requests.
-        if op != OP_POLL:
+        if op not in (OP_POLL, OP_SURFACE_ACQUIRE, OP_GET_LAST_ERROR):
             hit, cached = self._dedup_get(s, request_id, op, payload)
             if hit:
                 assert cached is not None
@@ -480,6 +526,14 @@ class SimulatedHybridHost:
             reply = self._handle_tile_ack(s, payload)
         elif op == OP_RENDER_TILE:
             reply = self._handle_render_tile(s, flags, viewport_gen, request_id, payload)
+        elif op == OP_SURFACE_OPEN:
+            reply = self._handle_surface_open(s, payload)
+        elif op == OP_SURFACE_RENDER:
+            reply = self._handle_surface_render(s, viewport_gen, request_id, doc_handle, payload)
+        elif op == OP_SURFACE_ACQUIRE:
+            return self._handle_surface_acquire(s, viewport_gen, payload, mem)
+        elif op == OP_GET_LAST_ERROR:
+            return self._handle_get_last_error(s, payload, mem)
         elif op == OP_CANCEL:
             reply = self._handle_cancel(s, payload)
         elif op == OP_CLOSE:
@@ -502,11 +556,12 @@ class SimulatedHybridHost:
         if m_bytes is None:
             return err_reply(ERR_FORBIDDEN_MEM)
         try:
+            exp_minor = None if self._is_v11_plus() else self.proto_minor
             manifest = decode_manifest(
-                m_bytes, expected_major=self.proto_major, expected_minor=self.proto_minor
+                m_bytes, expected_major=self.proto_major, expected_minor=exp_minor
             )
             digest_bytes = canonical_package_digest_bytes(
-                m_bytes, expected_major=self.proto_major, expected_minor=self.proto_minor
+                m_bytes, expected_major=self.proto_major, expected_minor=exp_minor
             )
             digest = digest_bytes.hex()
         except ValueError:
@@ -532,6 +587,7 @@ class SimulatedHybridHost:
             wasm_len=wasm_len,
             sig_offset=manifest.sig_offset,
             sig_length=manifest.sig_length,
+            required_features=manifest.required_features,
             optional_features=manifest.optional_features,
         )
         return ok_reply(0, sid, sgen, MAX_CHUNK_BYTES)
@@ -568,10 +624,13 @@ class SimulatedHybridHost:
         if hashlib.sha256(wasm_bytes).digest() != s.payload_sha256:
             return err_reply(ERR_MALFORMED)
         if self._is_v04_plus():
-            if s.optional_features & ~FEAT_KNOWN_MASK:
+            known_mask = FEAT_V11_KNOWN_MASK if self._is_v11_plus() else FEAT_KNOWN_MASK
+            if (s.optional_features | s.required_features) & ~known_mask:
                 return err_reply(ERR_MALFORMED)
             try:
-                validate_wasm_exports_for_features(wasm_bytes, s.optional_features)
+                validate_wasm_exports_for_features(
+                    wasm_bytes, s.optional_features, required_features=s.required_features
+                )
             except ValueError:
                 return err_reply(ERR_MALFORMED)
 
@@ -1309,6 +1368,139 @@ if (typeof ex.sh_render_tile !== "function") {{
             s.events.append((EVT_JOB_ERROR, target_id, ERR_CANCELLED, 0, b""))
             found = 1
         return ok_reply(0, target_id, found, 0)
+
+    def _run_render_surface_in_jsc(
+        self, wasm_path: Path, doc_handle: int, w: int, h: int, arg0: int, arg1: int, ts_ms: int
+    ) -> tuple[str, bytes]:
+        if not self.jsc_path.is_file():
+            return ("error", bytes([ERR_INTERNAL]))
+        needed = w * h * 4
+        js = f"""
+const buf = readFile({str(wasm_path)!r}, "binary");
+const mod = new WebAssembly.Module(buf);
+if (WebAssembly.Module.imports(mod).length !== 0) throw new Error("IMPORTS");
+const inst = new WebAssembly.Instance(mod, {{}});
+const ex = inst.exports;
+const abi = ex.sh_abi_version();
+if (abi !== {MODULE_ABI_V10} && abi !== {MODULE_ABI_V11}) throw new Error("BAD_ABI");
+if (typeof ex.sh_render_surface !== "function") {{
+  print("ERR:NO_SURFACE");
+}} else {{
+  const ptr = ex.sh_render_surface({doc_handle}, {w}, {h}, {arg0}, {arg1}, {ts_ms});
+  if (ptr <= 0 || ptr + {needed} > ex.memory.buffer.byteLength) {{
+    print("ERR:" + ptr);
+  }} else {{
+    const out = new Uint8Array(ex.memory.buffer, ptr, {needed});
+    let hex = "";
+    for (let i = 0; i < out.length; i++) hex += out[i].toString(16).padStart(2, "0");
+    print("OK:" + hex);
+  }}
+}}
+"""
+        js_path = Path(self._tmpdir.name) / "run_surface.js"
+        js_path.write_text(js, encoding="utf-8")
+        try:
+            proc = subprocess.run(
+                [str(self.jsc_path), str(js_path)],
+                capture_output=True,
+                text=True,
+                timeout=self.jsc_timeout_s,
+            )
+        except subprocess.TimeoutExpired:
+            return ("timeout", b"")
+        if proc.returncode != 0:
+            return ("trap", b"")
+        line = proc.stdout.strip().splitlines()[-1] if proc.stdout.strip() else ""
+        if line.startswith("OK:"):
+            return ("ok", bytes.fromhex(line[3:]))
+        if line == "ERR:NO_SURFACE":
+            return ("error", bytes([ERR_UNAPPROVED]))
+        if line.startswith("ERR:"):
+            return ("error", bytes([ERR_MALFORMED]))
+        return ("exited", b"")
+
+    def _set_diag(self, s: _SessionState | None, code: int, msg: str) -> None:
+        self._last_diag_code = code
+        self._last_diag_msg = msg[:MAX_DIAG_ERR_BYTES]
+        if s is not None:
+            s.last_diag_code = code
+            s.last_diag_msg = msg[:MAX_DIAG_ERR_BYTES]
+
+    def _handle_surface_open(self, s: _SessionState, payload: bytes) -> tuple[int, int, int, int]:
+        if s.state != "ready" or len(payload) != 8:
+            self._set_diag(s, ERR_MALFORMED, "SURFACE_OPEN requires ready session and 8-byte payload")
+            return err_reply(ERR_MALFORMED)
+        width, height = struct.unpack(">II", payload)
+        if width == 0 or height == 0 or width > 4096 or height > 4096:
+            self._set_diag(s, ERR_MALFORMED, "Invalid surface dimensions")
+            return err_reply(ERR_MALFORMED)
+        sgen = s.next_surface_gen
+        s.next_surface_gen += 1
+        s.surface = _SurfaceState(surface_gen=sgen, width=width, height=height)
+        return ok_reply(0, sgen, width, height)
+
+    def _handle_surface_render(
+        self, s: _SessionState, surface_gen: int, request_id: int, doc_handle: int, payload: bytes
+    ) -> tuple[int, int, int, int]:
+        if s.state != "ready" or not s.worker_alive:
+            self._set_diag(s, ERR_WORKER_EXITED, "Worker not alive")
+            return err_reply(ERR_WORKER_EXITED)
+        if len(payload) != 12 or s.surface is None or surface_gen != s.surface.surface_gen:
+            self._set_diag(s, ERR_STALE_SESSION, "Stale or missing surface_gen")
+            return err_reply(ERR_STALE_SESSION)
+        arg0, arg1, ts_ms = struct.unpack(">iii", payload)
+        assert s.wasm_path is not None
+        kind, out = self._run_render_surface_in_jsc(
+            s.wasm_path, doc_handle, s.surface.width, s.surface.height, arg0, arg1, ts_ms
+        )
+        if kind == "ok":
+            s.surface.pixels = out
+            s.surface.seq += 1
+            return ok_reply(0, request_id, s.surface.seq, 0)
+        code = out[0] if (kind == "error" and out) else (ERR_TIMEOUT if kind == "timeout" else ERR_WORKER_TRAP)
+        self._set_diag(s, code, f"sh_render_surface failed: {kind}")
+        return err_reply(code)
+
+    def _handle_surface_acquire(
+        self, s: _SessionState, surface_gen: int, payload: bytes, mem: GuestMemory
+    ) -> tuple[int, int, int, int]:
+        if len(payload) != 16 or s.surface is None or surface_gen != s.surface.surface_gen:
+            self._set_diag(s, ERR_STALE_SESSION, "Stale or missing surface_gen on acquire")
+            return err_reply(ERR_STALE_SESSION)
+        dst_addr, dst_rowbytes, packed_wh, last_seq = struct.unpack(">IIII", payload)
+        w = (packed_wh >> 16) & 0xFFFF
+        h = packed_wh & 0xFFFF
+        surf = s.surface
+        if w != surf.width or h != surf.height or dst_rowbytes < w * 4:
+            self._set_diag(s, ERR_MALFORMED, "Surface acquire dimensions or rowbytes mismatch")
+            return err_reply(ERR_MALFORMED)
+        if surf.seq == 0 or surf.seq == last_seq:
+            return ok_reply(0, surf.seq, packed_wh, 0)
+        row_bytes = w * 4
+        if len(surf.pixels) != row_bytes * h:
+            self._set_diag(s, ERR_INTERNAL, "Surface buffer size mismatch")
+            return err_reply(ERR_INTERNAL)
+        for y in range(h):
+            row = surf.pixels[y * row_bytes : (y + 1) * row_bytes]
+            if not mem.write_checked(dst_addr + y * dst_rowbytes, row):
+                self._set_diag(s, ERR_FORBIDDEN_MEM, "Surface acquire destination out of bounds")
+                return err_reply(ERR_FORBIDDEN_MEM)
+        return ok_reply(0, surf.seq, packed_wh, 1)
+
+    def _handle_get_last_error(
+        self, s: _SessionState | None, payload: bytes, mem: GuestMemory
+    ) -> tuple[int, int, int, int]:
+        if len(payload) != 8:
+            return err_reply(ERR_MALFORMED)
+        out_addr, out_cap = struct.unpack(">II", payload)
+        if out_cap > MAX_DIAG_ERR_BYTES:
+            return err_reply(ERR_OVERFLOW)
+        code = s.last_diag_code if s is not None else self._last_diag_code
+        msg = s.last_diag_msg if s is not None else self._last_diag_msg
+        raw = msg.encode("utf-8")[:out_cap]
+        if raw and not mem.write_checked(out_addr, raw):
+            return err_reply(ERR_FORBIDDEN_MEM)
+        return ok_reply(0, code, len(raw), 0)
 
     def _handle_close(self, s: _SessionState, payload: bytes) -> tuple[int, int, int, int]:
         if len(payload) != 0:
