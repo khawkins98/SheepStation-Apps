@@ -52,6 +52,13 @@ static const Rect s_canvas_rect = {
     kCanvasX + kCanvasW
 };
 
+static const Rect s_status_rect = {
+    kStatusY - 14,
+    0,
+    kWinH,
+    kWinW
+};
+
 static void set_c_to_p(const char *src, Str255 dst)
 {
     size_t n = src ? strlen(src) : 0u;
@@ -94,7 +101,6 @@ static void enter_error(const char *fallback)
 static void draw_window(void)
 {
     Rect frame = s_canvas_rect;
-    Rect status_rect;
     Str255 pstr;
     GrafPtr saved;
 
@@ -130,11 +136,7 @@ static void draw_window(void)
         DrawString(pstr);
     }
 
-    status_rect.left = 0;
-    status_rect.top = kStatusY - 14;
-    status_rect.right = kWinW;
-    status_rect.bottom = kWinH;
-    EraseRect(&status_rect);
+    EraseRect(&s_status_rect);
     TextFont(systemFont);
     TextSize(10);
     MoveTo(kCanvasX, kStatusY);
@@ -190,6 +192,13 @@ static void step_hybrid(void)
         s_start_ticks = (uint32_t)TickCount();
         s_state = kStateRunning;
         snprintf(s_status, sizeof(s_status), "BounceRust 1.1 | Click canvas to steer");
+        if (s_win) {
+            GrafPtr saved;
+            GetPort(&saved);
+            SetPort((GrafPtr)s_win);
+            InvalRect(&s_status_rect);
+            SetPort(saved);
+        }
         return;
     }
 

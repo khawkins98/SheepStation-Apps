@@ -192,16 +192,24 @@ test-hybrid:
 	python3 -B -m unittest -v tests/hybrid/test_tonecheck.py
 	python3 -B -m unittest -v tests/hybrid/test_typecheck.py
 	python3 -B -m unittest -v tests/hybrid/test_bouncerust.py
+	python3 -B -m unittest -v tests/hybrid/test_build_app.py
 
 hybrid-app: doctor
-	@test -n "$(APP)" || { echo "Usage: make hybrid-app APP=<Name> WASM=<path.wasm> [SIGN_KEY=... PUBLISHER_ID=...]"; exit 1; }
+	@test -n "$(APP)" || { echo "Usage: make hybrid-app APP=<Name> WASM=<path.wasm> [REQ_FEATURES=0x4] [OPT_FEATURES=0x0] [FORMAT_MINOR=1] [ABI_MINOR=1] [HFS_IMAGE=...] [VOLUME_LABEL=...] [OUTPUT=...] [BUILD_DIR=...] [SIGN_KEY=... PUBLISHER_ID=...]"; exit 1; }
 	python3 -B tools/hybrid/build_app.py "$(APP)" \
 		$(if $(WASM),--wasm "$(WASM)") \
 		$(if $(PAYLOAD),--payload "$(PAYLOAD)") \
 		$(if $(PACKAGE_ID),--package-id "$(PACKAGE_ID)") \
 		$(if $(APP_VERSION),--app-version "$(APP_VERSION)") \
+		$(if $(REQ_FEATURES),--required-features "$(REQ_FEATURES)") \
 		$(if $(OPT_FEATURES),--optional-features "$(OPT_FEATURES)") \
+		$(if $(FORMAT_MINOR),--format-minor "$(FORMAT_MINOR)") \
+		$(if $(ABI_MINOR),--module-abi-minor "$(ABI_MINOR)") \
 		$(if $(MEM_MIB),--requested-mem-mib "$(MEM_MIB)") \
+		$(if $(HFS_IMAGE),--hfs-image "$(HFS_IMAGE)") \
+		$(if $(VOLUME_LABEL),--volume-label "$(VOLUME_LABEL)") \
+		$(if $(OUTPUT),--output "$(OUTPUT)") \
+		$(if $(BUILD_DIR),--build-dir "$(BUILD_DIR)") \
 		$(if $(SIGN_KEY),--sign-key "$(SIGN_KEY)") \
 		$(if $(PUBLISHER_ID),--publisher-id "$(PUBLISHER_ID)")
 

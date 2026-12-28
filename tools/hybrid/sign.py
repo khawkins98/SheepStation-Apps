@@ -24,7 +24,6 @@ if __package__ in (None, ""):
 
 from tools.hybrid import (
     FORMAT_MAJOR,
-    FORMAT_MINOR,
     MANIFEST_RES_ID,
     MANIFEST_RES_TYPE,
     SIG_ALG_P256_SHA256,
@@ -338,7 +337,7 @@ def sign_macbinary_bytes(
     private_key_pem: Path,
     publisher_id: str,
 ) -> tuple[bytes, dict]:
-    """Sign or re-sign a Hybrid 1.0 MacBinary II .bin package with SHSG v1."""
+    """Sign or re-sign a Hybrid 1.0/1.1 MacBinary II .bin package with SHSG v1."""
     validate_publisher_id(publisher_id)
     mb = parse_macbinary(blob, strict_length=True)
     if mb.ftype != b"APPL":
@@ -347,7 +346,7 @@ def sign_macbinary_bytes(
     man_entry = get_resource(entries, MANIFEST_RES_TYPE, MANIFEST_RES_ID)
     if man_entry is None:
         raise ValueError("Missing 'ShHM' resource ID 128")
-    m = decode_manifest(man_entry.data, expected_major=FORMAT_MAJOR, expected_minor=FORMAT_MINOR)
+    m = decode_manifest(man_entry.data, expected_major=FORMAT_MAJOR, expected_minor=None)
 
     wasm_len = wasm_payload_length(m)
     expected_data_len = m.payload_offset + m.payload_length
@@ -366,7 +365,7 @@ def sign_macbinary_bytes(
         raise ValueError("Wasm payload SHA-256 mismatch before signing")
 
     digest_32 = canonical_package_digest_bytes(
-        man_entry.data, expected_major=FORMAT_MAJOR, expected_minor=FORMAT_MINOR
+        man_entry.data, expected_major=FORMAT_MAJOR, expected_minor=m.format_minor
     )
     pubkey_65, der_sig = sign_digest_with_key(private_key_pem, digest_32)
     shsg_block = build_shsg_v1(publisher_id, pubkey_65, der_sig)
@@ -402,10 +401,10 @@ def sign_macbinary_bytes(
         sig_length=len(shsg_block),
     )
     signed_man_bytes = encode_manifest(
-        signed_manifest, expected_major=FORMAT_MAJOR, expected_minor=FORMAT_MINOR
+        signed_manifest, expected_major=FORMAT_MAJOR, expected_minor=m.format_minor
     )
     post_digest = canonical_package_digest_bytes(
-        signed_man_bytes, expected_major=FORMAT_MAJOR, expected_minor=FORMAT_MINOR
+        signed_man_bytes, expected_major=FORMAT_MAJOR, expected_minor=m.format_minor
     )
     if post_digest != digest_32:
         raise RuntimeError("Internal error: canonical_package_digest changed during signing")
@@ -441,13 +440,13 @@ def sign_macbinary_bytes(
 
 
 def verify_macbinary_signature(blob: bytes) -> dict:
-    """Strictly verify a signed Hybrid 1.0 MacBinary II .bin package (container + SHSG v1)."""
+    """Strictly verify a signed Hybrid 1.0/1.1 MacBinary II .bin package (container + SHSG v1)."""
     from tools.hybrid.verify import verify_macbinary
 
     ver = verify_macbinary(
         blob,
         expected_major=FORMAT_MAJOR,
-        expected_minor=FORMAT_MINOR,
+        expected_minor=None,
         require_signed=True,
     )
     return {
