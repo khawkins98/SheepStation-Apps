@@ -1,0 +1,93 @@
+{
+  "ui_version": "1.0",
+  "app_id": "org.sheepstation.nodesheet",
+  "app_name": "NodeSheet",
+  "menu_auto_split": false,
+  "menus": [
+    {
+      "id": "menu_file",
+      "label": "File",
+      "menu_id": 129,
+      "items": [
+        { "id": "file_new", "label": "New Sheet", "kind": "item", "shortcut": "N", "cmd": 101 },
+        { "id": "file_open", "label": "Open\u2026", "kind": "item", "shortcut": "O", "cmd": 102 },
+        { "id": "file_sep", "label": "-", "kind": "separator" },
+        { "id": "file_quit", "label": "Quit", "kind": "item", "shortcut": "Q", "cmd": 32767 }
+      ]
+    },
+    {
+      "id": "menu_sheet",
+      "label": "Sheet",
+      "menu_id": 130,
+      "items": [
+        { "id": "sheet_recalc", "label": "Recalculate", "kind": "item", "shortcut": "R", "cmd": 201, "enable_bit": 0 },
+        { "id": "sheet_sort", "label": "Sort Ascending", "kind": "item", "cmd": 202, "enable_bit": 0, "check_bit": 0 }
+      ]
+    }
+  ],
+  "toolbar": {
+    "max_columns": 1,
+    "groups": [
+      {
+        "group_id": "grp_inspect",
+        "tools": [
+          {
+            "id": "tool_select",
+            "label": "Select Cell",
+            "glyph": "arrow",
+            "shortcut": "V",
+            "gesture_mode": "none",
+            "cursor_kind": "arrow"
+          }
+        ]
+      }
+    ]
+  },
+  "dock_panels": [
+    {
+      "id": "panel_inspector",
+      "title": "Formula",
+      "tab_group": "main",
+      "default_visible": true,
+      "min_width": 200,
+      "min_height": 140,
+      "widgets": [
+        { "id": "w_summary", "type": "label", "text": "Selected Node", "bind": "cell.name", "align": "left", "style": "body" },
+        { "id": "w_val", "type": "number", "label": "Value", "min": -100000, "max": 100000, "step": 1, "precision": 2, "bind": "cell.value", "cmd": 301 },
+        { "id": "w_mode", "type": "popup", "label": "Format", "popup_menu_id": 900, "bind": "cell.fmt", "cmd": 302, "options": [{ "value": "int", "label": "Integer" }, { "value": "dec", "label": "Decimal" }, { "value": "pct", "label": "Percent" }] },
+        { "id": "w_locked", "type": "checkbox", "label": "Read Only", "bind": "cell.readonly", "cmd": 303 },
+        { "id": "w_apply", "type": "button", "label": "Recalculate", "cmd": 201, "variant": "primary" }
+      ]
+    }
+  ],
+  "dialogs": [
+    {
+      "id": "dlg_export_csv",
+      "title": "Export Table",
+      "layout": "stack",
+      "width": 320,
+      "height": 180,
+      "commit_cmd": 401,
+      "params": [
+        { "id": "p_header", "type": "checkbox", "label": "Include Header Row", "default": true, "bind": "csv.header" },
+        { "id": "p_delim", "type": "popup", "label": "Delimiter", "popup_menu_id": 901, "default": "comma", "options": [{ "value": "comma", "label": "Comma" }, { "value": "tab", "label": "Tab" }] }
+      ]
+    }
+  ],
+  "task_bar": [
+    {
+      "id": "tb_sheet",
+      "context_when": "always",
+      "items": [
+        { "id": "tb_recalc", "label": "Run", "cmd": 201 }
+      ]
+    }
+  ],
+  "doc_tabs": {
+    "max_slots": 4,
+    "show_dirty_dot": true,
+    "show_close_button": true,
+    "switch_cmd": 501,
+    "close_cmd": 502
+  }
+}

@@ -1,0 +1,815 @@
+--- a/crates/format/Cargo.toml
++++ b/crates/format/Cargo.toml
+@@ -14,7 +14,7 @@
+ photocraft-color = { workspace = true }
+ photocraft-raster = { workspace = true }
+ photocraft-doc = { workspace = true }
+-photocraft-codecs = { workspace = true }
++photocraft-codecs = { package = "craft-image-codecs", git = "https://github.com/storytold/craft-libs", rev = "5645472602bd6021c93542c3706c83d58ee1795d", default-features = false }
+ craft-pcraft-format = { workspace = true }
+ craft-pcraft-bundle = { workspace = true }
+ craft-zip = { workspace = true }
+--- a/crates/io/Cargo.toml
++++ b/crates/io/Cargo.toml
+@@ -10,15 +10,56 @@
+ workspace = true
+ 
+ [features]
++default = ["flat", "psd", "all-formats", "codecs-all"]
++# Core flat raster formats (PNG, JPEG, TIFF, WebP, GIF, BMP, ICO, QOI, HDR).
++flat = ["dep:photocraft-codecs"]
++# PSD / PSB import and export via craft-psd.
++psd = ["dep:craft-psd"]
++# Remaining craft-image-codecs default codecs for full desktop/CLI builds.
++codecs-all = [
++    "flat",
++    "photocraft-codecs/dds",
++    "photocraft-codecs/dicom",
++    "photocraft-codecs/dpx",
++    "photocraft-codecs/exr",
++    "photocraft-codecs/fits",
++    "photocraft-codecs/iff",
++    "photocraft-codecs/jp2",
++    "photocraft-codecs/jpegls",
++    "photocraft-codecs/jxl-encode",
++    "photocraft-codecs/pnm",
++    "photocraft-codecs/tga",
++    "photocraft-codecs/xpm",
++]
++# Full upstream format suite (PDF, RAW, SVG, Affinity, ORA, KRA, XCF, PDN, text/vector bridges).
++all-formats = [
++    "flat",
++    "psd",
++    "dep:craft",
++    "photocraft-algo/craft-facade",
++    "dep:photocraft-formats",
++    "dep:photocraft-raw",
++    "dep:craft-affinity",
++    "dep:photocraft-text",
++    "dep:photocraft-vector",
++    "dep:craft-pdf",
++    "dep:craft-ora",
++    "dep:craft-kra",
++    "dep:craft-xcf",
++    "dep:craft-pdn",
++    "dep:craft-svg",
++    "dep:craft-crs",
++    "dep:ttf-parser",
++]
+ # Real-file corpus tests (opt-in; `cargo xtask test-corpus`). Fail when the corpus is missing.
+ corpus = []
+ # HEIC/HEIF decode (forwarded to photocraft-codecs; see its `heif` feature).
+-heif = ["photocraft-codecs/heif", "photocraft-formats/heif"]
++heif = ["all-formats", "photocraft-codecs/heif", "photocraft-formats/heif"]
+ # Test support for synthetic memory injection, estimate charges and verification across crates.
+ testgen = []
+ # Editable PDF import (experimental): painted paths and embedded-font text become editable
+ # layers; unsupported constructs keep the raster page.
+-pdf-editable = ["dep:kurbo"]
++pdf-editable = ["all-formats", "dep:kurbo"]
+ 
+ [dependencies]
+ # Photoshop image-resource Pascal names use MacRoman; retaining them must not pass through UTF-8.
+@@ -29,29 +70,29 @@
+ photocraft-raster = { workspace = true }
+ photocraft-doc = { workspace = true }
+ photocraft-compose = { workspace = true }
+-photocraft-algo = { workspace = true }
+-craft-psd = { workspace = true }
+-craft = { workspace = true, features = ["imaging"] }
+-photocraft-codecs = { workspace = true }
+-photocraft-formats = { workspace = true }
+-photocraft-raw = { workspace = true }
+-craft-affinity = { workspace = true }
+-photocraft-text = { workspace = true }
++photocraft-algo = { workspace = true, default-features = false }
++craft-psd = { workspace = true, optional = true }
++craft = { workspace = true, features = ["imaging"], optional = true }
++photocraft-codecs = { package = "craft-image-codecs", git = "https://github.com/storytold/craft-libs", rev = "5645472602bd6021c93542c3706c83d58ee1795d", default-features = false, features = ["tiff", "webp"], optional = true }
++photocraft-formats = { workspace = true, optional = true }
++photocraft-raw = { workspace = true, optional = true }
++craft-affinity = { workspace = true, optional = true }
++photocraft-text = { workspace = true, optional = true }
+ photocraft-paint = { workspace = true }
+-photocraft-vector = { workspace = true }
++photocraft-vector = { workspace = true, optional = true }
+ photocraft-format = { path = "../format" }
+-craft-pdf = { workspace = true }
++craft-pdf = { workspace = true, optional = true }
+ craft-docpath = { workspace = true }
+-craft-ora = { workspace = true }
+-craft-kra = { workspace = true }
+-craft-xcf = { workspace = true }
+-craft-pdn = { workspace = true }
+-craft-svg = { workspace = true }
++craft-ora = { workspace = true, optional = true }
++craft-kra = { workspace = true, optional = true }
++craft-xcf = { workspace = true, optional = true }
++craft-pdn = { workspace = true, optional = true }
++craft-svg = { workspace = true, optional = true }
+ craft-tiff = { workspace = true }
+-craft-crs = { workspace = true }
++craft-crs = { workspace = true, optional = true }
+ craft-xml = { workspace = true }
+ thiserror = { workspace = true }
+-ttf-parser = "0.25.1"
++ttf-parser = { version = "0.25.1", optional = true }
+ serde_json = { workspace = true }
+ blake3 = { version = "1.8", default-features = false, features = ["pure"] }
+ # pdn.rs inflates Paint.NET's gzip pixel chunks.
+@@ -61,9 +102,8 @@
+ png = "0.18"
+ [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+ # The SVG fallback font search keeps each font file's character map (already in the tree through usvg).
+-ttf-parser = { version = "0.25", default-features = false }
++ttf-parser = { version = "0.25", default-features = false, optional = true }
+ # PDF import (pdf_import.rs): craft-pdf rasterizes pages in pure Rust; no shared library ships.
+-craft-pdf = { workspace = true }
+ # Editable PDF import (pdf_editable.rs): craft-pdf's Device trait uses kurbo paths and transforms.
+ # This is the same kurbo 0.13 that craft-pdf already links; naming it adds no crate to the graph.
+ kurbo = { version = "0.13", optional = true }
+--- a/crates/io/src/lib.rs
++++ b/crates/io/src/lib.rs
+@@ -36,38 +36,48 @@
+ 
+ pub mod abr_map;
+ mod adjust_map;
++#[cfg(feature = "all-formats")]
+ pub mod affinity;
+ pub mod annotations_map;
+ pub mod asl_map;
+ pub mod blocks;
++#[cfg(feature = "all-formats")]
+ pub mod camera_raw_xmp;
+ mod channel_map;
+ pub mod comps_map;
+ pub mod doc_path;
+ pub mod effects_map;
+ pub mod export_estimate;
+-#[cfg(any(unix, windows))]
++#[cfg(all(feature = "all-formats", any(unix, windows)))]
+ mod exr_native;
++#[cfg(feature = "all-formats")]
+ pub mod exr_parts;
+ mod flat;
+ pub mod gradient_bake;
+ pub mod guides_map;
++#[cfg(feature = "all-formats")]
+ mod png_steps;
+ pub use gradient_bake::{Method as GradientMethod, bake as bake_gradient, bake_smooth_opacity as bake_gradient_smooth_opacity};
+ mod duotone_map;
++#[cfg(feature = "all-formats")]
+ mod kra;
+ pub mod linked;
+ pub mod memory;
+ mod multichannel_map;
++#[cfg(feature = "all-formats")]
+ mod ora;
+ mod palette_map;
++#[cfg(feature = "all-formats")]
+ pub use ora::losses as ora_losses;
+ pub mod pattern_map;
+ mod pcraft_cache;
++#[cfg(feature = "all-formats")]
+ pub mod pdf;
+-#[cfg(all(feature = "pdf-editable", not(target_arch = "wasm32")))]
++#[cfg(all(feature = "all-formats", feature = "pdf-editable", not(target_arch = "wasm32")))]
+ mod pdf_editable;
++#[cfg(feature = "all-formats")]
+ mod pdf_import;
++#[cfg(feature = "all-formats")]
+ mod pdn;
+ pub use pcraft_cache::PcraftExportCache;
+ pub mod photoshop_raw;
+@@ -78,17 +88,23 @@
+ mod psd_import;
+ pub use psd_budget::{DEFAULT_PSD_IMPORT_PIXEL_BYTES, PsdMemoryEstimate, estimate as estimate_psd_memory};
+ pub mod psd_thumbnail;
++#[cfg(feature = "all-formats")]
+ pub mod raw;
+ pub mod renderer;
+ pub use renderer::{BandRenderer, CpuRenderer, RenderBand, RenderError};
+ pub mod slices_map;
+ pub mod smart_map;
++#[cfg(feature = "all-formats")]
+ pub mod svg;
++#[cfg(feature = "all-formats")]
+ mod text_import;
++#[cfg(feature = "all-formats")]
+ pub mod text_styles_map;
+ pub mod tiff_layers;
+ pub mod vector_map;
++#[cfg(feature = "all-formats")]
+ pub mod vector_preview;
++#[cfg(feature = "all-formats")]
+ mod xcf;
+ 
+ use craft_psd::{PsdError, PsdFile};
+@@ -100,9 +116,10 @@
+ pub use adjust_map::ADJUSTMENT_KEYS;
+ pub use flat::{
+     DDS_COMPRESSIONS, DEFAULT_LOSSY_WEBP_QUALITY, FramesImport, apply_file_encoding, dds_compression, document_to_image, document_to_image_with_renderer,
+-    export_flat, export_flat_with_renderer, export_png_streamed_with_renderer, export_preview_png_with_renderer, file_encoding, import_gif_frames,
++    export_flat, export_flat_with_renderer, export_png_streamed_with_renderer, export_preview_png_with_renderer, file_encoding, import_flat, import_gif_frames,
+     import_tiff_page, import_tiff_page_with_options, import_webp_frames, opaque_surface, tga_alpha_channel_to_transparency, tga_default_bits,
+ };
++#[cfg(feature = "all-formats")]
+ pub use png_steps::PngImport;
+ // Re-exported for the `flat_open_bench` example, which times the tile-building phase of a flat open.
+ #[doc(hidden)]
+@@ -162,6 +179,7 @@
+     #[error("pcraft: {0}")]
+     Pcraft(#[from] photocraft_format::FormatError),
+     /// Camera raw decode failure.
++    #[cfg(feature = "all-formats")]
+     #[error("{0}")]
+     Raw(#[from] photocraft_raw::RawError),
+     /// An SVG that does not parse (or is too large to rasterise).
+@@ -545,6 +563,7 @@
+ /// signature is present. A PNG/JPEG/TIFF downloaded as `.psd` still opens from its bytes
+ /// (#5258 review).
+ #[cfg(test)]
++#[cfg(feature = "all-formats")]
+ fn is_psd_input(name: &str, bytes: &[u8]) -> bool {
+     photocraft_formats::detect(name, bytes) == Some(photocraft_formats::Format::Psd)
+ }
+@@ -571,6 +590,7 @@
+ /// Which [`ImportPreflight`] applies to importing `name` and `bytes`.
+ ///
+ /// The order matches [`import_stages`]; keep the two in step.
++#[cfg(feature = "all-formats")]
+ pub fn import_preflight(name: &str, bytes: &[u8]) -> ImportPreflight {
+     match photocraft_formats::detect(name, bytes) {
+         Some(photocraft_formats::Format::Psd) => ImportPreflight::Psd,
+@@ -593,23 +613,27 @@
+ 
+ /// Imports a file. PSD/PSB, Affinity containers and camera raws are detected by magic; everything
+ /// else is decoded with `photocraft-codecs`.
++#[cfg(feature = "all-formats")]
+ pub fn import(name: &str, bytes: &[u8]) -> Result<ImportResult, IoError> {
+     import_with_svg_group_depth(name, bytes, photocraft_doc::MAX_GROUP_DEPTH)
+ }
+ 
+ /// [`import`] for a background open: checks `ctl` between stages (and per layer for PSD/PSB) and
+ /// reports progress. A cancelled import fails with [`IoError::Cancelled`].
++#[cfg(feature = "all-formats")]
+ pub fn import_with(name: &str, bytes: &[u8], ctl: &photocraft_raster::Interrupt) -> Result<ImportResult, IoError> {
+     import_with_svg_group_depth_and_interrupt(name, bytes, photocraft_doc::MAX_GROUP_DEPTH, ctl)
+ }
+ 
+ /// Imports a file with a configurable SVG editability threshold. SVG groups deeper than this are
+ /// rasterised during conversion; the XML parser safety cap and document nesting limit stay fixed.
++#[cfg(feature = "all-formats")]
+ pub fn import_with_svg_group_depth(name: &str, bytes: &[u8], max_group_depth: usize) -> Result<ImportResult, IoError> {
+     import_with_svg_group_depth_and_interrupt(name, bytes, max_group_depth, &photocraft_raster::Interrupt::NONE)
+ }
+ 
+ /// [`import_with`] with the SVG editable-group threshold selected by the user.
++#[cfg(feature = "all-formats")]
+ pub fn import_with_svg_group_depth_and_interrupt(
+     name: &str,
+     bytes: &[u8],
+@@ -625,6 +649,7 @@
+     /// SVG groups nested deeper than this are rasterised.
+     pub max_group_depth: usize,
+     /// The demosaic method camera raws are developed with.
++    #[cfg(feature = "all-formats")]
+     pub demosaic: raw::Demosaic,
+     /// Keep a developed raw's sensor data for its open-time Camera Raw dialog
+     /// ([`raw::take_kept_decode`]) instead of decoding the file again there.
+@@ -660,6 +685,7 @@
+     fn default() -> Self {
+         ImportOptions {
+             max_group_depth: photocraft_doc::MAX_GROUP_DEPTH,
++            #[cfg(feature = "all-formats")]
+             demosaic: raw::Demosaic::default(),
+             keep_raw: false,
+             psd_max_pixel_bytes: 0,
+@@ -674,16 +700,19 @@
+ }
+ 
+ /// [`import`] with the user's import settings.
++#[cfg(feature = "all-formats")]
+ pub fn import_with_options(name: &str, bytes: &[u8], opts: &ImportOptions) -> Result<ImportResult, IoError> {
+     import_with_options_and_interrupt(name, bytes, opts, &photocraft_raster::Interrupt::NONE)
+ }
+ 
+ /// [`import_with_options`] forcing the decoder named by `as_ext` when provided (`File › Open As`).
++#[cfg(feature = "all-formats")]
+ pub fn import_with_options_as(name: &str, bytes: &[u8], as_ext: Option<&str>, opts: &ImportOptions) -> Result<ImportResult, IoError> {
+     import_for_open_with_as(name, bytes, as_ext, opts, &photocraft_raster::Interrupt::NONE).map(|(result, _)| result)
+ }
+ 
+ /// [`import_with`] with the user's import settings.
++#[cfg(feature = "all-formats")]
+ pub fn import_with_options_and_interrupt(name: &str, bytes: &[u8], opts: &ImportOptions, ctl: &photocraft_raster::Interrupt) -> Result<ImportResult, IoError> {
+     import_for_open_with(name, bytes, opts, ctl).map(|(result, _)| result)
+ }
+@@ -696,15 +725,18 @@
+ ///
+ /// The flag is independent of the wording of `warnings`. An ordinary compatibility
+ /// warning does not set it. No file is decoded a second time to obtain this information.
++#[cfg(feature = "all-formats")]
+ pub fn import_for_open(name: &str, bytes: &[u8], opts: &ImportOptions) -> Result<(ImportResult, bool), IoError> {
+     import_for_open_with(name, bytes, opts, &photocraft_raster::Interrupt::NONE)
+ }
+ 
+ /// [`import_for_open`] with cancellation and progress, shared with [`import_with_options_and_interrupt`].
++#[cfg(feature = "all-formats")]
+ pub fn import_for_open_with(name: &str, bytes: &[u8], opts: &ImportOptions, ctl: &photocraft_raster::Interrupt) -> Result<(ImportResult, bool), IoError> {
+     import_for_open_with_as(name, bytes, None, opts, ctl)
+ }
+ 
++#[cfg(feature = "all-formats")]
+ fn import_for_open_with_as(
+     name: &str,
+     bytes: &[u8],
+@@ -727,6 +759,7 @@
+ 
+ /// The PSD/PSB part of an import, from a parse that takes [`PsdFile::from_bytes_and_merged_recovering`]'s
+ /// `want` and `recover`: of the file's bytes, or of the file itself ([`import_file_for_open_with`]).
++#[cfg(feature = "all-formats")]
+ fn import_psd(
+     name: &str,
+     ctl: &photocraft_raster::Interrupt,
+@@ -837,6 +870,7 @@
+ /// into tiles, so its size is bounded by the tile budget (or the scratch disk), not by a
+ /// whole-file buffer and a decoded image. Other formats are read whole.
+ #[cfg(any(unix, windows))]
++#[cfg(feature = "all-formats")]
+ pub fn import_file_for_open_with(
+     name: &str,
+     path: &std::path::Path,
+@@ -860,6 +894,7 @@
+ /// A missing or unreadable metadata field fails the open instead of decoding under an identity
+ /// that cannot be verified.
+ #[cfg(any(unix, windows))]
++#[cfg(feature = "all-formats")]
+ pub fn import_file_for_open_verified(
+     name: &str,
+     path: &std::path::Path,
+@@ -933,11 +968,13 @@
+ }
+ 
+ /// [`import_file_for_open_with`] for a PSD/PSB in any [`craft_psd::ReadAt`] source.
++#[cfg(feature = "all-formats")]
+ pub fn import_source_for_open_with(name: &str, source: craft_psd::Source, ctl: &photocraft_raster::Interrupt) -> Result<(ImportResult, bool), IoError> {
+     import_source_with_options(name, source, ctl, &ImportOptions::default())
+ }
+ 
+ /// [`import_source_for_open_with`] with custom import options.
++#[cfg(feature = "all-formats")]
+ pub fn import_source_with_options(
+     name: &str,
+     source: craft_psd::Source,
+@@ -955,6 +992,7 @@
+ /// [`import_source_with_options`] with an explicit PSD pixel limit, for tests that exercise
+ /// admission without the default allowance.
+ #[cfg(test)]
++#[cfg(feature = "all-formats")]
+ pub(crate) fn import_source_with_limit(
+     name: &str,
+     source: craft_psd::Source,
+@@ -967,12 +1005,14 @@
+ 
+ /// [`import_file_for_open_with`] without the damage flag.
+ #[cfg(any(unix, windows))]
++#[cfg(feature = "all-formats")]
+ pub fn import_file(name: &str, path: &std::path::Path, opts: &ImportOptions, ctl: &photocraft_raster::Interrupt) -> Result<ImportResult, IoError> {
+     import_file_for_open_with(name, path, opts, ctl).map(|(result, _)| result)
+ }
+ 
+ /// The importer a file goes to.
+ #[derive(Clone, Copy, Debug, PartialEq, Eq)]
++#[cfg(feature = "all-formats")]
+ pub(crate) enum Route {
+     Pcraft,
+     Psd,
+@@ -991,6 +1031,7 @@
+ }
+ 
+ /// Which importer takes the file `name` holding `bytes`. The checks run in this order.
++#[cfg(feature = "all-formats")]
+ pub(crate) fn route(name: &str, bytes: &[u8]) -> Route {
+     match photocraft_formats::detect(name, bytes) {
+         Some(photocraft_formats::Format::Pcraft) => Route::Pcraft,
+@@ -1008,6 +1049,7 @@
+     }
+ }
+ 
++#[cfg(feature = "all-formats")]
+ fn route_forced(ext: &str) -> Route {
+     let ext = ext.trim_start_matches('.').to_ascii_lowercase();
+     if ext == photocraft_format::EXTENSION {
+@@ -1037,6 +1079,7 @@
+ 
+ /// Dispatches format-specific importers and propagates a structured PSD damage
+ /// flag alongside the ordinary best-effort import result.
++#[cfg(feature = "all-formats")]
+ fn import_stages(
+     name: &str,
+     bytes: &[u8],
+@@ -1092,6 +1135,7 @@
+ 
+ /// Decode Smart Object contents without silently accepting omitted SVG images.
+ /// Unlike ordinary Open, these callers cannot present partial SVG contents as a warning.
++#[cfg(feature = "all-formats")]
+ pub fn import_smart_object_source(name: &str, bytes: &[u8], max_decoded_pixels: u64) -> Result<ImportResult, IoError> {
+     match try_import_smart_object_svg(name, bytes, max_decoded_pixels)? {
+         Some(imported) => Ok(imported),
+@@ -1102,6 +1146,7 @@
+ /// Strictly decode recognized SVG/SVGZ contents, or return `None` without
+ /// importing another format. Hosts with stronger generic-source admission can
+ /// retain their existing fallback (preview-only rejection, typed budgets, etc.).
++#[cfg(feature = "all-formats")]
+ pub fn try_import_smart_object_svg(name: &str, bytes: &[u8], max_decoded_pixels: u64) -> Result<Option<ImportResult>, IoError> {
+     let named_svg = matches!(
+         name.rsplit(['/', '\\']).next().and_then(|base| base.rsplit_once('.')).and_then(|(_, ext)| photocraft_formats::from_extension(ext)),
+@@ -1141,10 +1186,12 @@
+ /// Extension names can be wrong (for example, an image downloaded as WebP and renamed `.svg`).
+ /// Valid plain SVG is recognized by its XML content; an otherwise unknown `.svg` is passed to the
+ /// SVG parser for a useful malformed-file error, and `.svgz` disambiguates gzip streams.
++#[cfg(feature = "all-formats")]
+ pub fn is_svg_input(name: &str, bytes: &[u8]) -> bool {
+     matches!(photocraft_formats::detect(name, bytes), Some(photocraft_formats::Format::Svg | photocraft_formats::Format::Svgz))
+ }
+ 
++#[cfg(feature = "all-formats")]
+ fn extension(name_or_ext: &str) -> String {
+     name_or_ext.rsplit(['.', '/', '\\']).next().unwrap_or(name_or_ext).to_ascii_lowercase()
+ }
+@@ -1164,6 +1211,7 @@
+ /// name is that file's own, so a `.pcraft` manifest reports the file it lives in — the name the
+ /// session adopts on the save that wrote it, and the name every other format gives the document
+ /// when it is opened (#3312). A bare extension ("pcraft") names no file and changes nothing.
++#[cfg(feature = "all-formats")]
+ pub fn named_for_file<'a>(doc: &'a Document, name: &str) -> std::borrow::Cow<'a, Document> {
+     let file = name.contains(['/', '\\', '.']).then(|| name.rsplit(['/', '\\']).next().unwrap_or(name));
+     match file {
+@@ -1178,6 +1226,7 @@
+ 
+ /// Exports `doc` to the format named by `name_or_ext` (a file name, path or
+ /// bare extension).
++#[cfg(feature = "all-formats")]
+ pub fn export(doc: &Document, name_or_ext: &str, opts: &ExportOptions) -> Result<ExportResult, IoError> {
+     export_with(doc, name_or_ext, opts, &photocraft_raster::Interrupt::NONE)
+ }
+@@ -1186,11 +1235,13 @@
+ /// (monotonic, `1.0` once the bytes are ready; per layer and per composite band for PSD/PSB and
+ /// layered TIFF, in coarse steps for the other formats) and checks it between stages. A cancelled
+ /// export fails with [`IoError::Cancelled`]; otherwise the bytes are exactly [`export`]'s.
++#[cfg(feature = "all-formats")]
+ pub fn export_with(doc: &Document, name_or_ext: &str, opts: &ExportOptions, ctl: &photocraft_raster::Interrupt) -> Result<ExportResult, IoError> {
+     export_with_renderer(doc, name_or_ext, opts, ctl, None)
+ }
+ 
+ /// [`export_with`] with an optional custom [`BandRenderer`] for flat formats.
++#[cfg(feature = "all-formats")]
+ pub fn export_with_renderer(
+     doc: &Document,
+     name_or_ext: &str,
+@@ -1210,6 +1261,7 @@
+ /// encoded. Every pixel is read from the document (scratch included, and checked as
+ /// [`export_with`] checks it) before this returns: the model holds the encoded channels, never a
+ /// reference to the document's tiles. Reports progress up to `1.0` once the result is ready.
++#[cfg(feature = "all-formats")]
+ pub fn encode_with(doc: &Document, name_or_ext: &str, opts: &ExportOptions, ctl: &photocraft_raster::Interrupt) -> Result<EncodedExport, IoError> {
+     let r = checked_stages(doc, name_or_ext, opts, ctl, None)?;
+     ctl.check().map_err(|_| IoError::Cancelled)?;
+@@ -1219,6 +1271,7 @@
+ 
+ /// [`export_stages_with_renderer`] refused when the document's scratch was, or became, unreadable
+ /// while its pixels were read (previews included): their placeholders must never be saved.
++#[cfg(feature = "all-formats")]
+ fn checked_stages(
+     doc: &Document,
+     name_or_ext: &str,
+@@ -1270,6 +1323,7 @@
+ /// before its bytes are assembled: about 2.7 s of 3.0 s for a 24 MP, 5-layer RGB/8 document.
+ const PSD_MODEL_DONE: f32 = 0.9;
+ 
++#[cfg(feature = "all-formats")]
+ fn export_stages_with_renderer(
+     doc: &Document,
+     name_or_ext: &str,
+--- a/crates/io/src/linked.rs
++++ b/crates/io/src/linked.rs
+@@ -171,7 +171,12 @@
+         return Ok(((w, h), 72.0));
+     }
+     let cancel = || ctl.cancelled();
++    #[cfg(feature = "all-formats")]
+     let doc = crate::import_with(name, bytes, &photocraft_raster::Interrupt::cancel_only(&cancel)).map_err(|e| e.to_string())?.document;
++    #[cfg(not(feature = "all-formats"))]
++    let doc = crate::flat::import_flat_with_options(name, bytes, &crate::ImportOptions::default(), &photocraft_raster::Interrupt::cancel_only(&cancel))
++        .map_err(|e| e.to_string())?
++        .document;
+     Ok(((f64::from(doc.size.width), f64::from(doc.size.height)), f64::from(doc.resolution_dpi)))
+ }
+ 
+--- a/crates/io/src/psd_import.rs
++++ b/crates/io/src/psd_import.rs
+@@ -61,6 +61,7 @@
+     /// Document resolution (type sizes are converted to points with it).
+     pub dpi: f32,
+     /// The parsed `Txt2` block (type settings EngineData lacks, e.g. optical kerning).
++    #[cfg(feature = "all-formats")]
+     pub txt2: Option<photocraft_text::engine_data::Value>,
+     /// Smart-filter caches from the global `FEid`/`FXid` blocks (filter masks, by placed id).
+     pub filter_effects: Vec<craft_psd::filter_effects::FilterEffectsItem>,
+@@ -76,6 +77,7 @@
+     /// Source sizes of `PlLd`-only placed layers, by source id (read once per embedded file).
+     pub plld_sizes: std::collections::HashMap<String, Option<(f64, f64)>>,
+     /// Shared vector previews are hashed/parsed once, under a per-file work budget.
++    #[cfg(feature = "all-formats")]
+     pub vector_previews: crate::vector_preview::ImportCache,
+     /// Cancellation and progress for background opens (checked per layer record).
+     pub ctl: photocraft_raster::Interrupt<'a>,
+@@ -557,10 +559,7 @@
+             }
+             LayerContent::Adjustment(adj)
+         } else if let Some(block) = rec.block(b"TySh") {
+-            // Only canonical type data with a safe transform can become a text layer. A retained
+-            // foreign-order block must never be handed to the big-endian reader (#4758). Canonical
+-            // data the typed reader can't decode stays a type layer as before (usually without
+-            // text), so its TySh is saved back verbatim instead of being dropped with the raster.
++            #[cfg(feature = "all-formats")]
+             let parsed = (!block.is_foreign_order())
+                 .then(|| {
+                     photocraft_text::psd::text_layer_from_tysh(&block.data, self.dpi).or_else(|| {
+@@ -569,11 +568,15 @@
+                     })
+                 })
+                 .flatten();
+-            if let Some(mut t) = parsed {
++            #[cfg(not(feature = "all-formats"))]
++            let parsed: Option<TextLayer> = { let _ = block; None };
++            #[cfg(not(feature = "all-formats"))]
++            let _ = parsed;
++            #[cfg(feature = "all-formats")]
++            let text_content: Option<LayerContent> = parsed.map(|mut t| {
+                 let mut path_error = None;
+                 if let Some(txt2) = &self.txt2 {
+                     photocraft_text::psd::apply_txt2(&mut t, &block.data, txt2);
+-                    // Type on a path keeps its path only in its `Txt2` frame (#7962).
+                     path_error = photocraft_text::psd::apply_txt2_path(&mut t, &block.data, txt2).err();
+                     photocraft_text::psd::apply_txt2_frame(&mut t, &block.data, txt2);
+                 }
+@@ -581,13 +584,16 @@
+                     let shape = if matches!(t.shape, photocraft_doc::text::TextShape::Box { .. }) { "paragraph" } else { "point" };
+                     self.warn(format!("layer \"{name}\": its type path could not be read ({e}); it opens as {shape} text"));
+                 }
+-                // Photoshop's pixels stay until edited. Writers without type pixels are
+-                // rendered by text_import::prepare instead of retaining an empty cache.
+                 let cache = self.record_surface(rec, &name);
+                 let drawn = !cache.content_bounds().is_empty() || photocraft_text::psd::engine_text_is_blank(&block.data);
+                 t.cache = drawn.then_some(cache);
+                 t.psd_raw = principal(b"TySh");
+                 LayerContent::Text(t)
++            });
++            #[cfg(not(feature = "all-formats"))]
++            let text_content: Option<LayerContent> = None;
++            if let Some(c) = text_content {
++                c
+             } else {
+                 self.warn(format!("layer \"{name}\": type data in another byte order or with unsafe type geometry; kept as pixels"));
+                 LayerContent::Raster(self.record_surface(rec, &name))
+@@ -616,7 +622,12 @@
+             if self.fatal_error.is_none() && (soft || ((rec.rect.is_empty() || rec.rect.size().is_err()) && (!sh.path.subpaths.is_empty() || sh.path.inverted)))
+             {
+                 let canvas = Rect::new(0, 0, self.file.header.width as i32, self.file.header.height as i32);
+-                sh.cache = Some(photocraft_vector::render_shape(&sh, self.fmt, canvas));
++                #[cfg(feature = "all-formats")]
++                {
++                    sh.cache = Some(photocraft_vector::render_shape(&sh, self.fmt, canvas));
++                }
++                #[cfg(not(feature = "all-formats"))]
++                let _ = canvas;
+             }
+             LayerContent::Shape(sh)
+         } else if let Some(k) = fill_key {
+@@ -714,12 +725,15 @@
+             _ => stored,
+         };
+         // The global blocks' data lives in `self.global` (an owned open moves it out of the file).
++        #[cfg(feature = "all-formats")]
+         let vector_preview = rec.block(&crate::vector_preview::PSD_KEY).and_then(|block| {
+             let global = &self.global;
+             self.vector_previews.decode(&id, &block.data, || {
+                 crate::linked::embedded_payload_in_blocks(global.iter().map(|(_, key, data)| (key, data.as_slice())), &id).map(|(_, source)| source)
+             })
+         });
++        #[cfg(not(feature = "all-formats"))]
++        let vector_preview = None;
+         let mut sm = SmartObject {
+             contents_id,
+             source: SmartSource::Linked { path: id },
+@@ -1356,6 +1370,7 @@
+         damaged,
+         fatal_error: None,
+         dpi: doc.resolution_dpi,
++        #[cfg(feature = "all-formats")]
+         txt2: global.iter().find(|(_, k, _)| k == b"Txt2").and_then(|(_, _, d)| photocraft_text::psd::parse_txt2(d)),
+         filter_effects: Vec::new(),
+         filter_masks: Default::default(),
+@@ -1363,6 +1378,7 @@
+         unfiltered_bytes: 0,
+         smart_contents: Default::default(),
+         plld_sizes: Default::default(),
++        #[cfg(feature = "all-formats")]
+         vector_previews: Default::default(),
+         ctl: *ctl,
+         done: 0,
+@@ -1402,6 +1418,7 @@
+     (doc.layer_comps, doc.last_applied_comp, doc.last_document_state) = (comps, applied, state);
+     cx.warnings.extend(warnings);
+     crate::slices_map::import(&mut doc);
++    #[cfg(feature = "all-formats")]
+     cx.warnings.extend(crate::text_styles_map::import(&mut doc));
+     if ctl.cancelled() {
+         return None;
+--- a/crates/io/src/psd_export.rs
++++ b/crates/io/src/psd_export.rs
+@@ -524,24 +524,22 @@
+     }
+ 
+     /// The `TySh` block to write for type layer `t` of `l`, or `None` to write it as pixels.
++    #[cfg(feature = "all-formats")]
+     fn type_tysh(&self, l: &Layer, t: &photocraft_doc::TextLayer) -> Option<std::sync::Arc<Vec<u8>>> {
+-        // Text layers without PSD data (created here) get a generated TySh.
+         let generated = t.psd_raw.is_none().then(|| photocraft_text::psd::build_tysh(t, self.dpi, None)).flatten().map(std::sync::Arc::new);
+         let src = t.psd_raw.as_ref().or(generated.as_ref())?;
+-        // Character/paragraph style sheets from the document's styles.
+         let styled = crate::text_styles_map::export_tysh(src, t, &self.text_styles, self.dpi).map(std::sync::Arc::new);
+-        // `TextIndex` names the layer's object in the document's `Txt2` (where the
+-        // auto-kern mode lives); left at 0, every type layer would claim object 0 (#1348).
+-        // Keep an unchanged preserved TySh byte-for-byte (corpus_tysh_lossless).
+-        // Duplicate or out-of-range file TextIndex values must be renumbered,
+-        // however, even when no style sheet needed rebuilding: otherwise two
+-        // layers may read the same Txt2 object and acquire the wrong kerning.
+         let idx = self.text_index.get(&l.id).copied().unwrap_or(0);
+         let rewrite = styled.as_ref().or(generated.as_ref()).or_else(|| Some(src).filter(|d| photocraft_text::psd::text_index(d.as_slice()) != Some(idx)));
+         let fresh = rewrite.and_then(|d| photocraft_text::psd::set_text_index(d.as_slice(), idx)).map(std::sync::Arc::new);
+         Some(fresh.or(styled).unwrap_or_else(|| src.clone()))
+     }
+ 
++    #[cfg(not(feature = "all-formats"))]
++    fn type_tysh(&self, _l: &Layer, t: &photocraft_doc::TextLayer) -> Option<std::sync::Arc<Vec<u8>>> {
++        t.psd_raw.clone()
++    }
++
+     fn content_blocks(&mut self, l: &Layer) -> Vec<TaggedBlock> {
+         let mut raw: Vec<([u8; 4], Vec<u8>)> = l.psd_blocks.iter().filter(|(k, _)| !REGENERATED.contains(&k)).map(|(k, d)| (*k, d.to_vec())).collect();
+         // A stale multi-effects block would override the regenerated lfx2.
+@@ -550,6 +548,7 @@
+         }
+         // Regenerate the private preview from its typed, source-bound value. Never retain a
+         // stale block after source replacement or rasterization.
++        #[cfg(feature = "all-formats")]
+         raw.retain(|(key, _)| key != &crate::vector_preview::PSD_KEY);
+         let mut regenerated: Vec<([u8; 4], Vec<u8>)> = Vec::new();
+         // `keys` is in the importer's priority order (`psd_raw` came from the first key present),
+@@ -586,6 +585,7 @@
+             }
+             LayerContent::Text(t) => self.type_blocks(l, t, &mut raw),
+             LayerContent::Smart(sm) => {
++                #[cfg(feature = "all-formats")]
+                 if let Some(preview) = self.smart.vector_preview(sm) {
+                     raw.push((crate::vector_preview::PSD_KEY, preview.block.clone()));
+                 }
+@@ -911,7 +911,10 @@
+     /// they are; a linked file is read and embedded).
+     fn smart_source(&mut self, sm: &photocraft_doc::SmartObject, template: Option<&crate::smart_map::Placed>) -> Result<Source, String> {
+         use photocraft_doc::SmartSource;
++        #[cfg(feature = "all-formats")]
+         let preview = self.smart.vector_preview(sm).and_then(|preview| Some((preview.document.clone(), preview.frame?)));
++        #[cfg(not(feature = "all-formats"))]
++        let preview: Option<(Document, (f64, f64))> = None;
+         let mut source = match &sm.source {
+             // A file of the imported document, or one its placed-layer data names (a missing
+             // link stays a smart object, as in Photoshop).
+@@ -996,7 +999,11 @@
+                     };
+                     crate::linked::find_linked_file(&meta, uuid)
+                 });
+-                file.and_then(|f| crate::import(&f.file_name, &f.bytes).ok()).map(|r| r.document)
++                #[cfg(feature = "all-formats")]
++                let imported = file.and_then(|f| crate::import(&f.file_name, &f.bytes).ok()).map(|r| r.document);
++                #[cfg(not(feature = "all-formats"))]
++                let imported = file.and_then(|f| crate::flat::import_flat(&f.file_name, &f.bytes).ok()).map(|r| r.document);
++                imported
+             }
+         };
+         let c = doc.map(|d| {
+@@ -1123,7 +1130,10 @@
+                 let mut parts = vec![clip];
+                 if let Some(mut shape) = frame.stroke_shape() {
+                     // Readers that composite pixels see the border too, as for any shape layer.
+-                    shape.cache = Some(photocraft_vector::render_shape(&shape, self.fmt, self.canvas));
++                    #[cfg(feature = "all-formats")]
++                    {
++                        shape.cache = Some(photocraft_vector::render_shape(&shape, self.fmt, self.canvas));
++                    }
+                     let mut border = Layer::new("Frame Stroke", LayerContent::Shape(shape));
+                     border.psd_blocks.push((*b"pcFs", std::sync::Arc::new(vec![1])));
+                     let bid = self.fresh_id();
+--- a/crates/io/src/psd_export/document.rs
++++ b/crates/io/src/psd_export/document.rs
+@@ -214,12 +214,15 @@
+     // Txt2-only features (#10308).
+     // A restyle that would lose a style's fill colour is refused: the file's own block stays as it
+     // was, and the export says so.
++    #[cfg(feature = "all-formats")]
+     let txt2 = (previous.is_some() || photocraft_text::psd::needs_txt2(&text_layers)).then(|| {
+         photocraft_text::psd::build_txt2_at(&text_layers, previous.as_deref(), ex.dpi).unwrap_or_else(|e| {
+             ex.warnings.push(format!("type styles were not updated in the file's text block: {e}"));
+             previous.clone().unwrap_or_default()
+         })
+     });
++    #[cfg(not(feature = "all-formats"))]
++    let txt2: Option<Vec<u8>> = previous.clone();
+     for (sig, key, data) in preserved {
+         // With no type layers left the opened file's `Txt2` describes text that is gone (fonts and
+         // layout caches, often most of the file): Photoshop drops it, and so does the save (#9563).
+@@ -473,33 +476,40 @@
+         // Kept numbers are claimed first: a layer added below others must not take a number a
+         // layer above it keeps, or each of those would be renumbered onto its neighbour's object
+         // and take its style (#7773); nor may it land on a deleted layer's object.
+-        let mut used_txt = std::collections::HashSet::new();
+-        ex.text_index = Default::default();
+-        let mut fresh = Vec::new();
+-        for (_, _, l) in &walk {
+-            let LayerContent::Text(t) = &l.content else {
+-                continue;
+-            };
+-            match t.psd_raw.as_deref().and_then(|d| photocraft_text::psd::text_index(d)) {
+-                Some(i) if used_txt.insert(i) => {
+-                    ex.text_index.insert(l.id, i);
++        #[cfg(feature = "all-formats")]
++        {
++            let mut used_txt = std::collections::HashSet::new();
++            ex.text_index = Default::default();
++            let mut fresh = Vec::new();
++            for (_, _, l) in &walk {
++                let LayerContent::Text(t) = &l.content else {
++                    continue;
++                };
++                match t.psd_raw.as_deref().and_then(|d| photocraft_text::psd::text_index(d)) {
++                    Some(i) if used_txt.insert(i) => {
++                        ex.text_index.insert(l.id, i);
++                    }
++                    _ => fresh.push(l.id),
+                 }
+-                _ => fresh.push(l.id),
++            }
++            let objects =
++                doc.metadata.psd_global_blocks.iter().find(|(_, key, _)| key == b"Txt2").map_or(0, |(_, _, d)| photocraft_text::psd::txt2_object_count(d));
++            let mut next_txt = used_txt.iter().max().map_or(0, |m| m + 1).max(i32::try_from(objects).unwrap_or(i32::MAX));
++            if next_txt.saturating_add(fresh.len() as i32) > photocraft_text::psd::MAX_TEXT_INDEX + 1 {
++                next_txt = 0;
+             }
+-        }
+-        let objects =
+-            doc.metadata.psd_global_blocks.iter().find(|(_, key, _)| key == b"Txt2").map_or(0, |(_, _, d)| photocraft_text::psd::txt2_object_count(d));
+-        let mut next_txt = used_txt.iter().max().map_or(0, |m| m + 1).max(i32::try_from(objects).unwrap_or(i32::MAX));
+-        if next_txt.saturating_add(fresh.len() as i32) > photocraft_text::psd::MAX_TEXT_INDEX + 1 {
+-            next_txt = 0;
+-        }
+-        for id in fresh {
+-            while used_txt.contains(&next_txt) {
+-                next_txt += 1;
++            for id in fresh {
++                while used_txt.contains(&next_txt) {
++                    next_txt += 1;
++                }
++                used_txt.insert(next_txt);
++                ex.text_index.insert(id, next_txt);
+             }
+-            used_txt.insert(next_txt);
+-            ex.text_index.insert(id, next_txt);
+         }
++        #[cfg(not(feature = "all-formats"))]
++        {
++            ex.text_index = Default::default();
++        }
+     }
+ }
+ 
+--- a/crates/io/src/psd_export/smart.rs
++++ b/crates/io/src/psd_export/smart.rs
+@@ -72,6 +72,7 @@
+     /// the filtered pixels without the mask, as Photoshop's do (`compose::filter_mask`).
+     pub(super) unfiltered: std::collections::HashMap<photocraft_doc::LayerId, Surface>,
+     /// Source-bound previews shared by private blocks and smart-filter source documents.
++    #[cfg(feature = "all-formats")]
+     pub(super) vector_previews: crate::vector_preview::ExportCache,
+ }
+ 
+@@ -127,6 +128,7 @@
+ 
+     /// The validated native preview of `sm`, checked against its embedded bytes or the preserved
+     /// embedded file it links to (never a disk path).
++    #[cfg(feature = "all-formats")]
+     pub(super) fn vector_preview(&mut self, sm: &photocraft_doc::SmartObject) -> Option<std::sync::Arc<crate::vector_preview::Exported>> {
+         let preview = sm.vector_preview.as_ref()?;
+         let (owner, source) = match &sm.source {

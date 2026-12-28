@@ -1,0 +1,13 @@
+{
+  "app_id": "org.sheepstation.missingver",
+  "app_name": "MissingVer",
+  "menus": [
+    {
+      "id": "menu_file",
+      "label": "File",
+      "items": [
+        { "id": "file_quit", "label": "Quit", "kind": "item", "shortcut": "Q", "cmd": 32767 }
+      ]
+    }
+  ]
+}

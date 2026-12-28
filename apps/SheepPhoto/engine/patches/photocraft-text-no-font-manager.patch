@@ -1,0 +1,86 @@
+--- a/crates/text/Cargo.toml
++++ b/crates/text/Cargo.toml
+@@ -19,7 +19,6 @@
+ # No `system` feature: fontique's system backend links fontconfig on Linux. The installed fonts
+ # come from the craft font Catalog; the bundled fonts are always registered (native + web).
+ craft-font-catalog = { workspace = true }
+-craft-font-manager = { workspace = true }
+ parley = { version = "0.11", default-features = false, features = ["std"] }
+ skrifa = "0.47"
+ flate2 = { workspace = true }
+--- a/crates/text/src/fonts.rs
++++ b/crates/text/src/fonts.rs
+@@ -10,7 +10,55 @@
+ use std::sync::{Arc, LazyLock};
+ 
+ use craft_font_catalog::{Catalog, FontEnv, Limits, Os, Source};
+-use craft_font_manager::axes::{FontAxis, NamedInstance, read_axes, read_named_instances};
++/// One variation axis of a face (inlined from `craft-font-manager` to keep `wasm32` offline and small).
++#[derive(Clone, Debug, PartialEq)]
++pub struct FontAxis {
++    pub tag: [u8; 4],
++    pub name: String,
++    pub min: f32,
++    pub default: f32,
++    pub max: f32,
++    pub hidden: bool,
++}
++
++/// A named instance of a variable face.
++#[derive(Clone, Debug, PartialEq)]
++pub struct NamedInstance {
++    pub name: String,
++    pub coordinates: Vec<([u8; 4], f32)>,
++}
++
++fn skrifa_name(font: &skrifa::FontRef, id: StringId) -> Option<String> {
++    font.localized_strings(id).english_or_first().map(|s| s.to_string()).filter(|s| !s.is_empty())
++}
++
++fn read_axes(data: &[u8], index: u32) -> Vec<FontAxis> {
++    let Ok(font) = skrifa::FontRef::from_index(data, index) else { return Vec::new() };
++    font.axes()
++        .iter()
++        .map(|axis| FontAxis {
++            tag: axis.tag().to_be_bytes(),
++            name: skrifa_name(&font, axis.name_id()).unwrap_or_default(),
++            min: axis.min_value(),
++            default: axis.default_value(),
++            max: axis.max_value(),
++            hidden: axis.is_hidden(),
++        })
++        .collect()
++}
++
++fn read_named_instances(data: &[u8], index: u32) -> Vec<NamedInstance> {
++    let Ok(font) = skrifa::FontRef::from_index(data, index) else { return Vec::new() };
++    let tags: Vec<[u8; 4]> = font.axes().iter().map(|axis| axis.tag().to_be_bytes()).collect();
++    font.named_instances()
++        .iter()
++        .map(|instance| NamedInstance {
++            name: skrifa_name(&font, instance.subfamily_name_id()).unwrap_or_default(),
++            coordinates: tags.iter().copied().zip(instance.user_coords()).collect(),
++        })
++        .collect()
++}
++
+ use parley::FontContext;
+ use parley::fontique::{Blob, Collection, CollectionOptions, FontInfoOverride, FontStyle, FontWeight, FontWidth, GenericFamily, SourceCache};
+ use skrifa::raw::{FileRef, TableProvider, types::Tag};
+--- a/crates/text/src/render.rs
++++ b/crates/text/src/render.rs
+@@ -34,7 +34,13 @@
+ /// Peak working bytes one rasterization may keep live. [`MAX_PIXELS`] does not bound them: the
+ /// accumulator and the output surface are both `stride` deep, so a CMYK render reserves several
+ /// times what a plain grey one does for the same pixels.
+-const MAX_RASTER_BYTES: u64 = if cfg!(target_pointer_width = "64") { 4 << 30 } else { 1 << 30 };
++const MAX_RASTER_BYTES: u64 = if cfg!(target_arch = "wasm32") {
++    32 << 20
++} else if cfg!(target_pointer_width = "64") {
++    4 << 30
++} else {
++    1 << 30
++};
+ 
+ /// Whether a `w` x `h` render's peak working bytes fit `max_bytes`: the f32 accumulator and the
+ /// output surface (both `stride` deep), plus the coverage buffers live at the peak. A pass peaks

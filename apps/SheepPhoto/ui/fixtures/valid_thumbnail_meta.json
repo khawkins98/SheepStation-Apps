@@ -1,0 +1,27 @@
+{
+  "op": "0x0006",
+  "header_bytes": 8,
+  "header_layout": ["u16_le:w", "u16_le:h", "u16_le:flags", "u16_le:reserved"],
+  "max_dim": 64,
+  "max_total_bytes": 16392,
+  "samples": [
+    {
+      "request": { "target": "doc", "layer_id": 0, "max_dim": 64 },
+      "reply_header": { "w": 64, "h": 48, "flags": 1, "reserved": 0 },
+      "expected_payload_bytes": 12288,
+      "expected_total_bytes": 12296
+    },
+    {
+      "request": { "target": "layer", "layer_id": 12, "max_dim": 64 },
+      "reply_header": { "w": 64, "h": 64, "flags": 3, "reserved": 0 },
+      "expected_payload_bytes": 16384,
+      "expected_total_bytes": 16392
+    },
+    {
+      "request": { "target": "mask", "layer_id": 12, "max_dim": 1 },
+      "reply_header": { "w": 1, "h": 1, "flags": 0, "reserved": 0 },
+      "expected_payload_bytes": 4,
+      "expected_total_bytes": 12
+    }
+  ]
+}

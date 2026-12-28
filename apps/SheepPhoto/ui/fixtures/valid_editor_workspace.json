@@ -1,0 +1,430 @@
+{
+  "ui_version": "1.0",
+  "app_id": "org.sheepstation.gridedit",
+  "app_name": "GridEdit",
+  "menu_auto_split": true,
+  "menus": [
+    {
+      "id": "menu_file",
+      "label": "File",
+      "menu_id": 129,
+      "items": [
+        { "id": "file_new", "label": "New Canvas\u2026", "kind": "item", "shortcut": "N", "cmd": 1001, "enable_bit": 0 },
+        { "id": "file_open", "label": "Open\u2026", "kind": "item", "shortcut": "O", "cmd": 1002, "enable_bit": 0 },
+        { "id": "file_sep_1", "label": "-", "kind": "separator" },
+        { "id": "file_save", "label": "Save", "kind": "item", "shortcut": "S", "cmd": 1003, "enable_bit": 1 },
+        { "id": "file_save_copy", "label": "Save Copy\u2026", "kind": "item", "shortcut": "Shift+S", "cmd": 1004, "enable_bit": 1 },
+        {
+          "id": "file_export_sub",
+          "label": "Export",
+          "kind": "submenu",
+          "menu_id": 140,
+          "items": [
+            { "id": "export_png", "label": "PNG\u2026", "kind": "item", "cmd": 1010, "enable_bit": 1 },
+            { "id": "export_svg", "label": "SVG\u2026", "kind": "item", "cmd": 1011, "enable_bit": 1 }
+          ]
+        },
+        { "id": "file_sep_2", "label": "-", "kind": "separator" },
+        { "id": "file_quit", "label": "Quit", "kind": "item", "shortcut": "Q", "cmd": 32767 }
+      ]
+    },
+    {
+      "id": "menu_edit",
+      "label": "Edit",
+      "menu_id": 130,
+      "items": [
+        { "id": "edit_undo", "label": "Undo", "kind": "item", "shortcut": "Z", "cmd": 2001, "enable_bit": 2 },
+        { "id": "edit_redo", "label": "Redo", "kind": "item", "shortcut": "Shift+Z", "cmd": 2002, "enable_bit": 3 },
+        { "id": "edit_sep_1", "label": "-", "kind": "separator" },
+        { "id": "edit_hdr_clip", "label": "Clipboard", "kind": "header" },
+        { "id": "edit_cut", "label": "Cut", "kind": "item", "shortcut": "X", "cmd": 2003, "enable_bit": 4 },
+        { "id": "edit_copy", "label": "Copy", "kind": "item", "shortcut": "C", "cmd": 2004, "enable_bit": 4 },
+        { "id": "edit_paste", "label": "Paste", "kind": "item", "shortcut": "V", "cmd": 2005, "enable_bit": 5 }
+      ]
+    },
+    {
+      "id": "menu_view",
+      "label": "View",
+      "menu_id": 131,
+      "items": [
+        { "id": "view_zoom_in", "label": "Zoom In", "kind": "item", "shortcut": "+", "cmd": 3001, "enable_bit": 1 },
+        { "id": "view_zoom_out", "label": "Zoom Out", "kind": "item", "shortcut": "-", "cmd": 3002, "enable_bit": 1 },
+        { "id": "view_sep_1", "label": "-", "kind": "separator" },
+        { "id": "view_grid", "label": "Show Grid", "kind": "item", "shortcut": "'", "cmd": 3003, "enable_bit": 1, "check_bit": 0 },
+        { "id": "view_guides", "label": "Show Guides", "kind": "item", "shortcut": ";", "cmd": 3004, "enable_bit": 1, "check_bit": 1 }
+      ]
+    }
+  ],
+  "toolbar": {
+    "max_columns": 2,
+    "groups": [
+      {
+        "group_id": "grp_select",
+        "tools": [
+          {
+            "id": "tool_move",
+            "label": "Move",
+            "glyph": "cursor_move",
+            "shortcut": "V",
+            "gesture_mode": "transform_box",
+            "cursor_kind": "move",
+            "options_schema": [
+              { "id": "opt_auto_select", "type": "checkbox", "label": "Auto-Select", "bind": "move.auto_select", "cmd": 4101, "default": true }
+            ]
+          },
+          {
+            "id": "tool_rect_sel",
+            "label": "Box Select",
+            "glyph": "select_rect",
+            "shortcut": "M",
+            "gesture_mode": "drag_rect",
+            "cursor_kind": "crosshair",
+            "options_schema": [
+              { "id": "opt_feather", "type": "number", "label": "Feather", "bind": "sel.feather", "cmd": 4102, "min": 0, "max": 64, "step": 1, "default": 0, "unit": "px", "precision": 0 }
+            ]
+          }
+        ]
+      },
+      {
+        "group_id": "grp_draw",
+        "tools": [
+          {
+            "id": "tool_stroke",
+            "label": "Stroke",
+            "glyph": "nib",
+            "shortcut": "B",
+            "gesture_mode": "polyline",
+            "cursor_kind": "crosshair",
+            "options_schema": [
+              { "id": "opt_size", "type": "slider", "label": "Size", "bind": "stroke.size", "cmd": 4201, "min": 1, "max": 200, "step": 1, "default": 12, "unit": "px" }
+            ]
+          },
+          {
+            "id": "tool_line",
+            "label": "Line",
+            "glyph": "line_seg",
+            "shortcut": "L",
+            "gesture_mode": "drag_line",
+            "cursor_kind": "crosshair"
+          },
+          {
+            "id": "tool_curve",
+            "label": "Vector Path",
+            "glyph": "bezier_pen",
+            "shortcut": "P",
+            "gesture_mode": "bezier",
+            "cursor_kind": "crosshair"
+          }
+        ]
+      },
+      {
+        "group_id": "grp_sample",
+        "tools": [
+          {
+            "id": "tool_sample",
+            "label": "Sample",
+            "glyph": "dropper",
+            "shortcut": "I",
+            "gesture_mode": "point",
+            "cursor_kind": "dropper",
+            "spring_key": "Opt"
+          }
+        ]
+      },
+      {
+        "group_id": "grp_nav",
+        "tools": [
+          {
+            "id": "tool_pan",
+            "label": "Pan",
+            "glyph": "hand",
+            "shortcut": "H",
+            "gesture_mode": "pan",
+            "cursor_kind": "hand",
+            "spring_key": "Space"
+          },
+          {
+            "id": "tool_zoom",
+            "label": "Zoom",
+            "glyph": "magnify",
+            "shortcut": "Z",
+            "gesture_mode": "zoom",
+            "cursor_kind": "zoom_in"
+          }
+        ]
+      }
+    ]
+  },
+  "dock_panels": [
+    {
+      "id": "panel_layers",
+      "title": "Structure",
+      "tab_group": "dock_primary",
+      "default_visible": true,
+      "min_width": 220,
+      "min_height": 220,
+      "widgets": [
+        {
+          "id": "w_blend",
+          "type": "popup",
+          "label": "Composite",
+          "bind": "layer.mode",
+          "cmd": 5001,
+          "popup_menu_id": 900,
+          "default": "normal",
+          "options": [
+            { "value": "normal", "label": "Normal" },
+            { "value": "multiply", "label": "Multiply" },
+            { "value": "screen", "label": "Screen" },
+            { "value": "overlay", "label": "Overlay" }
+          ]
+        },
+        {
+          "id": "w_opacity",
+          "type": "slider",
+          "label": "Opacity",
+          "bind": "layer.opacity",
+          "cmd": 5002,
+          "min": 0,
+          "max": 100,
+          "step": 1,
+          "default": 100,
+          "unit": "%"
+        },
+        {
+          "id": "w_lock",
+          "type": "checkbox",
+          "label": "Lock Node",
+          "bind": "layer.locked",
+          "cmd": 5003,
+          "default": false
+        },
+        {
+          "id": "w_div_1",
+          "type": "divider",
+          "orientation": "horizontal",
+          "spacing": 6
+        },
+        {
+          "id": "w_tree",
+          "type": "tree_list",
+          "source": "tree_items",
+          "show_thumbnails": true,
+          "show_visibility": true,
+          "show_opacity": true,
+          "allow_reorder": true,
+          "row_height": 32,
+          "cmd": 5010,
+          "toggle_cmd": 5011,
+          "reorder_cmd": 5012
+        },
+        {
+          "id": "w_layer_actions",
+          "type": "button_row",
+          "layout": "equal",
+          "buttons": [
+            { "id": "btn_add_node", "label": "Add", "cmd": 5020 },
+            { "id": "btn_dup_node", "label": "Clone", "cmd": 5021 },
+            { "id": "btn_del_node", "label": "Remove", "cmd": 5022 }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "panel_color",
+      "title": "Palette",
+      "tab_group": "dock_primary",
+      "default_visible": true,
+      "min_width": 220,
+      "min_height": 200,
+      "widgets": [
+        {
+          "id": "w_picker",
+          "type": "color_picker_2d",
+          "mode": "sv_hue",
+          "show_alpha": false,
+          "bind": "color.primary",
+          "cmd": 5101
+        },
+        {
+          "id": "w_swatches",
+          "type": "swatch_grid",
+          "columns": 8,
+          "max_swatches": 32,
+          "allow_custom": true,
+          "bind": "color.swatch_idx",
+          "cmd": 5102
+        },
+        {
+          "id": "w_color_readout",
+          "type": "label",
+          "text": "Primary Color",
+          "bind": "color.hex",
+          "align": "left",
+          "style": "mono"
+        }
+      ]
+    },
+    {
+      "id": "panel_history",
+      "title": "History",
+      "tab_group": "dock_secondary",
+      "default_visible": true,
+      "min_width": 220,
+      "min_height": 160,
+      "widgets": [
+        {
+          "id": "w_hist",
+          "type": "history_list",
+          "source": "history_items",
+          "max_visible": 32,
+          "cmd": 5201
+        },
+        {
+          "id": "w_hist_reset",
+          "type": "button",
+          "label": "Revert to Initial",
+          "cmd": 5202,
+          "variant": "danger"
+        }
+      ]
+    },
+    {
+      "id": "panel_actions",
+      "title": "Macros",
+      "tab_group": "dock_secondary",
+      "default_visible": false,
+      "min_width": 220,
+      "min_height": 160,
+      "widgets": [
+        {
+          "id": "w_macros",
+          "type": "action_list",
+          "source": "action_items",
+          "show_play_button": true,
+          "show_record_button": true,
+          "cmd": 5301,
+          "play_cmd": 5302,
+          "record_cmd": 5303
+        }
+      ]
+    },
+    {
+      "id": "panel_inspect",
+      "title": "Navigator",
+      "tab_group": "dock_info",
+      "default_visible": true,
+      "min_width": 220,
+      "min_height": 200,
+      "widgets": [
+        {
+          "id": "w_minimap",
+          "type": "minimap",
+          "target": "doc",
+          "max_width": 160,
+          "max_height": 120,
+          "show_viewport_rect": true,
+          "pan_cmd": 5401
+        },
+        {
+          "id": "w_histogram",
+          "type": "histogram",
+          "channels": ["luma", "r", "g", "b"],
+          "bins": 256,
+          "bind": "stats.histogram"
+        },
+        {
+          "id": "w_anchor",
+          "type": "anchor_grid",
+          "rows": 3,
+          "cols": 3,
+          "bind": "transform.anchor",
+          "cmd": 5402
+        }
+      ]
+    }
+  ],
+  "dialogs": [
+    {
+      "id": "dlg_tone_studio",
+      "title": "Tone Studio",
+      "layout": "studio",
+      "width": 640,
+      "height": 420,
+      "preview_cmd": 6001,
+      "clear_preview_cmd": 6002,
+      "commit_cmd": 6003,
+      "cancel_cmd": 6004,
+      "preview_debounce_ms": 80,
+      "params": [
+        {
+          "id": "p_preview",
+          "type": "live_canvas",
+          "width": 280,
+          "height": 220,
+          "interactive": true,
+          "bind": "studio.preview",
+          "cmd": 6010
+        },
+        {
+          "id": "p_curve",
+          "type": "curve_spline",
+          "max_points": 16,
+          "domain_min": 0,
+          "domain_max": 255,
+          "range_min": 0,
+          "range_max": 255,
+          "channels": ["luma", "r", "g", "b"],
+          "bind": "studio.curve",
+          "cmd": 6011
+        },
+        {
+          "id": "p_gain",
+          "type": "number",
+          "label": "Gain",
+          "min": -100,
+          "max": 100,
+          "step": 1,
+          "precision": 0,
+          "default": 0,
+          "unit": "%",
+          "bind": "studio.gain"
+        },
+        {
+          "id": "p_smooth",
+          "type": "slider",
+          "label": "Smoothness",
+          "min": 0,
+          "max": 100,
+          "step": 1,
+          "default": 25,
+          "unit": "%",
+          "bind": "studio.smooth"
+        }
+      ],
+      "sections": [
+        { "id": "sec_preview", "label": "Preview", "widget_ids": ["p_preview"] },
+        { "id": "sec_controls", "label": "Response", "widget_ids": ["p_curve", "p_gain", "p_smooth"] }
+      ]
+    }
+  ],
+  "task_bar": [
+    {
+      "id": "tb_selection",
+      "context_when": "has_selection",
+      "items": [
+        { "id": "tb_invert", "label": "Invert", "cmd": 7001, "enable_bit": 4 },
+        { "id": "tb_clear", "label": "Clear", "cmd": 7002, "enable_bit": 4 },
+        { "id": "tb_deselect", "label": "Deselect", "cmd": 7003, "enable_bit": 4 }
+      ]
+    }
+  ],
+  "doc_tabs": {
+    "max_slots": 8,
+    "show_dirty_dot": true,
+    "show_close_button": true,
+    "switch_cmd": 8001,
+    "close_cmd": 8002,
+    "new_cmd": 1001
+  }
+}
