@@ -10,7 +10,7 @@ permissions:
 
 # Only superseded pull request builds can cancel one another.
 concurrency:
-  group: portable-suite-${{ github.event.pull_request.number || github.run_id }}
+  group: portable-suite-${{ github.run_attempt == 1 && github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
