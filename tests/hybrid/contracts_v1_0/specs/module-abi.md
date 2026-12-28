@@ -5,7 +5,7 @@
 
 **Backward-compatibility guarantee:** Hybrid `1.0` is a frozen stable contract. Minor revisions (`1.x`) may only introduce backwards-compatible optional feature bits; all core `1.0` exports, signatures, and `sh_abi_version() == 0x00010000` remain stable across `1.x`. Pre-release `0.1..0.4` modules are rejected with `HYBRID_ERR_BAD_VERSION`.
 
-See also: [Package format (`1.0`)](package-format.md), [Guest protocol (`1.0`)](guest-protocol.md), [v0.4 draft](../v0.4/module-abi.md), and the [Hybrid Applications plan](../../../planning/HYBRID-APPLICATIONS.md).
+See also: [Package format (`1.0`)](package-format.md) and [Guest protocol (`1.0`)](guest-protocol.md).
 Constants mirror [`SheepShaver/src/include/hybrid_abi.h`](../../../../SheepShaver/src/include/hybrid_abi.h).
 
 ## 1. Module Requirements

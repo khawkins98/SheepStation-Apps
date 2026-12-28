@@ -5,8 +5,8 @@
     "package_format": "1.0"
   },
   "manifest_file": "fixtures/contracts_v1_0.json",
-  "manifest_sha256": "41f1f5e8465e1a422772f732da6273ce7c7737a125fb1ac7297acbee4a96c04b",
-  "snapshot_sha256": "dc6ac87417c23fe7e4750b610d4ad5022cffb24c27196f394673da5a86d14ee5",
-  "source_commit": "058567293716d303c414ef498e3742b5a95f77f1",
+  "manifest_sha256": "2ff7580ac29e710f04ce3a5a2eb44671474a722c5a4aa797602fa48e3bf56e68",
+  "snapshot_sha256": "1186d5d84d712d6cbf6326678661f9c457df9451a22aff445c4ec7f11de1bf78",
+  "source_commit": "f1415d179eb13e0864ce5209fe4dfff08f188ac9",
   "source_repo": "SheepStation"
 }

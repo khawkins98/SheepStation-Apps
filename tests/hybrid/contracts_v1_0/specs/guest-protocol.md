@@ -5,7 +5,7 @@
 
 **Backward-compatibility guarantee:** Hybrid `1.0` is a frozen stable contract. Minor revisions (`1.x`) preserve all `1.0` opcodes (`0x0001..0x000E`), wire header offsets, reply status/error codes (`1..19`), and `POLL` event contracts (`1..7`). Pre-release `0.1..0.4` envelopes are rejected with `HYBRID_ERR_BAD_VERSION`.
 
-See also: [Package format (`1.0`)](package-format.md), [Module ABI (`1.0`)](module-abi.md), [v0.4 draft](../v0.4/guest-protocol.md), and the [Hybrid Applications plan](../../../planning/HYBRID-APPLICATIONS.md).
+See also: [Package format (`1.0`)](package-format.md) and [Module ABI (`1.0`)](module-abi.md).
 Constants mirror [`SheepShaver/src/include/hybrid_abi.h`](../../../../SheepShaver/src/include/hybrid_abi.h) and [`SheepShaver/src/include/hybrid_broker.h`](../../../../SheepShaver/src/include/hybrid_broker.h).
 
 ## 1. Opt-in Enablement

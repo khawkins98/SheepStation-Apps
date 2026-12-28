@@ -5,7 +5,7 @@
 
 **Backward-compatibility guarantee:** Hybrid `1.0` is a frozen stable contract. Minor revisions (`1.x`) may only add backwards-compatible optional fields, optional feature bits, or additive policy controls; they must never alter existing `1.0` wire layouts, manifest offsets, `SHSG` v1 byte format, or core module exports. Pre-release `0.1..0.4` packages and envelopes are rejected with `HYBRID_ERR_BAD_VERSION`.
 
-See also: [Guest protocol (`1.0`)](guest-protocol.md), [Module ABI (`1.0`)](module-abi.md), [v0.4 draft](../v0.4/package-format.md), and the [Hybrid Applications plan](../../../planning/HYBRID-APPLICATIONS.md).
+See also: [Guest protocol (`1.0`)](guest-protocol.md) and [Module ABI (`1.0`)](module-abi.md).
 Constants mirror [`SheepShaver/src/include/hybrid_abi.h`](../../../../SheepShaver/src/include/hybrid_abi.h) and [`SheepShaver/src/include/hybrid_approval.h`](../../../../SheepShaver/src/include/hybrid_approval.h).
 
 ## 1. Container Layout
