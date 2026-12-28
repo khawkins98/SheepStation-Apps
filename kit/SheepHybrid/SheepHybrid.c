@@ -2039,14 +2039,15 @@ SheepHybridStreamRc SheepHybridStreamDownloadCommit(
 {
     uint8_t pstr[1 + SH_WIRE_STREAM_COMMIT_LEN];
     uint8_t echo_local[32];
-    /* Guard against out_sha256 aliasing st->sha256 before zeroing/polling. */
-    uint8_t *echo_dst = (out_sha256 && out_sha256 != st->sha256) ? out_sha256 : echo_local;
+    uint8_t *echo_dst;
     uint32_t regs[4];
     SheepHybridReply rep;
 
     if (!st) {
         return SH_STREAM_RC_ERROR;
     }
+    /* Guard against out_sha256 aliasing st->sha256 before zeroing/polling. */
+    echo_dst = (out_sha256 && out_sha256 != st->sha256) ? out_sha256 : echo_local;
     if (st->state == SH_STREAM_DONE && st->dir == SH_STREAM_DIR_DOWNLOAD) {
         if (out_sha256 && out_sha256 != st->sha256) {
             memcpy(out_sha256, st->sha256, 32u);
