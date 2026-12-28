@@ -33,7 +33,17 @@ def inventory(volume):
     return result
 
 
-def _scan(b, clean, root_flags=None):
+def date_fields(volume):
+    """Locate creation/modification pairs in a freshly packaged HFS volume."""
+    dates = {}
+    _scan(volume, True, dates=dates)
+    for offset in (1024, len(volume)-1024):
+        require(volume[offset:offset+2] == b'BD', 'master directory block')
+        dates[offset+2] = 'volume'
+    return dates
+
+
+def _scan(b, clean, root_flags=None, dates=None):
     folders = {}
 
     def short(p):
@@ -92,6 +102,9 @@ def _scan(b, clean, root_flags=None):
                 folder = long(rec+6)
                 require(folder not in folders, 'duplicate folder ID')
                 folders[folder] = path
+                if dates is not None:
+                    require(rec+18 <= s+end, 'directory dates')
+                    dates[rec+10] = 'directory'
                 if folder == 2 and root_flags is not None:
                     # dirUsrInfo starts with an eight-byte window rectangle.
                     require(rec+32 <= s+end, 'root Finder flags')
@@ -99,6 +112,8 @@ def _scan(b, clean, root_flags=None):
             if kind != 512:
                 continue
             require(rec+102 == s+end, 'file record size')
+            if dates is not None:
+                dates[rec+44] = 'file'
             meta = bytearray(b[rec:rec+102])
             hashes = []
             for word, ex in ((24,74),(34,86)):

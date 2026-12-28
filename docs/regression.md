@@ -19,8 +19,14 @@ them. Existing out directories stay untouched.
 
 To compare CueSheet alone, run `make package` in two clean checkouts of
 the same commit. Run `python3 tests/compare.py FIRST/out SECOND/out`
-with the two output paths. HFS dates can change the disc hash even when
-the application and audio match.
+with the two output paths. The MacBinary header stores creation and
+modification dates at offsets 91–98 and their header CRC at 124–125
+(zero-based). The comparison validates both CRCs and rejects changes
+elsewhere in the file. On the disc it permits only creation and modification
+dates in the two HFS master directory blocks and in catalog file and folder
+records. The report counts changed bytes by record type. Run
+`python3 tests/corruption.py` after packaging to check that changes outside
+these fields still fail, even alongside legitimate date differences.
 
 The compiler probe prints an expected invalid initializer diagnostic for the unmodified PowerPC declaration. It also requires successful compilation with SheepKit on PPC and the stock scalar declaration on 68K. Investigate any change before updating the toolchain. This probe cannot establish runtime compatibility.
 
