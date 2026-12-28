@@ -224,7 +224,8 @@ static int             s_exec_q_count = 0;
 /* Bounded static transfer buffers (zero multi-MiB guest allocations). */
 static uint8_t s_resp_buf[SH_MAX_STREAM_RESP_BYTES];
 static uint8_t s_tile_buf[SH_TILE_RGBA8_BYTES];
-static char    s_req_json[2048];
+static char    s_req_json[8192];
+static SpStrokeCollector s_stroke_col;
 static char    s_last_exec_cmd[48];
 
 /* Streaming Open / Import state (supports all 8 M1 import stream kinds). */
@@ -1217,6 +1218,13 @@ static int submit_op_for_slot(int slot, uint32_t op, const char *req_data, uint3
     }
     if (op != SP_OP_SCHEMA && !(op == SP_OP_EXEC && handle == 0) && handle == 0) return 0;
 
+    if (req_len > sizeof(s_hybrid.chunk_buf)) {
+        if (busy_msg) {
+            sp_state_set_status_notice(dst, "Request too large for engine buffer.", 180u);
+            if (dw) sp_docwin_inval_status_mac(dw);
+        }
+        return 0;
+    }
     if (dw && op != SP_OP_SELECTION_OUTLINE &&
         op != SP_OP_THUMBNAIL && op != SP_OP_OVERLAY &&
         (!s_ui_ops_ok || (op != (uint32_t)s_ui_ops.thumbnail &&
@@ -1224,7 +1232,7 @@ static int submit_op_for_slot(int slot, uint32_t op, const char *req_data, uint3
         /* Clear stale pre-edit tile requests and bump generation so late tiles discard. */
         bump_and_clear_inflight(dw, dst);
     }
-    if (req_len > 0 && req_len <= sizeof(s_hybrid.chunk_buf)) {
+    if (req_len > 0) {
         memcpy(s_hybrid.chunk_buf, req_data, req_len);
     }
     if (!SheepHybridSubmit(&s_hybrid, SheepHybridMacTransport(), handle, rev, op,
@@ -1564,6 +1572,32 @@ static SpLiquifyModel      s_liq_model;
 static char                s_studio_json[8192];
 
 static int                 s_studio_op_err = 0;
+
+static int promote_startup_placeholder_to_engine_doc(void)
+{
+    SpDocWindow *dw = sp_shell_active_doc_mac();
+    int n;
+    if (!dw || dw->is_engine_doc || s_state.dirty) {
+        return 0;
+    }
+    if (!s_hybrid_online || !s_hybrid.open_ok || s_engine_phase != SP_EP_READY) {
+        return 0;
+    }
+    sp_studios_newdoc_init(&s_nd_model);
+    sp_studios_newdoc_apply_preset(&s_nd_model, SP_NEWDOC_PRESET_512);
+    snprintf(s_nd_model.name, sizeof(s_nd_model.name), "Untitled");
+    s_pending_new_doc_slot = sp_shell_active_doc_idx_mac();
+    s_pending_new_doc_name = 1;
+    s_pending_new_doc_allocated = 0;
+    n = sp_studios_fmt_new_doc(&s_nd_model, s_studio_json, sizeof(s_studio_json));
+    if (n <= 0 || !submit_exec_json(s_studio_json, (uint32_t)n, "Creating document...")) {
+        s_pending_new_doc_name = 0;
+        s_pending_new_doc_slot = -1;
+        s_pending_new_doc_allocated = 0;
+        return 0;
+    }
+    return 1;
+}
 
 static int studios_wait_idle_cb(void *user, unsigned timeout_ticks)
 {
@@ -3368,9 +3402,16 @@ static void on_command(void *user, int cmd_id)
             dw->gw_has_pixels = 0;
             dw->crop.active = 0;
             sp_docwin_reset_tiles(dw);
-            if (close_h != 0u) queue_doc_close(close_h);
+            if (close_h != 0u) {
+                clear_adj_kinds_for_doc(close_h);
+                queue_doc_close(close_h);
+            }
         }
-        sp_state_load_demo_doc(&s_state, "SheepPhotoSample.pcraft", 512, 512);
+        clear_exec_queue_for_slot(sp_shell_active_doc_idx_mac());
+        s_state.dirty = 0;
+        if (!dw || !promote_startup_placeholder_to_engine_doc()) {
+            sp_state_load_demo_doc(&s_state, "SheepPhotoSample.pcraft", 512, 512);
+        }
         sp_shell_refresh_all_mac();
         return;
     }
@@ -4396,11 +4437,19 @@ static void on_canvas_click(void *user, Point local, unsigned modifiers)
         return;
     }
     if (s_state.active_tool == SP_TOOL_BRUSH || s_state.active_tool == SP_TOOL_ERASER) {
-        float pts[16][3];
-        uint32_t pt_count = 0;
         Point prev = local;
         uint8_t rgba[4];
 
+        if (!dw->is_engine_doc) {
+            sp_state_set_status_notice(
+                &s_state,
+                (s_hybrid_online && s_hybrid.open_ok && s_engine_phase != SP_EP_READY)
+                    ? "Creating document; wait..."
+                    : "Engine offline; connect to edit.",
+                180u);
+            sp_docwin_inval_status_mac(dw);
+            return;
+        }
         if (!sp_state_can_submit_stroke(&s_state, dw->is_engine_doc,
                                         s_engine_phase == SP_EP_READY)) {
             if (dw->is_engine_doc && s_engine_phase != SP_EP_READY) {
@@ -4423,12 +4472,9 @@ static void on_canvas_click(void *user, Point local, unsigned modifiers)
 
         /* Speedup #3: lightweight QuickDraw PaintOval/line preview during StillDown(). */
         sp_docwin_draw_drag_dot_mac(dw, local.h, local.v, s_state.brush_size, rgba);
-        pts[pt_count][0] = (float)dx;
-        pts[pt_count][1] = (float)dy;
-        pts[pt_count][2] = 1.0f;
-        pt_count++;
+        sp_stroke_collector_init(&s_stroke_col, dx, dy);
 
-        while (StillDown() && pt_count < 16u) {
+        while (StillDown()) {
             Point cur;
             GetMouse(&cur);
             cur.h = (short)(cur.h - dw->ruler_offset);
@@ -4437,19 +4483,24 @@ static void on_canvas_click(void *user, Point local, unsigned modifiers)
                 int ndx, ndy;
                 sp_docwin_draw_drag_seg_mac(dw, prev.h, prev.v, cur.h, cur.v, s_state.brush_size, rgba);
                 sp_docwin_view_to_doc(dw, cur.h, cur.v, &ndx, &ndy);
-                pts[pt_count][0] = (float)ndx;
-                pts[pt_count][1] = (float)ndy;
-                pts[pt_count][2] = 1.0f;
-                pt_count++;
+                sp_stroke_collector_push(&s_stroke_col, ndx, ndy);
                 prev = cur;
             }
         }
+        sp_stroke_collector_finish(&s_stroke_col);
 
-        if (sp_state_commit_stroke(&s_state) && dw->is_engine_doc) {
+        {
             int len = sp_wire_fmt_apply_stroke(s_req_json, sizeof(s_req_json),
                                                s_state.layers[s_state.selected_layer].id,
-                                               rgba, s_state.brush_size, pts, pt_count);
-            if (len > 0) {
+                                               rgba, s_state.brush_size,
+                                               s_stroke_col.pts, s_stroke_col.count);
+            if (len <= 0) {
+                sp_state_set_status_notice(&s_state, "Stroke too large to encode.", 180u);
+                sp_docwin_inval_status_mac(dw);
+                sp_shell_refresh_all_mac();
+                return;
+            }
+            if (sp_state_commit_stroke(&s_state) && dw->is_engine_doc) {
                 s_state.ink.rev = s_state.doc_rev;
                 s_pending_inspect_refresh = 1;
                 s_pending_inspect_slot = sp_shell_active_doc_idx_mac();
@@ -4466,6 +4517,16 @@ static void on_canvas_click(void *user, Point local, unsigned modifiers)
         int ex, ey, rx, ry, rw, rh;
         int is_ell = (s_state.active_tool == SP_TOOL_MARQUEE_ELLIPSE);
         char b0[24], b1[24], b2[24], b3[24], pbuf[128];
+        if (!dw->is_engine_doc) {
+            sp_state_set_status_notice(
+                &s_state,
+                (s_hybrid_online && s_hybrid.open_ok && s_engine_phase != SP_EP_READY)
+                    ? "Creating document; wait..."
+                    : "Engine offline; connect to edit.",
+                180u);
+            sp_docwin_inval_status_mac(dw);
+            return;
+        }
         if (is_ell) sp_docwin_xor_oval_mac(dw, local.h, local.v, prev.h, prev.v);
         else sp_docwin_xor_rect_mac(dw, local.h, local.v, prev.h, prev.v);
         while (StillDown()) {
@@ -4800,8 +4861,6 @@ static void on_canvas_click(void *user, Point local, unsigned modifiers)
     {
         const char *rcmd = retouch_tool_cmd(s_state.active_tool);
         if (rcmd) {
-            float pts[16][3];
-            uint32_t pt_count = 0u;
             Point prev = local;
             uint64_t lid = (s_state.selected_layer < s_state.layer_count)
                                ? s_state.layers[s_state.selected_layer].id : 0u;
@@ -4823,6 +4882,16 @@ static void on_canvas_click(void *user, Point local, unsigned modifiers)
                 sp_tools_ui_refresh_mac(&s_state);
                 return;
             }
+            if (!dw->is_engine_doc) {
+                sp_state_set_status_notice(
+                    &s_state,
+                    (s_hybrid_online && s_hybrid.open_ok && s_engine_phase != SP_EP_READY)
+                        ? "Creating document; wait..."
+                        : "Engine offline; connect to edit.",
+                    180u);
+                sp_docwin_inval_status_mac(dw);
+                return;
+            }
             if (dw->is_engine_doc && s_engine_phase != SP_EP_READY) {
                 sp_state_set_status(&s_state, "Engine busy; wait before painting.");
                 sp_docwin_inval_status_mac(dw);
@@ -4840,11 +4909,8 @@ static void on_canvas_click(void *user, Point local, unsigned modifiers)
                 return;
             }
             sp_docwin_draw_drag_dot_mac(dw, local.h, local.v, s_state.brush_size, s_state.fg_rgba);
-            pts[pt_count][0] = (float)dx;
-            pts[pt_count][1] = (float)dy;
-            pts[pt_count][2] = 1.0f;
-            pt_count++;
-            while (StillDown() && pt_count < 16u) {
+            sp_stroke_collector_init(&s_stroke_col, dx, dy);
+            while (StillDown()) {
                 Point cur;
                 GetMouse(&cur);
                 cur.h = (short)(cur.h - dw->ruler_offset);
@@ -4854,16 +4920,14 @@ static void on_canvas_click(void *user, Point local, unsigned modifiers)
                     sp_docwin_draw_drag_seg_mac(dw, prev.h, prev.v, cur.h, cur.v,
                                                 s_state.brush_size, s_state.fg_rgba);
                     sp_docwin_view_to_doc(dw, cur.h, cur.v, &ndx, &ndy);
-                    pts[pt_count][0] = (float)ndx;
-                    pts[pt_count][1] = (float)ndy;
-                    pts[pt_count][2] = 1.0f;
-                    pt_count++;
+                    sp_stroke_collector_push(&s_stroke_col, ndx, ndy);
                     prev = cur;
                 }
             }
+            sp_stroke_collector_finish(&s_stroke_col);
             sp_paint_stroke_opts_from_state(&s_state, lid, &opts);
             n = sp_wire_fmt_paint_tool_stroke(s_req_json, sizeof(s_req_json),
-                                              rcmd, &opts, pts, (size_t)pt_count);
+                                              rcmd, &opts, s_stroke_col.pts, s_stroke_col.count);
             if (n > 0 && submit_exec_json(s_req_json, (uint32_t)n, sp_tool_name(s_state.active_tool))) {
                 mark_overlay_dirty(0);
             }
@@ -5100,19 +5164,25 @@ static unsigned handle_schema_reply(const uint8_t *data, uint32_t byte_len)
     }
     rebuild_menus_from_schema();
     s_engine_phase = SP_EP_READY;
-    if (s_reconnected_with_docs) {
-        s_reconnected_with_docs = 0;
-        sp_state_set_status(&s_state, "Reconnected. Re-open documents to continue editing.");
-    } else {
-        sp_state_set_status(&s_state, use_shm_surface() ? "Engine 1.1 ready." : "Engine 1.0 ready.");
-    }
-    if (s_open_after_connect && s_open_ref != 0) {
-        s_open_after_connect = 0;
-        begin_open_stream();
-        return 1u;
+    {
+        int had_reconnect = s_reconnected_with_docs;
+        if (s_reconnected_with_docs) {
+            s_reconnected_with_docs = 0;
+            sp_state_set_status(&s_state, "Reconnected. Re-open documents to continue editing.");
+        } else {
+            sp_state_set_status(&s_state, use_shm_surface() ? "Engine 1.1 ready." : "Engine 1.0 ready.");
+        }
+        if (s_open_after_connect && s_open_ref != 0) {
+            s_open_after_connect = 0;
+            begin_open_stream();
+            return 1u;
+        }
+        if (!had_reconnect) {
+            (void)promote_startup_placeholder_to_engine_doc();
+        }
     }
     sp_shell_refresh_all_mac();
-    return 10u;
+    return (s_engine_phase != SP_EP_READY) ? 1u : 10u;
 }
 
 static unsigned handle_sel_outline_reply(uint32_t doc_rev, const uint8_t *data, uint32_t byte_len)

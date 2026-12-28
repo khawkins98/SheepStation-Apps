@@ -328,6 +328,81 @@ static void test_stream_kind_for_hfs_type(void)
     assert(sp_stream_kind_for_hfs_type(0u) == 0u);
 }
 
+static void test_stroke_collector(void)
+{
+    SpStrokeCollector sc;
+    static char json[8192];
+    uint8_t rgba[4] = {20, 40, 200, 255};
+    SpPaintStrokeOpts opts;
+    SpAppState st;
+    int x, y, i, n;
+    int found_corner = 0;
+
+    /* 1. 2-segment polyline stepped at 1px increments: (250,250) -> (450,150) -> (500,320). */
+    sp_stroke_collector_init(&sc, 250, 250);
+    for (i = 1; i <= 200; ++i) {
+        x = 250 + i;
+        y = 250 - (i / 2);
+        sp_stroke_collector_push(&sc, x, y);
+    }
+    for (i = 1; i <= 170; ++i) {
+        x = 450 + ((50 * i) / 170);
+        y = 150 + i;
+        sp_stroke_collector_push(&sc, x, y);
+    }
+    sp_stroke_collector_finish(&sc);
+    assert(sc.has_tail == 0 && sc.last_x == 500 && sc.last_y == 320);
+    assert(sc.count <= SP_STROKE_COLLECT_MAX);
+    assert(sc.count > 16u);
+    assert(sc.pts[0][0] == 250.0f && sc.pts[0][1] == 250.0f);
+    assert(sc.pts[sc.count - 1u][0] == 500.0f && sc.pts[sc.count - 1u][1] == 320.0f);
+    for (size_t k = 0u; k < sc.count; ++k) {
+        float dx = sc.pts[k][0] - 450.0f;
+        float dy = sc.pts[k][1] - 150.0f;
+        if (dx < 0.0f) dx = -dx;
+        if (dy < 0.0f) dy = -dy;
+        if (dx + dy <= (float)sc.min_step) {
+            found_corner = 1;
+            break;
+        }
+    }
+    assert(found_corner == 1);
+
+    /* 2. Very long stroke (2000 points): bounded count, endpoints preserved, fits in 8192B. */
+    sp_stroke_collector_init(&sc, 5, 7);
+    for (i = 1; i <= 2000; ++i) {
+        sp_stroke_collector_push(&sc, 5 + i, 7 + (i % 137));
+    }
+    sp_stroke_collector_finish(&sc);
+    assert(sc.has_tail == 0 && sc.last_x == 2005 && sc.last_y == 7 + (2000 % 137));
+    assert(sc.count <= SP_STROKE_COLLECT_MAX);
+    assert(sc.pts[0][0] == 5.0f && sc.pts[0][1] == 7.0f);
+    assert(sc.pts[sc.count - 1u][0] == 2005.0f &&
+           sc.pts[sc.count - 1u][1] == (float)(7 + (2000 % 137)));
+
+    n = sp_wire_fmt_apply_stroke(json, sizeof(json), 42u, rgba, 10, sc.pts, sc.count);
+    assert(n > 0 && (size_t)n < sizeof(json));
+    assert(strstr(json, "[2005.00,") != NULL);
+
+    sp_state_init(&st);
+    sp_paint_stroke_opts_from_state(&st, 42u, &opts);
+    n = sp_wire_fmt_paint_tool_stroke(json, sizeof(json), "paint.pencil",
+                                      &opts, sc.pts, sc.count);
+    assert(n > 0 && (size_t)n < sizeof(json));
+    assert(strstr(json, "[2005.00,") != NULL);
+
+    /* Verify clean -1 when cap is exhausted. */
+    assert(sp_wire_fmt_apply_stroke(json, 64u, 42u, rgba, 10, sc.pts, sc.count) == -1);
+    assert(sp_wire_fmt_paint_tool_stroke(json, 64u, "paint.pencil",
+                                         &opts, sc.pts, sc.count) == -1);
+
+    /* 3. Stationary click (0 pushes). */
+    sp_stroke_collector_init(&sc, 123, 456);
+    sp_stroke_collector_finish(&sc);
+    assert(sc.count == 1u);
+    assert(sc.pts[0][0] == 123.0f && sc.pts[0][1] == 456.0f && sc.pts[0][2] == 1.0f);
+}
+
 int main(void)
 {
     test_modal_idle_pause();
@@ -337,6 +412,7 @@ int main(void)
     test_layout_and_wire_formatters();
     test_caps_inspect_edit_json_and_swizzle();
     test_stream_kind_for_hfs_type();
+    test_stroke_collector();
     printf("test_sheepphoto_state: ALL TESTS PASSED\n");
     return 0;
 }
