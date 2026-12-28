@@ -1,0 +1,47 @@
+{
+  "ui_version": "1.0",
+  "app_id": "org.sheepstation.overflow",
+  "app_name": "OverflowApp",
+  "menu_auto_split": false,
+  "menus": [
+    {
+      "id": "menu_big",
+      "label": "Actions",
+      "menu_id": 129,
+      "items": [
+        { "id": "i01", "label": "Item 1", "kind": "item", "cmd": 1 },
+        { "id": "i02", "label": "Item 2", "kind": "item", "cmd": 2 },
+        { "id": "i03", "label": "Item 3", "kind": "item", "cmd": 3 },
+        { "id": "i04", "label": "Item 4", "kind": "item", "cmd": 4 },
+        { "id": "i05", "label": "Item 5", "kind": "item", "cmd": 5 },
+        { "id": "i06", "label": "Item 6", "kind": "item", "cmd": 6 },
+        { "id": "i07", "label": "Item 7", "kind": "item", "cmd": 7 },
+        { "id": "i08", "label": "Item 8", "kind": "item", "cmd": 8 },
+        { "id": "i09", "label": "Item 9", "kind": "item", "cmd": 9 },
+        { "id": "i10", "label": "Item 10", "kind": "item", "cmd": 10 },
+        { "id": "i11", "label": "Item 11", "kind": "item", "cmd": 11 },
+        { "id": "i12", "label": "Item 12", "kind": "item", "cmd": 12 },
+        { "id": "i13", "label": "Item 13", "kind": "item", "cmd": 13 },
+        { "id": "i14", "label": "Item 14", "kind": "item", "cmd": 14 },
+        { "id": "i15", "label": "Item 15", "kind": "item", "cmd": 15 },
+        { "id": "i16", "label": "Item 16", "kind": "item", "cmd": 16 },
+        { "id": "i17", "label": "Item 17", "kind": "item", "cmd": 17 },
+        { "id": "i18", "label": "Item 18", "kind": "item", "cmd": 18 },
+        { "id": "i19", "label": "Item 19", "kind": "item", "cmd": 19 },
+        { "id": "i20", "label": "Item 20", "kind": "item", "cmd": 20 },
+        { "id": "i21", "label": "Item 21", "kind": "item", "cmd": 21 },
+        { "id": "i22", "label": "Item 22", "kind": "item", "cmd": 22 },
+        { "id": "i23", "label": "Item 23", "kind": "item", "cmd": 23 },
+        { "id": "i24", "label": "Item 24", "kind": "item", "cmd": 24 },
+        { "id": "i25", "label": "Item 25", "kind": "item", "cmd": 25 },
+        { "id": "i26", "label": "Item 26", "kind": "item", "cmd": 26 },
+        { "id": "i27", "label": "Item 27", "kind": "item", "cmd": 27 },
+        { "id": "i28", "label": "Item 28", "kind": "item", "cmd": 28 },
+        { "id": "i29", "label": "Item 29", "kind": "item", "cmd": 29 },
+        { "id": "i30", "label": "Item 30", "kind": "item", "cmd": 30 },
+        { "id": "i31", "label": "Item 31", "kind": "item", "cmd": 31 },
+        { "id": "i32", "label": "Item 32", "kind": "item", "cmd": 32 }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,51 @@
+diff -ru zip-9.5.1-orig/Cargo.toml zip-9.5.1/Cargo.toml
+--- zip-9.5.1-orig/Cargo.toml	2026-12-26 21:17:09
++++ zip-9.5.1/Cargo.toml	2026-12-26 21:17:09
+@@ -300,10 +300,6 @@
+ [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies.rand]
+ version = "0.10.3"
+ 
+-[target.'cfg(target_arch = "wasm32")'.dependencies.getrandom]
+-version = "0.4"
+-features = ["wasm_js"]
+-default-features = false
+ 
+ [target.'cfg(target_arch = "wasm32")'.dependencies.time]
+ version = "^0.3.47"
+diff -ru zip-9.5.1-orig/src/read/stream.rs zip-9.5.1/src/read/stream.rs
+--- zip-9.5.1-orig/src/read/stream.rs	2026-12-26 21:17:09
++++ zip-9.5.1/src/read/stream.rs	2026-12-26 21:17:09
+@@ -756,9 +756,18 @@
+ }
+ 
+ /// A path in `dest` with a random name.
++#[cfg(not(target_arch = "wasm32"))]
+ fn staging_path(dest: &Path) -> io::Result<PathBuf> {
+     let n = getrandom::u64().map_err(io::Error::other)?;
+     Ok(dest.join(format!(".zip-extract-{n:016x}")))
++}
++
++#[cfg(target_arch = "wasm32")]
++fn staging_path(_dest: &Path) -> io::Result<PathBuf> {
++    Err(io::Error::new(
++        io::ErrorKind::Unsupported,
++        "staging extraction unavailable on headless wasm32",
++    ))
+ }
+ 
+ /// Creates a new, empty directory with a random name in `dest`.
+diff -ru zip-9.5.1-orig/src/write.rs zip-9.5.1/src/write.rs
+--- zip-9.5.1-orig/src/write.rs	2026-12-26 21:17:09
++++ zip-9.5.1/src/write.rs	2026-12-26 21:17:09
+@@ -864,8 +864,11 @@
+                 self.stats.start = zipwriter.writer.stream_position()?;
+                 // crypto_header is counted as part of the data
+                 let mut crypto_header = [0u8; 12];
++                #[cfg(not(target_arch = "wasm32"))]
+                 let rand_result = getrandom::fill(&mut crypto_header[0..10])
+                     .map_err(|e| invalid!("getrandom returned error: {}", e));
++                #[cfg(target_arch = "wasm32")]
++                let rand_result: ZipResult<()> = Err(invalid!("ZipCrypto encryption unavailable on headless wasm32"));
+                 self.ok_or_abort_file(rand_result)?;
+                 let file = &mut self.files[index];
+                 // The last two bytes of the header should either be the CRC of

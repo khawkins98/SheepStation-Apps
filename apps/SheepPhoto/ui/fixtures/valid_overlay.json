@@ -1,0 +1,58 @@
+{
+  "version": "1.0",
+  "doc_handle": 1,
+  "doc_rev": 7,
+  "guides": [
+    { "axis": "h", "pos": 120.5, "color": "#0088FF", "locked": false },
+    { "axis": "v", "pos": 320.0, "color": "#0088FF", "locked": true }
+  ],
+  "grid": {
+    "enabled": true,
+    "step_x": 32.0,
+    "step_y": 32.0,
+    "subdivisions": 4,
+    "offset_x": 0.0,
+    "offset_y": 0.0,
+    "color": "#CCCCCC"
+  },
+  "transform_box": {
+    "corners": [[40.0, 50.0], [240.0, 50.0], [240.0, 190.0], [40.0, 190.0]],
+    "pivot": [140.0, 120.0],
+    "rotation_deg": 0.0,
+    "show_handles": true
+  },
+  "paths": [
+    {
+      "id": "path_main",
+      "closed": true,
+      "style": "solid",
+      "color": "#222222",
+      "segments": [
+        { "kind": "move", "pts": [10.0, 10.0] },
+        { "kind": "line", "pts": [110.0, 10.0] },
+        { "kind": "cubic", "pts": [140.0, 10.0, 140.0, 90.0, 110.0, 90.0] },
+        { "kind": "quad", "pts": [60.0, 110.0, 10.0, 90.0] }
+      ]
+    }
+  ],
+  "clone_source": {
+    "active": true,
+    "x": 200.0,
+    "y": 150.0,
+    "radius": 18.0,
+    "aligned": true
+  },
+  "selection_bounds": {
+    "empty": false,
+    "x": 40.0,
+    "y": 50.0,
+    "w": 200.0,
+    "h": 140.0,
+    "segments": [
+      [40.0, 50.0, 240.0, 50.0],
+      [240.0, 50.0, 240.0, 190.0],
+      [240.0, 190.0, 40.0, 190.0],
+      [40.0, 190.0, 40.0, 50.0]
+    ]
+  }
+}

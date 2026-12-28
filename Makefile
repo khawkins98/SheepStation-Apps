@@ -215,3 +215,46 @@ hybrid-app: doctor
 
 hybrid-sdk-snapshot:
 	python3 -B tools/hybrid/export_sdk.py
+
+# Opt-in SheepPhoto targets (never required by default test/build/package/test-hybrid).
+.PHONY: sheepphoto-engine sheepphoto-app test-sheepphoto
+sheepphoto-engine:
+	bash apps/SheepPhoto/engine/build.sh
+
+sheepphoto-app:
+	python3 -B tools/hybrid/build_app.py SheepPhoto \
+		--wasm "$${WASM:-build/photocraft/src/target/wasm32-unknown-unknown/wasm-release/sheepphoto_engine.wasm}" \
+		--package-id dev.sheepstation.sheepphoto \
+		--app-version 0.24.6 \
+		--optional-features 0x0007 \
+		--format-minor 1 \
+		--module-abi-minor 1 \
+		--requested-mem-mib 512 \
+		--hfs-image "$${HFS_IMAGE:-out/hybrid-app/SheepPhoto/SheepPhoto.img}"
+
+SP_TEST_FLAGS := -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-omit-frame-pointer -DSH_ENABLE_HOST_VALIDATION -DSP_HOST_TEST -DSHUI_HOST_TEST -Iapps/SheepPhoto -Iapps/SheepPhoto/ui -Ikit/SheepHybrid
+SP_TEST_UI_SRC := apps/SheepPhoto/ui/shui_manifest.c apps/SheepPhoto/ui/shui_menu.c apps/SheepPhoto/ui/shui_dock.c apps/SheepPhoto/ui/shui_overlay.c apps/SheepPhoto/ui/shui_dialog.c
+SP_TEST_CORE_SRC := apps/SheepPhoto/sp_state.c apps/SheepPhoto/sp_menus.c apps/SheepPhoto/sp_dialog.c apps/SheepPhoto/sp_docwin.c apps/SheepPhoto/sp_tools_ui.c apps/SheepPhoto/sp_layers_ui.c apps/SheepPhoto/sp_color_ui.c apps/SheepPhoto/sp_info_ui.c apps/SheepPhoto/sp_levels.c apps/SheepPhoto/sp_curves.c apps/SheepPhoto/sp_huesat.c apps/SheepPhoto/sp_colorbal.c apps/SheepPhoto/sp_canvassize.c apps/SheepPhoto/sp_gallery.c apps/SheepPhoto/sp_studios.c apps/SheepPhoto/sp_m10.c kit/SheepHybrid/SheepHybrid.c
+
+test-sheepphoto:
+	@mkdir -p build/sheepphoto-tests
+	cc $(SP_TEST_FLAGS) $(SP_TEST_UI_SRC) tests/hybrid/test_sheephybridui_c.c -lm -o build/sheepphoto-tests/test_sheephybridui_c
+	build/sheepphoto-tests/test_sheephybridui_c
+	cc $(SP_TEST_FLAGS) apps/SheepPhoto/sp_state.c tests/hybrid/test_sheepphoto_state.c -lm -o build/sheepphoto-tests/test_sheepphoto_state
+	build/sheepphoto-tests/test_sheepphoto_state
+	cc $(SP_TEST_FLAGS) apps/SheepPhoto/sp_journal.c kit/SheepHybrid/SheepHybrid.c tests/hybrid/test_sheepphoto_journal.c -lm -o build/sheepphoto-tests/test_sheepphoto_journal
+	build/sheepphoto-tests/test_sheepphoto_journal
+	cc $(SP_TEST_FLAGS) $(SP_TEST_CORE_SRC) $(SP_TEST_UI_SRC) tests/hybrid/test_sheepphoto_m2.c -lm -o build/sheepphoto-tests/test_sheepphoto_m2
+	build/sheepphoto-tests/test_sheepphoto_m2
+	cc $(SP_TEST_FLAGS) $(SP_TEST_CORE_SRC) $(SP_TEST_UI_SRC) tests/hybrid/test_sheepphoto_m3.c -lm -o build/sheepphoto-tests/test_sheepphoto_m3
+	build/sheepphoto-tests/test_sheepphoto_m3
+	cc $(SP_TEST_FLAGS) $(SP_TEST_CORE_SRC) $(SP_TEST_UI_SRC) tests/hybrid/test_sheepphoto_m5_dialogs.c -lm -o build/sheepphoto-tests/test_sheepphoto_m5_dialogs
+	$(if $(SP_SCHEMA_JSON),SP_SCHEMA_JSON="$(SP_SCHEMA_JSON)") build/sheepphoto-tests/test_sheepphoto_m5_dialogs
+	cc $(SP_TEST_FLAGS) $(SP_TEST_CORE_SRC) $(SP_TEST_UI_SRC) tests/hybrid/test_sheepphoto_m5_workspace.c -lm -o build/sheepphoto-tests/test_sheepphoto_m5_workspace
+	build/sheepphoto-tests/test_sheepphoto_m5_workspace
+	cc $(SP_TEST_FLAGS) $(SP_TEST_CORE_SRC) $(SP_TEST_UI_SRC) tests/hybrid/test_sheepphoto_m9_studios.c -lm -o build/sheepphoto-tests/test_sheepphoto_m9_studios
+	build/sheepphoto-tests/test_sheepphoto_m9_studios
+	cc $(SP_TEST_FLAGS) $(SP_TEST_CORE_SRC) $(SP_TEST_UI_SRC) tests/hybrid/test_sheepphoto_m10.c -lm -o build/sheepphoto-tests/test_sheepphoto_m10
+	build/sheepphoto-tests/test_sheepphoto_m10
+	python3 -B -m unittest -v tests/hybrid/test_sheepphoto_wire.py
+	python3 -B -m unittest -v tests/hybrid/test_sheephybridui_contract.py

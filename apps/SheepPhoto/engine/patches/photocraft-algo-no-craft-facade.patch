@@ -1,0 +1,176 @@
+--- a/crates/algo/Cargo.toml
++++ b/crates/algo/Cargo.toml
+@@ -9,6 +9,11 @@
+ [lints]
+ workspace = true
+ 
++[features]
++default = ["craft-facade"]
++# Enable the `craft` UI facade re-exports for native callers that share `craft::imaging` types.
++craft-facade = ["dep:craft"]
++
+ [dependencies]
+ craft-xml = { workspace = true }
+ craft-develop = { workspace = true }
+@@ -21,7 +26,7 @@
+ serde_json = { workspace = true }
+ rustfft = "6.4.1"
+ # `craft::imaging::fold_order`, `RawDevelopSettings` and `WideAngleSession`; the facade's `ui` stays off, so algo is egui-free.
+-craft = { workspace = true, features = ["imaging"] }
++craft = { workspace = true, features = ["imaging"], optional = true }
+ 
+ # Parallel tiles on native; wasm builds stay single-threaded.
+ [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+--- a/crates/algo/src/camera_raw.rs
++++ b/crates/algo/src/camera_raw.rs
+@@ -5,7 +5,10 @@
+ //! before delegating all CPU math, tone mapping, spatial filters, and per-pixel parameter packing
+ //! to `craft_develop::camera_raw`.
+ 
++#[cfg(feature = "craft-facade")]
+ pub use craft::imaging::raw::{GradeWheel as Wheel, MAX_CURVE_POINTS, RawDevelopSettings as CameraRaw, VignetteStyle as StoredVignetteStyle, validate_curve};
++#[cfg(not(feature = "craft-facade"))]
++pub use craft_develop::camera_raw::{CameraRaw, MAX_CURVE_POINTS, StoredVignetteStyle, Wheel, validate_curve};
+ pub use craft_develop::camera_raw::{
+     CURVE_LUT, Clarity, Dehaze, DevelopInputs, DevelopRegion, Grade, Grain, HSL_BANDS, LocalTone, PerPixel, Texture, ToneKind, TonePass, Vignette,
+     VignetteStyle, WB_STEPS, WhitesBlacks, WhitesBlacksModel, band_weights, calibration_weights, curve_lut, local_tone, migrate_to_develop_settings,
+@@ -16,14 +19,27 @@
+     pub use craft_develop::camera_raw::spatial::*;
+ }
+ 
++#[cfg(not(feature = "craft-facade"))]
++fn to_shared(p: &CameraRaw) -> CameraRaw {
++    p.clone()
++}
++
++#[cfg(not(feature = "craft-facade"))]
++fn copy_from_shared(s: &craft_develop::camera_raw::CameraRaw, p: &mut CameraRaw) {
++    *p = s.clone();
++}
++
++#[cfg(feature = "craft-facade")]
+ fn to_shared_wheel(w: Wheel) -> craft_develop::camera_raw::Wheel {
+     craft_develop::camera_raw::Wheel { hue: w.hue, sat: w.sat, lum: w.lum }
+ }
+ 
++#[cfg(feature = "craft-facade")]
+ fn from_shared_wheel(w: craft_develop::camera_raw::Wheel) -> Wheel {
+     Wheel { hue: w.hue, sat: w.sat, lum: w.lum }
+ }
+ 
++#[cfg(feature = "craft-facade")]
+ fn to_shared_style(s: StoredVignetteStyle) -> craft_develop::camera_raw::StoredVignetteStyle {
+     match s {
+         StoredVignetteStyle::ColorPriority => craft_develop::camera_raw::StoredVignetteStyle::ColorPriority,
+@@ -32,6 +48,7 @@
+     }
+ }
+ 
++#[cfg(feature = "craft-facade")]
+ fn from_shared_style(s: craft_develop::camera_raw::StoredVignetteStyle) -> StoredVignetteStyle {
+     match s {
+         craft_develop::camera_raw::StoredVignetteStyle::ColorPriority => StoredVignetteStyle::ColorPriority,
+@@ -40,6 +57,7 @@
+     }
+ }
+ 
++#[cfg(feature = "craft-facade")]
+ fn to_shared(p: &CameraRaw) -> craft_develop::camera_raw::CameraRaw {
+     let mut s = craft_develop::camera_raw::CameraRaw::default();
+     s.temperature = p.temperature;
+@@ -96,6 +114,7 @@
+     s
+ }
+ 
++#[cfg(feature = "craft-facade")]
+ fn copy_from_shared(s: &craft_develop::camera_raw::CameraRaw, p: &mut CameraRaw) {
+     p.temperature = s.temperature;
+     p.tint = s.tint;
+--- a/crates/algo/src/wideangle.rs
++++ b/crates/algo/src/wideangle.rs
+@@ -26,10 +26,85 @@
+ 
+ // The settings, lens model, constraint and orientation are the framework workspace's own types:
+ // one definition serves the solver, the command's JSON and the dialog.
++#[cfg(feature = "craft-facade")]
+ pub use craft::imaging::wide_angle::{
+     ConstraintOrientation as Orientation, WideAngleConstraint as Constraint, WideAngleModel as WideModel, WideAngleSession as WideAngle,
+ };
++#[cfg(not(feature = "craft-facade"))]
++pub use headless_types::{Constraint, Orientation, WideAngle, WideModel};
+ 
++#[cfg(not(feature = "craft-facade"))]
++mod headless_types {
++    use serde::{Deserialize, Serialize};
++
++    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
++    #[serde(rename_all = "camelCase")]
++    pub enum WideModel {
++        #[default]
++        Auto,
++        Fisheye,
++        Perspective,
++        FullSpherical,
++    }
++
++    impl WideModel {
++        pub const ALL: [WideModel; 4] = [WideModel::Auto, WideModel::Fisheye, WideModel::Perspective, WideModel::FullSpherical];
++    }
++
++    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
++    #[serde(rename_all = "camelCase")]
++    pub enum Orientation {
++        #[default]
++        Free,
++        Horizontal,
++        Vertical,
++    }
++
++    impl Orientation {
++        pub const ALL: [Orientation; 3] = [Orientation::Free, Orientation::Horizontal, Orientation::Vertical];
++    }
++
++    #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
++    #[non_exhaustive]
++    pub struct Constraint {
++        pub a: [f64; 2],
++        pub b: [f64; 2],
++        #[serde(default)]
++        pub orientation: Orientation,
++    }
++
++    impl Constraint {
++        pub fn new(a: [f64; 2], b: [f64; 2], orientation: Orientation) -> Self {
++            Self { a, b, orientation }
++        }
++    }
++
++    #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
++    #[serde(rename_all = "camelCase", default)]
++    #[non_exhaustive]
++    pub struct WideAngle {
++        pub model: WideModel,
++        pub focal_length: f64,
++        pub crop_factor: f64,
++        pub scale: f64,
++        pub constraints: Vec<Constraint>,
++    }
++
++    impl Default for WideAngle {
++        fn default() -> Self {
++            Self { model: WideModel::Auto, focal_length: 0.0, crop_factor: 1.0, scale: 100.0, constraints: Vec::new() }
++        }
++    }
++
++    impl WideAngle {
++        #[must_use]
++        pub fn with_constraints(mut self, constraints: Vec<Constraint>) -> Self {
++            self.constraints = constraints;
++            self
++        }
++    }
++}
++
+ /// Camera model over an image frame.
+ #[derive(Clone, Copy, Debug)]
+ pub struct Camera {
