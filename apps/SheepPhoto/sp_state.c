@@ -1395,6 +1395,91 @@ int sp_wire_fmt_set_visible(char *out, size_t cap, uint64_t layer_id, int visibl
     return (n > 0 && (size_t)n < cap) ? n : -1;
 }
 
+void sp_stroke_collector_init(SpStrokeCollector *sc, int start_x, int start_y)
+{
+    if (!sc) {
+        return;
+    }
+    sc->pts[0][0] = (float)start_x;
+    sc->pts[0][1] = (float)start_y;
+    sc->pts[0][2] = 1.0f;
+    sc->count = 1u;
+    sc->last_x = start_x;
+    sc->last_y = start_y;
+    sc->tail_x = start_x;
+    sc->tail_y = start_y;
+    sc->has_tail = 0;
+    sc->min_step = 2;
+}
+
+void sp_stroke_collector_push(SpStrokeCollector *sc, int x, int y)
+{
+    int64_t dx, dy, adx, ady;
+    if (!sc) {
+        return;
+    }
+    if (sc->count == 0u) {
+        sp_stroke_collector_init(sc, x, y);
+        return;
+    }
+    sc->tail_x = x;
+    sc->tail_y = y;
+    sc->has_tail = 1;
+
+    dx = (int64_t)x - (int64_t)sc->last_x;
+    dy = (int64_t)y - (int64_t)sc->last_y;
+    adx = (dx < 0) ? -dx : dx;
+    ady = (dy < 0) ? -dy : dy;
+    if (adx + ady < (int64_t)sc->min_step) {
+        return;
+    }
+
+    if (sc->count >= SP_STROKE_COLLECT_MAX) {
+        size_t out = 1u;
+        size_t i;
+        for (i = 2u; i < sc->count; i += 2u) {
+            sc->pts[out][0] = sc->pts[i][0];
+            sc->pts[out][1] = sc->pts[i][1];
+            sc->pts[out][2] = sc->pts[i][2];
+            out++;
+        }
+        sc->count = out;
+        sc->min_step = (sc->min_step < 16) ? (sc->min_step * 2) : 32;
+    }
+
+    sc->pts[sc->count][0] = (float)x;
+    sc->pts[sc->count][1] = (float)y;
+    sc->pts[sc->count][2] = 1.0f;
+    sc->count++;
+    sc->last_x = x;
+    sc->last_y = y;
+}
+
+void sp_stroke_collector_finish(SpStrokeCollector *sc)
+{
+    if (!sc || sc->count == 0u) {
+        return;
+    }
+    if (sc->has_tail) {
+        if ((float)sc->tail_x != sc->pts[sc->count - 1u][0] ||
+            (float)sc->tail_y != sc->pts[sc->count - 1u][1]) {
+            if (sc->count < SP_STROKE_COLLECT_MAX) {
+                sc->pts[sc->count][0] = (float)sc->tail_x;
+                sc->pts[sc->count][1] = (float)sc->tail_y;
+                sc->pts[sc->count][2] = 1.0f;
+                sc->count++;
+            } else {
+                sc->pts[SP_STROKE_COLLECT_MAX - 1u][0] = (float)sc->tail_x;
+                sc->pts[SP_STROKE_COLLECT_MAX - 1u][1] = (float)sc->tail_y;
+                sc->pts[SP_STROKE_COLLECT_MAX - 1u][2] = 1.0f;
+            }
+        }
+        sc->last_x = sc->tail_x;
+        sc->last_y = sc->tail_y;
+        sc->has_tail = 0;
+    }
+}
+
 int sp_wire_fmt_apply_stroke(char *out, size_t cap, uint64_t layer_id,
                              const uint8_t rgba[4], int brush_size,
                              const float (*pts)[3], size_t point_count)

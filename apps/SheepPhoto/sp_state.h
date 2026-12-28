@@ -752,6 +752,24 @@ void sp_state_compute_layout(int screen_w, int screen_h, SpLayout *out);
 size_t sp_fmt_u64(char buf[24], uint64_t v);
 int sp_fmt_fixed(char buf[24], double v, int decimals);
 
+/* Multi-segment stroke collector with bounded adaptive downsampling. */
+#define SP_STROKE_COLLECT_MAX 256u
+
+typedef struct {
+    float  pts[SP_STROKE_COLLECT_MAX][3];
+    size_t count;
+    int    last_x;
+    int    last_y;
+    int    tail_x;
+    int    tail_y;
+    int    has_tail;
+    int    min_step;
+} SpStrokeCollector;
+
+void sp_stroke_collector_init(SpStrokeCollector *sc, int start_x, int start_y);
+void sp_stroke_collector_push(SpStrokeCollector *sc, int x, int y);
+void sp_stroke_collector_finish(SpStrokeCollector *sc);
+
 /* Minimal 0.4/0.3/1.0 engine JSON & binary wire formatters (zero heap). */
 int sp_wire_fmt_set_opacity(char *out, size_t cap, uint64_t layer_id, int pct);
 int sp_wire_fmt_set_visible(char *out, size_t cap, uint64_t layer_id, int visible);
