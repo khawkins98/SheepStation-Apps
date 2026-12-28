@@ -191,6 +191,7 @@ test-hybrid:
 	python3 -B -m unittest -v tests/hybrid/test_sim_host_v10.py
 	python3 -B -m unittest -v tests/hybrid/test_tonecheck.py
 	python3 -B -m unittest -v tests/hybrid/test_typecheck.py
+	python3 -B -m unittest -v tests/hybrid/test_bouncerust.py
 
 hybrid-app: doctor
 	@test -n "$(APP)" || { echo "Usage: make hybrid-app APP=<Name> WASM=<path.wasm> [SIGN_KEY=... PUBLISHER_ID=...]"; exit 1; }

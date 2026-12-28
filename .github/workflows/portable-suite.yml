@@ -33,6 +33,8 @@ jobs:
           make doctor
       - name: Exercise commit checks
         run: python3 tools/test-hooks.py
+      - name: Run Hybrid SDK and conformance tests
+        run: make test-hybrid
       - name: Build and inspect the private QuickDraw probe
         run: make edge-test DOCKER_USER="--user $(id -u):$(id -g) -e HOME=/tmp"
       - name: Check the optional switcher and its editor provider

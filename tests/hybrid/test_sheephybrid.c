@@ -9,6 +9,7 @@ typedef struct {
     int absent;
     int bad_key;
     int trap_calls;
+    int proto_minor;
     int open_ready_pending;
     int reply_pending;
     int stale_tiles_left;
@@ -64,6 +65,19 @@ typedef struct {
     uint8_t *last_dl_commit_echo_dst;
     uint8_t *last_upload_resp_dst;
 
+    /* 1.1 surface + diagnostics fake broker state */
+    uint32_t surf_gen;
+    uint32_t surf_w;
+    uint32_t surf_h;
+    uint32_t surf_seq;
+    int inject_surf_err;
+    int inject_acq_nodata;
+    uint8_t *last_surf_dst;
+    uint16_t diag_code;
+    char diag_msg[SH_MAX_DIAG_ERR_BYTES];
+    char *last_diag_dst;
+    uint32_t last_diag_cap_seen;
+
     /* Interleaved event queue for SheepHybridPump / *_Ex tests */
     int use_evt_queue;
     int evt_q_head;
@@ -82,11 +96,14 @@ typedef struct {
 static int fake_gestalt(void *user, uint32_t sel, uint32_t *out)
 {
     FakeEnv *e = (FakeEnv *)user;
+    uint32_t proto = e->proto_minor ? 0x53480101u : SH_GESTALT_PROTO_VAL;
+    uint32_t caps = e->proto_minor ? 0x4859003Fu : SH_GESTALT_CAPS_VAL;
+    uint32_t check = proto ^ caps ^ SH_CHECK_SALT;
     if (e->absent) return -5551;
-    if (sel == SH_GESTALT_PROTO) { *out = SH_GESTALT_PROTO_VAL; return 0; }
-    if (sel == SH_GESTALT_CAPS)  { *out = SH_GESTALT_CAPS_VAL;  return 0; }
+    if (sel == SH_GESTALT_PROTO) { *out = proto; return 0; }
+    if (sel == SH_GESTALT_CAPS)  { *out = caps;  return 0; }
     if (sel == SH_GESTALT_CHECK) {
-        *out = e->bad_key ? (SH_GESTALT_CHECK_VAL ^ 1u) : SH_GESTALT_CHECK_VAL;
+        *out = e->bad_key ? (check ^ 1u) : check;
         return 0;
     }
     return -5551;
@@ -143,8 +160,8 @@ static int fake_trap(void *user, const uint8_t *pstr, uint32_t regs[4])
 
     switch (hdr.op) {
         case SH_OP_HELLO:
-            regs[0] = SH_REPLY_OK_TAG | SH_CAPS_V10;
-            regs[1] = 0x00010000u;
+            regs[0] = SH_REPLY_OK_TAG | (e->proto_minor ? SH_CAPS_V11 : SH_CAPS_V10);
+            regs[1] = 0x00010000u | (uint32_t)e->proto_minor;
             regs[2] = 7u;
             regs[3] = SH_MAX_CHUNK;
             return 1;
@@ -319,7 +336,7 @@ static int fake_trap(void *user, const uint8_t *pstr, uint32_t regs[4])
                 e->open_ready_pending = 0;
                 regs[0] = SH_REPLY_OK_TAG | SH_EVT_OPEN_READY;
                 regs[1] = 5u;
-                regs[2] = SH_MODULE_ABI_VER;
+                regs[2] = e->proto_minor ? SH_ABI_VERSION_V11 : SH_MODULE_ABI_VER;
                 return 1;
             }
             if (e->stream_credit_event_pending) {
@@ -413,6 +430,90 @@ static int fake_trap(void *user, const uint8_t *pstr, uint32_t regs[4])
             return 1;
         case SH_OP_CLOSE:
             return 1;
+        case SH_OP_SURFACE_OPEN: {
+            uint32_t w = SheepHybridReadBE32(pstr + 55);
+            uint32_t h = SheepHybridReadBE32(pstr + 59);
+            assert(hdr.proto_minor == SH_PROTO_V11_MINOR);
+            if (e->inject_surf_err) {
+                e->inject_surf_err = 0;
+                e->diag_code = SH_ERR_QUOTA_EXCEEDED;
+                snprintf(e->diag_msg, sizeof(e->diag_msg), "Surface quota exceeded");
+                regs[0] = SH_REPLY_ERR_TAG | SH_ERR_QUOTA_EXCEEDED;
+                return 1;
+            }
+            e->surf_gen++;
+            e->surf_w = w;
+            e->surf_h = h;
+            e->surf_seq = 0u;
+            regs[1] = e->surf_gen;
+            regs[2] = w;
+            regs[3] = h;
+            return 1;
+        }
+        case SH_OP_SURFACE_RENDER: {
+            assert(hdr.proto_minor == SH_PROTO_V11_MINOR);
+            if (hdr.viewport_gen != e->surf_gen) {
+                e->diag_code = SH_ERR_STALE_SESSION;
+                snprintf(e->diag_msg, sizeof(e->diag_msg), "Stale surface gen");
+                regs[0] = SH_REPLY_ERR_TAG | SH_ERR_STALE_SESSION;
+                return 1;
+            }
+            e->surf_seq++;
+            regs[1] = hdr.request_id;
+            regs[2] = e->surf_seq;
+            return 1;
+        }
+        case SH_OP_SURFACE_ACQUIRE: {
+            uint32_t rowbytes = SheepHybridReadBE32(pstr + 59);
+            uint32_t packed_wh = SheepHybridReadBE32(pstr + 63);
+            uint32_t last_seq = SheepHybridReadBE32(pstr + 67);
+            uint32_t w = (packed_wh >> 16) & 0xFFFFu;
+            uint32_t h = packed_wh & 0xFFFFu;
+            assert(hdr.proto_minor == SH_PROTO_V11_MINOR);
+            if (e->inject_acq_nodata) {
+                e->inject_acq_nodata = 0;
+                regs[0] = SH_REPLY_ERR_TAG | SH_ERR_NO_DATA;
+                return 1;
+            }
+            if (w != e->surf_w || h != e->surf_h || rowbytes < w * 4u) {
+                e->diag_code = SH_ERR_MALFORMED;
+                snprintf(e->diag_msg, sizeof(e->diag_msg), "Bad acquire dims");
+                regs[0] = SH_REPLY_ERR_TAG | SH_ERR_MALFORMED;
+                return 1;
+            }
+            if (e->surf_seq == 0u || e->surf_seq == last_seq) {
+                regs[1] = e->surf_seq;
+                regs[2] = packed_wh;
+                regs[3] = 0u;
+                return 1;
+            }
+            if (e->last_surf_dst) {
+                uint32_t y;
+                for (y = 0u; y < h; y++) {
+                    memset(e->last_surf_dst + y * rowbytes, (int)(0x40u + e->surf_seq), w * 4u);
+                }
+            }
+            regs[1] = e->surf_seq;
+            regs[2] = packed_wh;
+            regs[3] = 1u;
+            return 1;
+        }
+        case SH_OP_GET_LAST_ERROR: {
+            uint32_t cap = SheepHybridReadBE32(pstr + 59);
+            uint32_t mlen = (uint32_t)strlen(e->diag_msg);
+            assert(hdr.proto_minor == SH_PROTO_V11_MINOR);
+            assert(cap <= SH_MAX_DIAG_ERR_BYTES);
+            e->last_diag_cap_seen = cap;
+            if (mlen > cap) {
+                mlen = cap;
+            }
+            if (e->last_diag_dst && mlen > 0u) {
+                memcpy(e->last_diag_dst, e->diag_msg, mlen);
+            }
+            regs[1] = e->diag_code;
+            regs[2] = mlen;
+            return 1;
+        }
         default:
             return 0;
     }
@@ -1151,6 +1252,103 @@ int main(void)
         SheepHybridClose(&s, &tr);
     }
 
-    printf("test_sheephybrid 1.0: PASS\n");
+    /* 11. Additive 1.1 surface + diagnostics API: 1.0 rejection and 1.1 happy/error paths. */
+    {
+        uint32_t sgen = 0u, sseq = 0u, sw = 0u, sh = 0u, diag_len = 0u;
+        uint16_t diag_code = 0u;
+        int updated = 0;
+        int prev_traps;
+        uint8_t surf_buf[8 * 4 * 4];
+        char diag_buf[320];
+        SheepHybridManifest pm;
+
+        /* 11a. Against a 1.0 host, all four 1.1 ops fail locally with SH_ERR_BAD_VERSION (0 traps). */
+        memset(&env, 0, sizeof(env));
+        env.proto_minor = 0;
+        build_pkg(&env, SH_FEAT_KNOWN_MASK);
+        memset(&s, 0, sizeof(s));
+        assert(SheepHybridDiscover(&s, &tr, SH_CAP_DISCOVERY) == 1);
+        assert(s.proto_minor == 0u);
+        assert(SheepHybridOpen(&s, &tr, SH_FEAT_KNOWN_MASK) == 1);
+        for (i = 0; i < 16 && s.state != SH_STATE_READY; i++) {
+            (void)SheepHybridStep(&s, &tr);
+        }
+        assert(s.state == SH_STATE_READY);
+        prev_traps = env.trap_calls;
+        assert(SheepHybridSurfaceOpen(&s, &tr, 4u, 4u, &sgen) == 0 && s.last_err_code == SH_ERR_BAD_VERSION);
+        assert(SheepHybridSurfaceRender(&s, &tr, 1u, 1u, 0u, 0u, 16u, &req_id) == 0 && s.last_err_code == SH_ERR_BAD_VERSION);
+        assert(SheepHybridSurfaceAcquire(&s, &tr, 1u, surf_buf, 16u, 4u, 4u, 0u, &sseq, &sw, &sh, &updated) == 0 &&
+               s.last_err_code == SH_ERR_BAD_VERSION);
+        assert(SheepHybridGetLastError(&s, &tr, diag_buf, sizeof(diag_buf), &diag_len, &diag_code) == 0 &&
+               s.last_err_code == SH_ERR_BAD_VERSION);
+        assert(env.trap_calls == prev_traps);
+        SheepHybridClose(&s, &tr);
+
+        /* 11b. 1.1 manifest accepts required_features=4 and module_abi=1.1, rejects unknown bit 8. */
+        SheepHybridWriteBE16(env.manifest + 6, 1u);
+        SheepHybridWriteBE16(env.manifest + 12, SH_FEAT_SURFACE);
+        SheepHybridWriteBE16(env.manifest + 14, 0u);
+        SheepHybridWriteBE16(env.manifest + 26, 1u);
+        assert(SheepHybridParseManifest(env.manifest, SH_MANIFEST_LEN, &pm) == 0);
+        assert(pm.required_features == SH_FEAT_SURFACE && pm.module_abi_minor == 1u);
+        SheepHybridWriteBE16(env.manifest + 12, 0x0008u);
+        assert(SheepHybridParseManifest(env.manifest, SH_MANIFEST_LEN, &pm) != 0);
+        SheepHybridWriteBE16(env.manifest + 12, SH_FEAT_SURFACE);
+
+        /* 11c. Against a 1.1 host, 1.0 + 1.1 ops work end-to-end with diagnostics and clamping. */
+        env.proto_minor = 1;
+        memset(&s, 0, sizeof(s));
+        assert(SheepHybridDiscover(&s, &tr, SH_CAP_SHM_SURFACE | SH_CAP_DIAG_ERR) == 1);
+        assert(s.proto_minor == 1u);
+        assert(SheepHybridOpen(&s, &tr, SH_FEAT_V11_KNOWN_MASK) == 1);
+        for (i = 0; i < 16 && s.state != SH_STATE_READY; i++) {
+            (void)SheepHybridStep(&s, &tr);
+        }
+        assert(s.state == SH_STATE_READY);
+
+        /* Surface open error path + GET_LAST_ERROR clamp (>256 -> 256). */
+        env.inject_surf_err = 1;
+        assert(SheepHybridSurfaceOpen(&s, &tr, 4u, 4u, &sgen) == 0);
+        assert(s.last_err_code == SH_ERR_QUOTA_EXCEEDED);
+        env.last_diag_dst = diag_buf;
+        assert(SheepHybridGetLastError(&s, &tr, diag_buf, sizeof(diag_buf), &diag_len, &diag_code) == 1);
+        assert(env.last_diag_cap_seen == SH_MAX_DIAG_ERR_BYTES);
+        assert(diag_code == SH_ERR_QUOTA_EXCEEDED);
+        assert(strcmp(diag_buf, "Surface quota exceeded") == 0);
+
+        /* Surface open, render, acquire (strided rowbytes), unchanged seq, NO_DATA, and validation. */
+        assert(SheepHybridSurfaceOpen(&s, &tr, 4u, 4u, &sgen) == 1 && sgen == 1u);
+        assert(SheepHybridSurfaceRender(&s, &tr, 1u, sgen + 99u, 0u, 0u, 16u, &req_id) == 0);
+        assert(s.last_err_code == SH_ERR_STALE_SESSION);
+        assert(SheepHybridSurfaceRender(&s, &tr, 1u, sgen, 12u, 34u, 100u, &req_id) == 1);
+        memset(surf_buf, 0, sizeof(surf_buf));
+        env.last_surf_dst = surf_buf;
+        assert(SheepHybridSurfaceAcquire(&s, &tr, sgen, surf_buf, 32u, 4u, 4u, 0u, &sseq, &sw, &sh, &updated) == 1);
+        assert(updated == 1 && sseq == 1u && sw == 4u && sh == 4u);
+        assert(surf_buf[0] == 0x41u && surf_buf[15] == 0x41u && surf_buf[16] == 0u);
+        /* Same last_seq returns ok with updated=0. */
+        assert(SheepHybridSurfaceAcquire(&s, &tr, sgen, surf_buf, 32u, 4u, 4u, sseq, &sseq, &sw, &sh, &updated) == 1);
+        assert(updated == 0);
+        /* NO_DATA maps to ok with updated=0. */
+        env.inject_acq_nodata = 1;
+        assert(SheepHybridSurfaceAcquire(&s, &tr, sgen, surf_buf, 32u, 4u, 4u, 0u, &sseq, &sw, &sh, &updated) == 1);
+        assert(updated == 0);
+        /* Undersized rowbytes rejected locally. */
+        assert(SheepHybridSurfaceAcquire(&s, &tr, sgen, surf_buf, 8u, 4u, 4u, 0u, &sseq, &sw, &sh, &updated) == 0);
+        assert(s.last_err_code == SH_ERR_MALFORMED);
+        SheepHybridClose(&s, &tr);
+
+        /* 11d. Wire validator rejects 1.1 op with proto_minor=0 and accepts with proto_minor=1. */
+        {
+            uint8_t pstr[1 + SH_WIRE_SURFACE_OPEN_LEN];
+            SheepHybridFrameHeader hdr;
+            SheepHybridEncodeSurfaceOpen(pstr, 7u, 1u, 1u, 99u, 320u, 240u);
+            assert(SheepHybridValidateFrame(pstr + 1, pstr[0], 7u, &hdr) == SH_FRAME_VALID);
+            pstr[1 + SH_WIRE_PREFIX_LEN + 3] = 0u; /* force proto_minor = 0 */
+            assert(SheepHybridValidateFrame(pstr + 1, pstr[0], 7u, &hdr) == SH_FRAME_UNSUPPORTED_VERSION);
+        }
+    }
+
+    printf("test_sheephybrid 1.0/1.1: PASS\n");
     return 0;
 }

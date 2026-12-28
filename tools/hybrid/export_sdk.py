@@ -20,6 +20,8 @@ EXPORT_FILES = (
     ("kit/SheepHybrid/SheepHybrid.c", "kit/SheepHybrid/SheepHybrid.c"),
     ("kit/SheepHybrid/SheepHybridMac.h", "kit/SheepHybrid/SheepHybridMac.h"),
     ("kit/SheepHybrid/SheepHybridMac.c", "kit/SheepHybrid/SheepHybridMac.c"),
+    ("kit/SheepHybrid/SheepHybridCanvas.h", "kit/SheepHybrid/SheepHybridCanvas.h"),
+    ("kit/SheepHybrid/SheepHybridCanvas.c", "kit/SheepHybrid/SheepHybridCanvas.c"),
     ("tools/catalog.py", "tools/catalog.py"),
     ("tools/disc.py", "tools/disc.py"),
     ("tools/hybrid/__init__.py", "tools/hybrid/__init__.py"),

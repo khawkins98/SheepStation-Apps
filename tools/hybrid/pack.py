@@ -176,7 +176,12 @@ def pack_hybrid_macbinary(
     if (sign_key is None) != (publisher_id is None):
         raise ValueError("sign_key and publisher_id must both be provided together")
 
-    validate_wasm_exports_for_features(payload, optional_features)
+    validate_wasm_exports_for_features(
+        payload,
+        optional_features,
+        required_features=required_features,
+        check_abi_version=True,
+    )
     wasm_max_pages = read_wasm_max_pages(payload)
     if wasm_max_pages is not None and requested_mem_mib * 16 < wasm_max_pages:
         raise ValueError(
@@ -296,14 +301,19 @@ def main() -> int:
     parser.add_argument("--package-id", required=True, help="Package ID matching ^[a-z0-9][a-z0-9._-]{0,63}$")
     parser.add_argument("--app-version", default="1.0.0")
     parser.add_argument("--format-major", type=int, default=FORMAT_MAJOR)
-    parser.add_argument("--format-minor", type=int, default=FORMAT_MINOR)
+    parser.add_argument("--format-minor", type=int, default=None)
     parser.add_argument("--name", default=None, help="Override classic Mac filename")
+    parser.add_argument("--required-features", type=int, default=0)
     parser.add_argument("--optional-features", type=int, default=0)
     parser.add_argument("--requested-mem-mib", type=int, default=16)
     parser.add_argument("--requested-timeout-ms", type=int, default=30000)
     parser.add_argument("--sign-key", type=Path, default=None, help="Optional EC P-256 private key PEM for SHSG v1")
     parser.add_argument("--publisher-id", default=None, help="Publisher ID for --sign-key")
     args = parser.parse_args()
+
+    fmt_minor = args.format_minor
+    if fmt_minor is None:
+        fmt_minor = 1 if (args.required_features != 0 or (args.optional_features & 0x04)) else FORMAT_MINOR
 
     payload = (
         args.payload.read_bytes()
@@ -317,9 +327,10 @@ def main() -> int:
         app_version=args.app_version,
         name=args.name,
         format_major=args.format_major,
-        format_minor=args.format_minor,
+        format_minor=fmt_minor,
         module_abi_major=args.format_major,
-        module_abi_minor=args.format_minor,
+        module_abi_minor=fmt_minor,
+        required_features=args.required_features,
         optional_features=args.optional_features,
         requested_mem_mib=args.requested_mem_mib,
         requested_timeout_ms=args.requested_timeout_ms,

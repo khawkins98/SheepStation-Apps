@@ -27,6 +27,8 @@ APP_VERSION_RE = re.compile(r"^[\x21-\x7e]{1,32}$")
 OPTIONAL_FEATURE_VIEWPORT_TILES = 0x0001
 OPTIONAL_FEATURE_STREAMS = 0x0002
 OPTIONAL_FEATURE_KNOWN_MASK = OPTIONAL_FEATURE_VIEWPORT_TILES | OPTIONAL_FEATURE_STREAMS
+FEATURE_SURFACE = 0x0004
+FEATURE_V11_KNOWN_MASK = OPTIONAL_FEATURE_KNOWN_MASK | FEATURE_SURFACE
 
 
 @dataclass(frozen=True)
@@ -87,30 +89,61 @@ def validate_manifest(
     m: HybridManifest,
     *,
     expected_major: int = FORMAT_MAJOR,
-    expected_minor: int = FORMAT_MINOR,
+    expected_minor: int | None = FORMAT_MINOR,
 ) -> None:
-    """Validate all invariants of a HybridManifest (defaults to frozen format 1.0)."""
-    if (m.format_major, m.format_minor) != (expected_major, expected_minor):
+    """Validate all invariants of a HybridManifest (defaults to frozen format 1.0).
+
+    When expected_minor is None, accept format 1.0 (strict 1.0 feature rules) or
+    format 1.1 (additive surface feature bit 0x0004 and required_features mask 0x0007).
+    """
+    if expected_minor is None:
+        if m.format_major != expected_major or m.format_minor not in (0, 1):
+            raise ValueError(
+                f"Unsupported manifest version: {m.format_major}.{m.format_minor} "
+                f"(expected {expected_major}.0 or {expected_major}.1)"
+            )
+    elif (m.format_major, m.format_minor) != (expected_major, expected_minor):
         raise ValueError(
             f"Unsupported manifest version: {m.format_major}.{m.format_minor} "
             f"(expected {expected_major}.{expected_minor})"
         )
-    if (m.module_abi_major, m.module_abi_minor) != (expected_major, expected_minor):
-        raise ValueError(
-            f"Unsupported module_abi version: {m.module_abi_major}.{m.module_abi_minor} "
-            f"(expected {expected_major}.{expected_minor})"
-        )
-    if m.header_len != MANIFEST_LEN:
-        raise ValueError(f"Invalid manifest header_len: {m.header_len} (expected {MANIFEST_LEN})")
-    if m.flags != 0:
-        raise ValueError(f"Unsupported manifest flags: 0x{m.flags:04x}")
-    if m.required_features != 0:
-        raise ValueError(f"Unsupported required_features: 0x{m.required_features:04x}")
-    if m.optional_features & ~OPTIONAL_FEATURE_KNOWN_MASK:
-        raise ValueError(
-            f"Unsupported optional_features: 0x{m.optional_features:04x} "
-            f"(known mask 0x{OPTIONAL_FEATURE_KNOWN_MASK:04x})"
-        )
+    if m.format_minor == 0:
+        if (m.module_abi_major, m.module_abi_minor) != (m.format_major, 0):
+            raise ValueError(
+                f"Unsupported module_abi version: {m.module_abi_major}.{m.module_abi_minor} "
+                f"(expected {m.format_major}.0)"
+            )
+        if m.header_len != MANIFEST_LEN:
+            raise ValueError(f"Invalid manifest header_len: {m.header_len} (expected {MANIFEST_LEN})")
+        if m.flags != 0:
+            raise ValueError(f"Unsupported manifest flags: 0x{m.flags:04x}")
+        if m.required_features != 0:
+            raise ValueError(f"Unsupported required_features: 0x{m.required_features:04x}")
+        if m.optional_features & ~OPTIONAL_FEATURE_KNOWN_MASK:
+            raise ValueError(
+                f"Unsupported optional_features: 0x{m.optional_features:04x} "
+                f"(known mask 0x{OPTIONAL_FEATURE_KNOWN_MASK:04x})"
+            )
+    else:
+        if (m.module_abi_major, m.module_abi_minor) not in ((m.format_major, 0), (m.format_major, 1)):
+            raise ValueError(
+                f"Unsupported module_abi version: {m.module_abi_major}.{m.module_abi_minor} "
+                f"(expected {m.format_major}.0 or {m.format_major}.1)"
+            )
+        if m.header_len != MANIFEST_LEN:
+            raise ValueError(f"Invalid manifest header_len: {m.header_len} (expected {MANIFEST_LEN})")
+        if m.flags != 0:
+            raise ValueError(f"Unsupported manifest flags: 0x{m.flags:04x}")
+        if m.required_features & ~FEATURE_V11_KNOWN_MASK:
+            raise ValueError(
+                f"Unsupported required_features: 0x{m.required_features:04x} "
+                f"(known mask 0x{FEATURE_V11_KNOWN_MASK:04x})"
+            )
+        if m.optional_features & ~FEATURE_V11_KNOWN_MASK:
+            raise ValueError(
+                f"Unsupported optional_features: 0x{m.optional_features:04x} "
+                f"(known mask 0x{FEATURE_V11_KNOWN_MASK:04x})"
+            )
     if m.requested_mem_mib <= 0:
         raise ValueError(f"requested_mem_mib must be > 0, got {m.requested_mem_mib}")
     if m.requested_timeout_ms <= 0:
@@ -165,7 +198,7 @@ def encode_manifest(
     m: HybridManifest,
     *,
     expected_major: int = FORMAT_MAJOR,
-    expected_minor: int = FORMAT_MINOR,
+    expected_minor: int | None = FORMAT_MINOR,
 ) -> bytes:
     """Encode a validated HybridManifest to exact 220-byte canonical big-endian wire form."""
     validate_manifest(m, expected_major=expected_major, expected_minor=expected_minor)
@@ -204,7 +237,7 @@ def decode_manifest(
     raw: bytes,
     *,
     expected_major: int = FORMAT_MAJOR,
-    expected_minor: int = FORMAT_MINOR,
+    expected_minor: int | None = FORMAT_MINOR,
 ) -> HybridManifest:
     """Decode and strictly validate a 220-byte 'ShHM' ID 128 manifest."""
     if len(raw) != MANIFEST_LEN:
@@ -281,7 +314,7 @@ def canonical_package_digest_bytes(
     manifest_bytes: bytes,
     *,
     expected_major: int = FORMAT_MAJOR,
-    expected_minor: int = FORMAT_MINOR,
+    expected_minor: int | None = FORMAT_MINOR,
 ) -> bytes:
     """Compute raw 32-byte SHA-256(m212 || pef_sha256 || payload_sha256).
 
@@ -302,7 +335,7 @@ def canonical_package_digest(
     manifest_bytes: bytes,
     *,
     expected_major: int = FORMAT_MAJOR,
-    expected_minor: int = FORMAT_MINOR,
+    expected_minor: int | None = FORMAT_MINOR,
 ) -> str:
     """Compute lowercase 64-hex canonical package digest."""
     return canonical_package_digest_bytes(

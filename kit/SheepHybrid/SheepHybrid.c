@@ -93,8 +93,9 @@ int SheepHybridSelftestDiscoveryGate(void)
     return 1;
 }
 
-static uint8_t *write_header(
+static uint8_t *write_header_v(
     uint8_t *out_pstr,
+    uint16_t proto_minor,
     uint16_t op,
     uint16_t flags,
     uint32_t boot_epoch,
@@ -111,7 +112,7 @@ static uint8_t *write_header(
     memcpy(out_pstr + 1, SH_WIRE_PREFIX, SH_WIRE_PREFIX_LEN);
     memset(hdr, 0, SH_WIRE_HDR_LEN);
     SheepHybridWriteBE16(hdr + 0, SH_PROTO_MAJOR);
-    SheepHybridWriteBE16(hdr + 2, SH_PROTO_MINOR);
+    SheepHybridWriteBE16(hdr + 2, proto_minor);
     SheepHybridWriteBE16(hdr + 4, op);
     SheepHybridWriteBE16(hdr + 6, flags);
     SheepHybridWriteBE32(hdr + 8, boot_epoch);
@@ -123,6 +124,25 @@ static uint8_t *write_header(
     SheepHybridWriteBE32(hdr + 32, expected_rev);
     SheepHybridWriteBE32(hdr + 36, payload_len);
     return hdr + SH_WIRE_HDR_LEN;
+}
+
+static uint8_t *write_header(
+    uint8_t *out_pstr,
+    uint16_t op,
+    uint16_t flags,
+    uint32_t boot_epoch,
+    uint32_t session_id,
+    uint32_t session_gen,
+    uint32_t viewport_gen,
+    uint32_t request_id,
+    uint32_t doc_handle,
+    uint32_t expected_rev,
+    uint32_t payload_len)
+{
+    return write_header_v(
+        out_pstr, SH_PROTO_MINOR, op, flags,
+        boot_epoch, session_id, session_gen, viewport_gen,
+        request_id, doc_handle, expected_rev, payload_len);
 }
 
 void SheepHybridEncodeHello(uint8_t out_pstr[1 + SH_WIRE_HELLO_LEN], uint32_t request_id)
@@ -356,6 +376,80 @@ void SheepHybridEncodeRenderTile(
     SheepHybridWriteBE16(body + 10, h);
 }
 
+void SheepHybridEncodeSurfaceOpen(
+    uint8_t out_pstr[1 + SH_WIRE_SURFACE_OPEN_LEN],
+    uint32_t boot_epoch,
+    uint32_t session_id,
+    uint32_t session_gen,
+    uint32_t request_id,
+    uint32_t width,
+    uint32_t height)
+{
+    uint8_t *body = write_header_v(
+        out_pstr, SH_PROTO_V11_MINOR, SH_OP_SURFACE_OPEN, 0u,
+        boot_epoch, session_id, session_gen, 0u, request_id, 0u, 0u, 8u);
+    SheepHybridWriteBE32(body + 0, width);
+    SheepHybridWriteBE32(body + 4, height);
+}
+
+void SheepHybridEncodeSurfaceRender(
+    uint8_t out_pstr[1 + SH_WIRE_SURFACE_RENDER_LEN],
+    uint32_t boot_epoch,
+    uint32_t session_id,
+    uint32_t session_gen,
+    uint32_t surface_gen,
+    uint32_t request_id,
+    uint32_t doc_handle,
+    uint32_t arg0,
+    uint32_t arg1,
+    uint32_t ts_ms)
+{
+    uint8_t *body = write_header_v(
+        out_pstr, SH_PROTO_V11_MINOR, SH_OP_SURFACE_RENDER, 0u,
+        boot_epoch, session_id, session_gen, surface_gen, request_id, doc_handle, 0u, 12u);
+    SheepHybridWriteBE32(body + 0, arg0);
+    SheepHybridWriteBE32(body + 4, arg1);
+    SheepHybridWriteBE32(body + 8, ts_ms);
+}
+
+void SheepHybridEncodeSurfaceAcquire(
+    uint8_t out_pstr[1 + SH_WIRE_SURFACE_ACQUIRE_LEN],
+    uint32_t boot_epoch,
+    uint32_t session_id,
+    uint32_t session_gen,
+    uint32_t surface_gen,
+    uint32_t request_id,
+    uint32_t dst_addr,
+    uint32_t dst_rowbytes,
+    uint32_t packed_wh,
+    uint32_t last_seq)
+{
+    uint8_t *body = write_header_v(
+        out_pstr, SH_PROTO_V11_MINOR, SH_OP_SURFACE_ACQUIRE, 0u,
+        boot_epoch, session_id, session_gen, surface_gen, request_id, 0u, 0u, 16u);
+    SheepHybridWriteBE32(body + 0, dst_addr);
+    SheepHybridWriteBE32(body + 4, dst_rowbytes);
+    SheepHybridWriteBE32(body + 8, packed_wh);
+    SheepHybridWriteBE32(body + 12, last_seq);
+}
+
+void SheepHybridEncodeGetLastError(
+    uint8_t out_pstr[1 + SH_WIRE_GET_LAST_ERROR_LEN],
+    uint32_t boot_epoch,
+    uint32_t session_id,
+    uint32_t session_gen,
+    uint32_t request_id,
+    uint32_t out_addr,
+    uint32_t out_cap)
+{
+    uint32_t clamped = (out_cap > SH_MAX_DIAG_ERR_BYTES) ? SH_MAX_DIAG_ERR_BYTES : out_cap;
+    uint8_t *body = write_header_v(
+        out_pstr, SH_PROTO_V11_MINOR, SH_OP_GET_LAST_ERROR, 0u,
+        boot_epoch, session_id, session_gen, 0u, request_id, 0u, 0u, 8u);
+    SheepHybridWriteBE32(body + 0, out_addr);
+    SheepHybridWriteBE32(body + 4, clamped);
+}
+
 #ifdef SH_ENABLE_HOST_VALIDATION
 SheepHybridFrameStatus SheepHybridValidateFrame(
     const uint8_t *raw,
@@ -388,11 +482,15 @@ SheepHybridFrameStatus SheepHybridValidateFrame(
         *out_hdr = hdr;
     }
 
-    if (hdr.proto_major != SH_PROTO_MAJOR || hdr.proto_minor != SH_PROTO_MINOR) {
+    if (hdr.proto_major != SH_PROTO_MAJOR ||
+        (hdr.proto_minor != SH_PROTO_MINOR && hdr.proto_minor != SH_PROTO_V11_MINOR)) {
         return SH_FRAME_UNSUPPORTED_VERSION;
     }
-    if (hdr.op < SH_OP_HELLO || hdr.op > SH_OP_RENDER_TILE) {
+    if (hdr.op < SH_OP_HELLO || hdr.op > SH_OP_GET_LAST_ERROR) {
         return SH_FRAME_MALFORMED;
+    }
+    if (hdr.op >= SH_OP_SURFACE_OPEN && hdr.proto_minor < SH_PROTO_V11_MINOR) {
+        return SH_FRAME_UNSUPPORTED_VERSION;
     }
     if ((size_t)hdr.payload_len != len - SH_WIRE_BASE_LEN) {
         return SH_FRAME_MALFORMED;
@@ -496,6 +594,28 @@ SheepHybridFrameStatus SheepHybridValidateFrame(
             h = SheepHybridReadBE16(body + 10);
             return (w >= 1u && w <= SH_TILE_SIZE && h >= 1u && h <= SH_TILE_SIZE)
                 ? SH_FRAME_VALID : SH_FRAME_MALFORMED;
+        }
+        case SH_OP_SURFACE_OPEN: {
+            uint32_t w, h;
+            if (hdr.flags != 0u || hdr.payload_len != 8u) return SH_FRAME_MALFORMED;
+            w = SheepHybridReadBE32(body + 0);
+            h = SheepHybridReadBE32(body + 4);
+            return (w >= 1u && h >= 1u) ? SH_FRAME_VALID : SH_FRAME_MALFORMED;
+        }
+        case SH_OP_SURFACE_RENDER:
+            return (hdr.flags == 0u && hdr.payload_len == 12u)
+                ? SH_FRAME_VALID : SH_FRAME_MALFORMED;
+        case SH_OP_SURFACE_ACQUIRE: {
+            uint32_t dst_rowbytes;
+            if (hdr.flags != 0u || hdr.payload_len != 16u) return SH_FRAME_MALFORMED;
+            dst_rowbytes = SheepHybridReadBE32(body + 4);
+            return (dst_rowbytes >= 1u) ? SH_FRAME_VALID : SH_FRAME_MALFORMED;
+        }
+        case SH_OP_GET_LAST_ERROR: {
+            uint32_t out_cap;
+            if (hdr.flags != 0u || hdr.payload_len != 8u) return SH_FRAME_MALFORMED;
+            out_cap = SheepHybridReadBE32(body + 4);
+            return (out_cap <= SH_MAX_DIAG_ERR_BYTES) ? SH_FRAME_VALID : SH_FRAME_MALFORMED;
         }
         default:
             return SH_FRAME_MALFORMED;
@@ -646,20 +766,37 @@ int SheepHybridParseManifest(const uint8_t *buf, size_t len, SheepHybridManifest
     out->sig_offset           = SheepHybridReadBE32(buf + 212);
     out->sig_length           = SheepHybridReadBE32(buf + 216);
 
-    if (out->format_major != SH_PROTO_MAJOR || out->format_minor != SH_PROTO_MINOR) {
+    if (out->format_major != SH_PROTO_MAJOR ||
+        (out->format_minor != SH_PROTO_MINOR && out->format_minor != SH_PROTO_V11_MINOR)) {
         return 3;
     }
-    if (out->module_abi_major != SH_MODULE_ABI_MAJOR || out->module_abi_minor != SH_MODULE_ABI_MINOR) {
-        return 13;
-    }
-    if (out->header_len != SH_MANIFEST_LEN || out->flags != 0u) {
-        return 4;
-    }
-    if (out->required_features != 0u) {
-        return 11;
-    }
-    if ((out->optional_features & ~SH_FEAT_KNOWN_MASK) != 0u) {
-        return 14;
+    if (out->format_minor == SH_PROTO_MINOR) {
+        if (out->module_abi_major != SH_MODULE_ABI_MAJOR || out->module_abi_minor != SH_MODULE_ABI_MINOR) {
+            return 13;
+        }
+        if (out->header_len != SH_MANIFEST_LEN || out->flags != 0u) {
+            return 4;
+        }
+        if (out->required_features != 0u) {
+            return 11;
+        }
+        if ((out->optional_features & ~SH_FEAT_KNOWN_MASK) != 0u) {
+            return 14;
+        }
+    } else {
+        if (out->module_abi_major != SH_MODULE_ABI_MAJOR ||
+            (out->module_abi_minor != SH_MODULE_ABI_MINOR && out->module_abi_minor != SH_PROTO_V11_MINOR)) {
+            return 13;
+        }
+        if (out->header_len != SH_MANIFEST_LEN || out->flags != 0u) {
+            return 4;
+        }
+        if ((out->required_features & ~SH_FEAT_V11_KNOWN_MASK) != 0u) {
+            return 11;
+        }
+        if ((out->optional_features & ~SH_FEAT_V11_KNOWN_MASK) != 0u) {
+            return 14;
+        }
     }
     if (out->requested_mem_mib == 0u || out->requested_timeout_ms == 0u) {
         return 12;
@@ -1000,10 +1137,11 @@ int SheepHybridDiscover(
         fail_session(s, tr, s->hello.is_error ? s->hello.caps_or_err : SH_ERR_INTERNAL, en, "HELLO failed");
         return 0;
     }
-    if (s->hello.major != SH_PROTO_MAJOR || s->hello.minor != SH_PROTO_MINOR) {
-        fail_session(s, tr, SH_ERR_BAD_VERSION, "BAD_VERSION", "Broker protocol mismatch (need 1.0)");
+    if (s->hello.major != SH_PROTO_MAJOR) {
+        fail_session(s, tr, SH_ERR_BAD_VERSION, "BAD_VERSION", "Broker protocol mismatch (need 1.x)");
         return 0;
     }
+    s->proto_minor = s->hello.minor;
     if ((s->hello.caps_or_err & required_caps) != required_caps) {
         fail_session(s, tr, SH_ERR_BAD_VERSION, "BAD_VERSION", "Broker missing required capability");
         return 0;
@@ -1221,8 +1359,9 @@ static void step_wait_open_ready(SheepHybridSession *s, const SheepHybridTranspo
         return;
     }
     if (rep.ok && rep.code == SH_EVT_OPEN_READY) {
-        if (rep.d2 != SH_MODULE_ABI_VER) {
-            fail_session(s, tr, SH_ERR_BAD_VERSION, "BAD_VERSION", "Worker ABI mismatch (need 1.0)");
+        if (rep.d2 != SH_MODULE_ABI_VER &&
+            !(s->proto_minor >= SH_PROTO_V11_MINOR && rep.d2 == SH_ABI_VERSION_V11)) {
+            fail_session(s, tr, SH_ERR_BAD_VERSION, "BAD_VERSION", "Worker ABI mismatch (need 1.x)");
             return;
         }
         s->open_ok = 1;
@@ -1474,6 +1613,225 @@ void SheepHybridClose(SheepHybridSession *s, const SheepHybridTransport *tr)
     }
 }
 
+int SheepHybridSurfaceOpen(
+    SheepHybridSession *s,
+    const SheepHybridTransport *tr,
+    uint32_t width,
+    uint32_t height,
+    uint32_t *out_surface_gen)
+{
+    uint8_t pstr[1 + SH_WIRE_SURFACE_OPEN_LEN];
+    uint32_t regs[4];
+    SheepHybridReply rep;
+
+    if (!s || !tr || !tr->trap || s->session_id == 0u || s->boot_epoch == 0u) {
+        if (s) {
+            s->last_err_code = SH_ERR_STALE_SESSION;
+        }
+        return 0;
+    }
+    if (s->proto_minor < SH_PROTO_V11_MINOR) {
+        s->last_err_code = SH_ERR_BAD_VERSION;
+        snprintf(s->status_str, sizeof(s->status_str), "BAD_VERSION");
+        return 0;
+    }
+    if (width == 0u || height == 0u) {
+        s->last_err_code = SH_ERR_MALFORMED;
+        return 0;
+    }
+    SheepHybridEncodeSurfaceOpen(
+        pstr, s->boot_epoch, s->session_id, s->session_gen,
+        ++s->next_req_id, width, height);
+    if (!tr->trap(tr->user, pstr, regs)) {
+        s->last_err_code = SH_ERR_INTERNAL;
+        snprintf(s->status_str, sizeof(s->status_str), "INTERNAL");
+        return 0;
+    }
+    rep = SheepHybridDecodeReply(regs);
+    if (!rep.ok) {
+        s->last_err_code = rep.is_error ? rep.code : SH_ERR_INTERNAL;
+        snprintf(s->status_str, sizeof(s->status_str), "%s",
+                 rep.is_error ? SheepHybridErrorName(rep.code) : "SURF_FAIL");
+        return 0;
+    }
+    if (out_surface_gen) {
+        *out_surface_gen = rep.d1;
+    }
+    return 1;
+}
+
+int SheepHybridSurfaceRender(
+    SheepHybridSession *s,
+    const SheepHybridTransport *tr,
+    uint32_t doc_handle,
+    uint32_t surface_gen,
+    uint32_t arg0,
+    uint32_t arg1,
+    uint32_t ts_ms,
+    uint32_t *out_req_id)
+{
+    uint8_t pstr[1 + SH_WIRE_SURFACE_RENDER_LEN];
+    uint32_t regs[4];
+    SheepHybridReply rep;
+
+    if (!s || !tr || !tr->trap || s->session_id == 0u || s->boot_epoch == 0u) {
+        if (s) {
+            s->last_err_code = SH_ERR_STALE_SESSION;
+        }
+        return 0;
+    }
+    if (s->proto_minor < SH_PROTO_V11_MINOR) {
+        s->last_err_code = SH_ERR_BAD_VERSION;
+        snprintf(s->status_str, sizeof(s->status_str), "BAD_VERSION");
+        return 0;
+    }
+    SheepHybridEncodeSurfaceRender(
+        pstr, s->boot_epoch, s->session_id, s->session_gen,
+        surface_gen, ++s->next_req_id, doc_handle, arg0, arg1, ts_ms);
+    if (!tr->trap(tr->user, pstr, regs)) {
+        s->last_err_code = SH_ERR_INTERNAL;
+        snprintf(s->status_str, sizeof(s->status_str), "INTERNAL");
+        return 0;
+    }
+    rep = SheepHybridDecodeReply(regs);
+    if (!rep.ok) {
+        s->last_err_code = rep.is_error ? rep.code : SH_ERR_INTERNAL;
+        snprintf(s->status_str, sizeof(s->status_str), "%s",
+                 rep.is_error ? SheepHybridErrorName(rep.code) : "SURF_FAIL");
+        return 0;
+    }
+    if (out_req_id) {
+        *out_req_id = rep.d1;
+    }
+    return 1;
+}
+
+int SheepHybridSurfaceAcquire(
+    SheepHybridSession *s,
+    const SheepHybridTransport *tr,
+    uint32_t surface_gen,
+    uint8_t *dst_buf,
+    uint32_t dst_rowbytes,
+    uint32_t w,
+    uint32_t h,
+    uint32_t last_seq,
+    uint32_t *out_seq,
+    uint32_t *out_w,
+    uint32_t *out_h,
+    int *out_updated)
+{
+    uint8_t pstr[1 + SH_WIRE_SURFACE_ACQUIRE_LEN];
+    uint32_t regs[4];
+    SheepHybridReply rep;
+
+    if (out_updated) {
+        *out_updated = 0;
+    }
+    if (!s || !tr || !tr->trap || s->session_id == 0u || s->boot_epoch == 0u) {
+        if (s) {
+            s->last_err_code = SH_ERR_STALE_SESSION;
+        }
+        return 0;
+    }
+    if (s->proto_minor < SH_PROTO_V11_MINOR) {
+        s->last_err_code = SH_ERR_BAD_VERSION;
+        snprintf(s->status_str, sizeof(s->status_str), "BAD_VERSION");
+        return 0;
+    }
+    if (!dst_buf || dst_rowbytes == 0u || w == 0u || h == 0u ||
+        w > 0xFFFFu || h > 0xFFFFu || w > dst_rowbytes / 4u) {
+        s->last_err_code = SH_ERR_MALFORMED;
+        return 0;
+    }
+    SheepHybridEncodeSurfaceAcquire(
+        pstr, s->boot_epoch, s->session_id, s->session_gen,
+        surface_gen, ++s->next_req_id,
+        (uint32_t)(uintptr_t)dst_buf, dst_rowbytes,
+        (w << 16) | h, last_seq);
+    if (!tr->trap(tr->user, pstr, regs)) {
+        s->last_err_code = SH_ERR_INTERNAL;
+        snprintf(s->status_str, sizeof(s->status_str), "INTERNAL");
+        return 0;
+    }
+    rep = SheepHybridDecodeReply(regs);
+    if (rep.is_error && rep.code == SH_ERR_NO_DATA) {
+        if (out_seq) *out_seq = last_seq;
+        if (out_w) *out_w = w;
+        if (out_h) *out_h = h;
+        if (out_updated) *out_updated = 0;
+        return 1;
+    }
+    if (!rep.ok) {
+        s->last_err_code = rep.is_error ? rep.code : SH_ERR_INTERNAL;
+        snprintf(s->status_str, sizeof(s->status_str), "%s",
+                 rep.is_error ? SheepHybridErrorName(rep.code) : "ACQ_FAIL");
+        return 0;
+    }
+    if (out_seq) *out_seq = rep.d1;
+    if (out_w) *out_w = (rep.d2 >> 16) & 0xFFFFu;
+    if (out_h) *out_h = rep.d2 & 0xFFFFu;
+    if (out_updated) *out_updated = (rep.d3 != 0u) ? 1 : 0;
+    return 1;
+}
+
+int SheepHybridGetLastError(
+    SheepHybridSession *s,
+    const SheepHybridTransport *tr,
+    char *out_buf,
+    uint32_t out_cap,
+    uint32_t *out_len,
+    uint16_t *out_code)
+{
+    uint8_t pstr[1 + SH_WIRE_GET_LAST_ERROR_LEN];
+    uint32_t regs[4];
+    SheepHybridReply rep;
+    uint32_t cap;
+    uint32_t n;
+
+    if (out_len) *out_len = 0u;
+    if (out_code) *out_code = 0u;
+    if (!s || !tr || !tr->trap || s->boot_epoch == 0u) {
+        if (s) {
+            s->last_err_code = SH_ERR_STALE_EPOCH;
+        }
+        return 0;
+    }
+    if (s->proto_minor < SH_PROTO_V11_MINOR) {
+        s->last_err_code = SH_ERR_BAD_VERSION;
+        snprintf(s->status_str, sizeof(s->status_str), "BAD_VERSION");
+        return 0;
+    }
+    cap = (out_cap > SH_MAX_DIAG_ERR_BYTES) ? SH_MAX_DIAG_ERR_BYTES : out_cap;
+    if (cap > 0u && !out_buf) {
+        s->last_err_code = SH_ERR_MALFORMED;
+        return 0;
+    }
+    SheepHybridEncodeGetLastError(
+        pstr, s->boot_epoch, s->session_id, s->session_gen,
+        ++s->next_req_id,
+        (cap > 0u) ? (uint32_t)(uintptr_t)out_buf : 0u, cap);
+    if (!tr->trap(tr->user, pstr, regs)) {
+        s->last_err_code = SH_ERR_INTERNAL;
+        return 0;
+    }
+    rep = SheepHybridDecodeReply(regs);
+    if (!rep.ok) {
+        s->last_err_code = rep.is_error ? rep.code : SH_ERR_INTERNAL;
+        return 0;
+    }
+    n = (rep.d2 > cap) ? cap : rep.d2;
+    if (cap > 0u && out_buf) {
+        if (n < out_cap) {
+            out_buf[n] = '\0';
+        } else {
+            out_buf[out_cap - 1u] = '\0';
+        }
+    }
+    if (out_code) *out_code = (uint16_t)(rep.d1 & 0xFFFFu);
+    if (out_len) *out_len = n;
+    return 1;
+}
+
 static uint32_t event_budget_charge(const SheepHybridReply *rep)
 {
     if (rep->code == SH_EVT_JOB_REPLY ||
@@ -1529,13 +1887,14 @@ static int dispatch_poll_event(
             break;
         case SH_EVT_OPEN_READY:
             if (s->state == SH_STATE_WAIT_OPEN_READY) {
-                if (rep->d2 == SH_MODULE_ABI_VER) {
+                if (rep->d2 == SH_MODULE_ABI_VER ||
+                    (s->proto_minor >= SH_PROTO_V11_MINOR && rep->d2 == SH_ABI_VERSION_V11)) {
                     s->open_ok = 1;
                     s->state = SH_STATE_READY;
                     snprintf(s->status_str, sizeof(s->status_str), "READY");
                     snprintf(s->detail_str, sizeof(s->detail_str), "Session ready");
                 } else {
-                    fail_session(s, tr, SH_ERR_BAD_VERSION, "BAD_VERSION", "Worker ABI mismatch (need 1.0)");
+                    fail_session(s, tr, SH_ERR_BAD_VERSION, "BAD_VERSION", "Worker ABI mismatch (need 1.x)");
                 }
             }
             break;
