@@ -17,6 +17,7 @@ add_application(ToneCheck
     "${CMAKE_CURRENT_SOURCE_DIR}/ToneCheck.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/tonecheck_core.c"
     "${HYBRID_DIR}/SheepHybrid.c"
+    "${HYBRID_DIR}/SheepHybridMac.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/ToneCheck.r"
     TYPE APPL
     CREATOR TnCh

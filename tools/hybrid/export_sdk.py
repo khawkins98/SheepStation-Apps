@@ -18,6 +18,8 @@ from tools.hybrid import FORMAT_MAJOR, FORMAT_MINOR, MODULE_ABI_VERSION
 EXPORT_FILES = (
     ("kit/SheepHybrid/SheepHybrid.h", "kit/SheepHybrid/SheepHybrid.h"),
     ("kit/SheepHybrid/SheepHybrid.c", "kit/SheepHybrid/SheepHybrid.c"),
+    ("kit/SheepHybrid/SheepHybridMac.h", "kit/SheepHybrid/SheepHybridMac.h"),
+    ("kit/SheepHybrid/SheepHybridMac.c", "kit/SheepHybrid/SheepHybridMac.c"),
     ("tools/catalog.py", "tools/catalog.py"),
     ("tools/disc.py", "tools/disc.py"),
     ("tools/hybrid/__init__.py", "tools/hybrid/__init__.py"),

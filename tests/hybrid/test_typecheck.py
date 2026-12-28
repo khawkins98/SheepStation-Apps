@@ -404,7 +404,7 @@ static int fake_trap(void *user, const uint8_t *pstr, uint32_t regs[4]) {
     regs[0] = SH_REPLY_OK_TAG;
     regs[1] = regs[2] = regs[3] = 0;
     if (hdr.op == SH_OP_HELLO) {
-        regs[0] = SH_REPLY_OK_TAG | SH_CAPS_STAGE3;
+        regs[0] = SH_REPLY_OK_TAG | SH_CAPS_V10;
         regs[1] = 0x00010000u;
         regs[2] = 0x00000005u;
         regs[3] = SH_MAX_CHUNK;
@@ -610,6 +610,7 @@ int main(void) {
             comp = subprocess.run(
                 [
                     "cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
+                    "-DSH_ENABLE_HOST_VALIDATION",
                     f"-I{ROOT / 'examples' / 'TypeCheck'}",
                     f"-I{ROOT / 'kit' / 'SheepHybrid'}",
                     str(ROOT / "kit" / "SheepHybrid" / "SheepHybrid.c"),

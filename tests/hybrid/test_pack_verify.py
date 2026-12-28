@@ -336,6 +336,109 @@ class PackVerifyAndHfsTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "2 GiB"):
             compute_hfs_volume_size(2 * 1024 * 1024 * 1024, 1024)
 
+    def _pack_raw_for_verify_test(self, base_bin: bytes, wasm: bytes, *, optional_features: int = 0) -> bytes:
+        mb = parse_macbinary(base_bin, strict_length=False)
+        pef = mb.data_fork
+        pay_off = (len(pef) + 7) & ~7
+        data_fork = pef + b"\x00" * (pay_off - len(pef)) + wasm
+        manifest_bytes = encode_manifest(HybridManifest(
+            pef_length=len(pef),
+            payload_offset=pay_off,
+            payload_length=len(wasm),
+            pef_sha256=hashlib.sha256(pef).digest(),
+            payload_sha256=hashlib.sha256(wasm).digest(),
+            package_id="dev.sheepstation.badwasm",
+            app_version="1.0.0",
+            optional_features=optional_features,
+        ))
+        _, entries = parse_resource_fork(mb.rsrc_fork)
+        cfrg = get_resource(entries, CFRG_RES_TYPE, CFRG_RES_ID)
+        entries = set_resource(entries, CFRG_RES_TYPE, CFRG_RES_ID, patch_cfrg_length(cfrg.data, len(pef)))
+        entries = set_resource(entries, MANIFEST_RES_TYPE, MANIFEST_RES_ID, manifest_bytes)
+        return build_macbinary(mb.header, name=mb.name, data_fork=data_fork, rsrc_fork=build_resource_fork(entries))
+
+    def test_wasm_exports_and_imports_rejected_at_pack_and_verify(self) -> None:
+        def _uleb(val: int) -> bytes:
+            out = bytearray()
+            while True:
+                b = val & 0x7F
+                val >>= 7
+                if val:
+                    b |= 0x80
+                out.append(b)
+                if not val:
+                    return bytes(out)
+
+        def _sec(sid: int, body: bytes) -> bytes:
+            return bytes([sid]) + _uleb(len(body)) + body
+
+        def _vec(items: list[bytes]) -> bytes:
+            return _uleb(len(items)) + b"".join(items)
+
+        def _exp(name: str, kind: int, idx: int) -> bytes:
+            nb = name.encode("ascii")
+            return _uleb(len(nb)) + nb + bytes([kind]) + _uleb(idx)
+
+        def _make_wasm(*, include_import: bool = False, drop_close: bool = False, add_extra: bool = False) -> bytes:
+            type_sec = _sec(1, _vec([
+                b"\x60\x00\x01\x7f",
+                b"\x60\x01\x7f\x01\x7f",
+                b"\x60\x02\x7f\x7f\x00",
+                b"\x60\x06" + b"\x7f" * 6 + b"\x01\x7f",
+            ]))
+            imp_sec = _sec(2, _vec([b"\x01e\x01f\x00\x00"])) if include_import else b""
+            fn_offset = 1 if include_import else 0
+            funcs = [b"\x00", b"\x01", b"\x02", b"\x03", b"\x01"]
+            if add_extra:
+                funcs.append(b"\x00")
+            func_sec = _sec(3, _vec(funcs))
+            mem_sec = _sec(5, _vec([b"\x01\x01\x10"]))
+            exps = [
+                _exp("memory", 0x02, 0),
+                _exp("sh_abi_version", 0x00, fn_offset + 0),
+                _exp("sh_alloc", 0x00, fn_offset + 1),
+                _exp("sh_free", 0x00, fn_offset + 2),
+                _exp("sh_dispatch", 0x00, fn_offset + 3),
+            ]
+            if not drop_close:
+                exps.append(_exp("sh_close", 0x00, fn_offset + 4))
+            if add_extra:
+                exps.append(_exp("sh_extra_bogus", 0x00, fn_offset + 5))
+            exp_sec = _sec(7, _vec(exps))
+            bodies = [
+                b"\x05\x00\x41\x80\x80\x04\x0b",
+                b"\x04\x00\x41\x00\x0b",
+                b"\x02\x00\x0b",
+                b"\x04\x00\x41\x00\x0b",
+                b"\x04\x00\x41\x00\x0b",
+            ]
+            if add_extra:
+                bodies.append(b"\x04\x00\x41\x00\x0b")
+            code_sec = _sec(10, _vec(bodies))
+            return b"\x00asm\x01\x00\x00\x00" + type_sec + imp_sec + func_sec + mem_sec + exp_sec + code_sec
+
+        base_bin = _make_synthetic_app_bin(pef_size=1029)
+        cases = (
+            ("missing_export", _make_wasm(drop_close=True), 0, "export mismatch"),
+            ("extra_export", _make_wasm(add_extra=True), 0, "export mismatch"),
+            ("has_import", _make_wasm(include_import=True), 0, "zero imports"),
+            ("feature_mismatch", _make_wasm(), 1, "export mismatch"),
+        )
+        for label, bad_wasm, opt_feat, pattern in cases:
+            with self.subTest(case=label):
+                with self.assertRaisesRegex(ValueError, pattern):
+                    pack_hybrid_macbinary(
+                        base_bin,
+                        bad_wasm,
+                        package_id="dev.sheepstation.badwasm",
+                        optional_features=opt_feat,
+                    )
+                tampered_bin = self._pack_raw_for_verify_test(
+                    base_bin, bad_wasm, optional_features=opt_feat
+                )
+                with self.assertRaisesRegex(ValueError, pattern):
+                    verify_macbinary(tampered_bin)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

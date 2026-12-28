@@ -39,7 +39,6 @@ extern "C" {
 #define SH_CAP_DOC_STREAM         0x0004u
 #define SH_CAP_VIEWPORT_TILES     0x0008u
 #define SH_CAPS_V10               0x000Fu
-#define SH_CAPS_STAGE3            SH_CAPS_V10
 
 /* Protocol and module ABI versions (1.0 carries no legacy shims). */
 #define SH_PROTO_MAJOR            1u
@@ -297,10 +296,7 @@ typedef struct {
     uint32_t next_req_id;
     int stream_phase; /* 0 = PEF, 1 = payload */
     uint32_t stream_offset;
-    int pef_sha_ok;
-    int payload_sha_ok;
     int pad_zero_ok;
-    SheepHybridSha256Ctx sha_ctx;
     uint32_t wait_start_ticks;
     uint32_t open_timeout_ticks;
     uint16_t required_caps;
@@ -319,6 +315,46 @@ typedef int (*SheepHybridTileCallback)(
     uint32_t tile_seq,
     const uint8_t *pixels,
     uint32_t byte_len);
+
+/*
+ * Event demultiplexer callbacks for SheepHybridPump and *_Ex helpers.
+ * Buffer pointers (`data`, `pixels`) are borrowed and valid only for the
+ * duration of the callback. Callbacks must not re-enter SheepHybridPump or
+ * any SheepHybrid*Ex helper on the same session.
+ */
+typedef struct {
+    void (*on_job_reply)(
+        void *user_ctx,
+        uint32_t request_id,
+        uint32_t doc_rev,
+        const uint8_t *data,
+        uint32_t byte_len);
+    void (*on_job_error)(
+        void *user_ctx,
+        uint32_t request_id,
+        uint16_t err_code,
+        uint32_t detail);
+    void (*on_tile_frame)(
+        void *user_ctx,
+        uint32_t viewport_gen,
+        uint32_t tile_seq,
+        const uint8_t *pixels,
+        uint32_t byte_len);
+    void (*on_stream_chunk)(
+        void *user_ctx,
+        uint32_t stream_id,
+        uint32_t seq,
+        const uint8_t *data,
+        uint32_t byte_len);
+    void (*on_stream_credit)(
+        void *user_ctx,
+        uint32_t stream_id,
+        uint32_t credits_or_total);
+    void (*on_session_closed)(
+        void *user_ctx,
+        uint16_t err_code);
+    void *user_ctx;
+} SheepHybridEventHandlers;
 
 /* Big-endian helpers. */
 uint16_t SheepHybridReadBE16(const uint8_t *p);
@@ -457,12 +493,14 @@ void SheepHybridEncodeRenderTile(
     uint16_t w,
     uint16_t h);
 
-/* Wire frame validator (raw frame without leading Pascal length byte). */
+#ifdef SH_ENABLE_HOST_VALIDATION
+/* Host/test-only wire frame validator (raw frame without leading Pascal length byte). */
 SheepHybridFrameStatus SheepHybridValidateFrame(
     const uint8_t *raw,
     size_t len,
     uint32_t current_epoch,
     SheepHybridFrameHeader *out_hdr);
+#endif
 
 /* Reply decoders & error names. */
 SheepHybridReply SheepHybridDecodeReply(const uint32_t regs[4]);
@@ -551,10 +589,31 @@ void SheepHybridClose(
     const SheepHybridTransport *tr);
 
 /*
+ * Central bounded POLL event demultiplexer. Drains ready events into the
+ * caller-supplied `dst_buf` (`0 < dst_cap <= SH_POLL_MAX_CAP`) within one idle
+ * budget (SH_IDLE_BYTE_BUDGET / SH_IDLE_MAX_TICKS) and routes every event kind
+ * to the matching callback in `handlers`. Pass a 256 KiB (SH_TILE_RGBA8_BYTES)
+ * buffer when expecting full viewport tiles or >32 KiB job replies.
+ * Stale tile frames are ACKed cleanly. Oversized event lengths (d3 > dst_cap)
+ * fail with s->last_err_code = SH_ERR_OVERFLOW without invoking the callback.
+ * Returns 0 on success (including NO_DATA or budget exhaustion), or -1 on
+ * transport, reply, overflow, or SH_EVT_SESSION_CLOSED error.
+ */
+int SheepHybridPump(
+    SheepHybridSession *s,
+    const SheepHybridTransport *tr,
+    uint8_t *dst_buf,
+    uint32_t dst_cap,
+    const SheepHybridEventHandlers *handlers,
+    uint32_t *out_events_handled);
+
+/*
  * Cooperative bounded tile-drain helper. Polls under budget until NO_DATA,
  * budget exhaustion, error, or callback returning 0. Stale viewport_gen frames
  * are acknowledged cleanly and charged at least 64 bytes against the budget.
  * Returns number of matching tiles delivered (>= 0), or -1 on transport/reply error.
+ * The *_Ex variant routes interleaved non-tile events via `handlers` instead of
+ * ignoring them or aborting on non-fatal job errors.
  */
 int SheepHybridDrainTiles(
     SheepHybridSession *s,
@@ -566,9 +625,27 @@ int SheepHybridDrainTiles(
     void *user,
     SheepHybridReply *out_last_reply);
 
+int SheepHybridDrainTilesEx(
+    SheepHybridSession *s,
+    const SheepHybridTransport *tr,
+    uint8_t *dst_buf,
+    uint32_t dst_cap,
+    SheepHybridPollBudget *budget,
+    SheepHybridTileCallback on_tile,
+    void *user,
+    const SheepHybridEventHandlers *handlers,
+    SheepHybridReply *out_last_reply);
+
 /*
  * Cooperative bidirectional streaming helpers (1.0).
  * Zero retained caller pointers: all buffers are passed transiently per call.
+ *
+ * The *_Ex variants route interleaved non-matching events through `handlers`
+ * using s->chunk_buf (32 KiB) for compact non-tile events (except
+ * DownloadPollEx, which polls into `dst_buf`, and UploadCommitEx, which polls
+ * into `resp_buf` when `resp_cap >= SH_MAX_CHUNK`). Callers expecting 256 KiB
+ * TILE_FRAME events should drain via SheepHybridPump() or
+ * SheepHybridDrainTilesEx() with a 256 KiB buffer.
  */
 typedef enum {
     SH_STREAM_DIR_UPLOAD = 0,
@@ -634,6 +711,15 @@ SheepHybridStreamRc SheepHybridStreamUploadChunk(
     uint32_t chunk_len,
     uint32_t *out_credits);
 
+SheepHybridStreamRc SheepHybridStreamUploadChunkEx(
+    SheepHybridStream *st,
+    SheepHybridSession *s,
+    const SheepHybridTransport *tr,
+    const uint8_t *buf,
+    uint32_t chunk_len,
+    uint32_t *out_credits,
+    const SheepHybridEventHandlers *handlers);
+
 SheepHybridStreamRc SheepHybridStreamUploadCommit(
     SheepHybridStream *st,
     SheepHybridSession *s,
@@ -641,6 +727,15 @@ SheepHybridStreamRc SheepHybridStreamUploadCommit(
     uint8_t *resp_buf,
     uint32_t resp_cap,
     uint32_t *out_resp_len);
+
+SheepHybridStreamRc SheepHybridStreamUploadCommitEx(
+    SheepHybridStream *st,
+    SheepHybridSession *s,
+    const SheepHybridTransport *tr,
+    uint8_t *resp_buf,
+    uint32_t resp_cap,
+    uint32_t *out_resp_len,
+    const SheepHybridEventHandlers *handlers);
 
 SheepHybridStreamRc SheepHybridStreamDownloadBegin(
     SheepHybridStream *st,
@@ -660,6 +755,16 @@ SheepHybridStreamRc SheepHybridStreamDownloadPoll(
     uint32_t *out_len,
     uint32_t *out_seq);
 
+SheepHybridStreamRc SheepHybridStreamDownloadPollEx(
+    SheepHybridStream *st,
+    SheepHybridSession *s,
+    const SheepHybridTransport *tr,
+    uint8_t *dst_buf,
+    uint32_t dst_cap,
+    uint32_t *out_len,
+    uint32_t *out_seq,
+    const SheepHybridEventHandlers *handlers);
+
 SheepHybridStreamRc SheepHybridStreamDownloadGrant(
     SheepHybridStream *st,
     SheepHybridSession *s,
@@ -672,6 +777,13 @@ SheepHybridStreamRc SheepHybridStreamDownloadCommit(
     SheepHybridSession *s,
     const SheepHybridTransport *tr,
     uint8_t out_sha256[32]);
+
+SheepHybridStreamRc SheepHybridStreamDownloadCommitEx(
+    SheepHybridStream *st,
+    SheepHybridSession *s,
+    const SheepHybridTransport *tr,
+    uint8_t out_sha256[32],
+    const SheepHybridEventHandlers *handlers);
 
 int SheepHybridStreamCancel(
     SheepHybridStream *st,

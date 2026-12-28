@@ -33,6 +33,10 @@ from tools.hybrid.rsrc import (
     parse_resource_fork,
     set_resource,
 )
+from tools.hybrid.verify import (
+    read_wasm_max_pages,
+    validate_wasm_exports_for_features,
+)
 
 
 PEF_HEADER_MAGIC = b"Joy!peffpwpc"
@@ -52,25 +56,68 @@ def _encode_uleb128(value: int) -> bytes:
     return bytes(out)
 
 
+def _wasm_section(sec_id: int, body: bytes) -> bytes:
+    return bytes([sec_id]) + _encode_uleb128(len(body)) + body
+
+
+def _wasm_vec(items: list[bytes]) -> bytes:
+    return _encode_uleb128(len(items)) + b"".join(items)
+
+
+def _minimal_core_wasm_prefix() -> bytes:
+    """Build a minimal valid Hybrid 1.0 core module (feat=0, bounded memory 1..16 pages)."""
+    type_sec = _wasm_section(1, _wasm_vec([
+        b"\x60\x00\x01\x7f",
+        b"\x60\x01\x7f\x01\x7f",
+        b"\x60\x02\x7f\x7f\x00",
+        b"\x60\x06" + b"\x7f" * 6 + b"\x01\x7f",
+    ]))
+    func_sec = _wasm_section(3, _wasm_vec([b"\x00", b"\x01", b"\x02", b"\x03", b"\x01"]))
+    mem_sec = _wasm_section(5, _wasm_vec([b"\x01\x01\x10"]))
+    def _exp(name: str, kind: int, idx: int) -> bytes:
+        nb = name.encode("ascii")
+        return _encode_uleb128(len(nb)) + nb + bytes([kind]) + _encode_uleb128(idx)
+    export_sec = _wasm_section(7, _wasm_vec([
+        _exp("memory", 0x02, 0),
+        _exp("sh_abi_version", 0x00, 0),
+        _exp("sh_alloc", 0x00, 1),
+        _exp("sh_free", 0x00, 2),
+        _exp("sh_dispatch", 0x00, 3),
+        _exp("sh_close", 0x00, 4),
+    ]))
+    def _body(code: bytes) -> bytes:
+        raw = b"\x00" + code + b"\x0b"
+        return _encode_uleb128(len(raw)) + raw
+    code_sec = _wasm_section(10, _wasm_vec([
+        _body(b"\x41\x80\x80\x04"),  # sh_abi_version -> 0x00010000
+        _body(b"\x41\x00"),          # sh_alloc -> 0
+        _body(b""),                  # sh_free
+        _body(b"\x41\x00"),          # sh_dispatch -> 0
+        _body(b"\x41\x00"),          # sh_close -> 0
+    ]))
+    return WASM_HEADER + type_sec + func_sec + mem_sec + export_sec + code_sec
+
+
 def generate_ladder_payload(size: int, seed: int = 0) -> bytes:
-    """Generate a deterministic Wasm-headered synthetic payload of exact byte length."""
-    if size < 64:
-        raise ValueError(f"Synthetic ladder payload size must be >= 64 bytes, got {size}")
+    """Generate a deterministic valid Hybrid 1.0 core Wasm payload of exact byte length."""
+    prefix = _minimal_core_wasm_prefix()
     sec_name = b"hybrid-s0-pad"
     name_part = _encode_uleb128(len(sec_name)) + sec_name
-    prefix_overhead = len(WASM_HEADER) + 1 + len(name_part)
+    min_size = len(prefix) + 1 + 1 + len(name_part)
+    if size < min_size:
+        raise ValueError(f"Synthetic ladder payload size must be >= {min_size} bytes, got {size}")
     leb_width = 1
     while True:
-        sec_len = size - len(WASM_HEADER) - 1 - leb_width
+        sec_len = size - len(prefix) - 1 - leb_width
         new_width = len(_encode_uleb128(sec_len))
         if new_width == leb_width:
             break
         leb_width = new_width
-    fill_len = size - (prefix_overhead + leb_width)
+    fill_len = size - (len(prefix) + 1 + leb_width + len(name_part))
     if fill_len < 0:
         raise ValueError("Payload size too small for Wasm custom section header")
 
-    header = WASM_HEADER + b"\x00" + _encode_uleb128(sec_len) + name_part
+    header = prefix + b"\x00" + _encode_uleb128(sec_len) + name_part
     base_tile = bytearray()
     block_idx = 0
     while len(base_tile) < 65536:
@@ -128,6 +175,15 @@ def pack_hybrid_macbinary(
         raise ValueError("Payload must be non-empty")
     if (sign_key is None) != (publisher_id is None):
         raise ValueError("sign_key and publisher_id must both be provided together")
+
+    validate_wasm_exports_for_features(payload, optional_features)
+    wasm_max_pages = read_wasm_max_pages(payload)
+    if wasm_max_pages is not None and requested_mem_mib * 16 < wasm_max_pages:
+        raise ValueError(
+            f"Manifest requested_mem_mib={requested_mem_mib} "
+            f"({requested_mem_mib * 16} pages) is smaller than "
+            f"Wasm max_pages={wasm_max_pages}"
+        )
 
     map_attrs, entries = parse_resource_fork(mb.rsrc_fork)
     cfrg_entry = get_resource(entries, CFRG_RES_TYPE, CFRG_RES_ID)
