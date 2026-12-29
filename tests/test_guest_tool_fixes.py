@@ -1,4 +1,4 @@
-"""Run the Dock's placement and Set Time Zone's store from the real sources on the host."""
+"""Run the Dock's own functions and the whole of Set Time Zone on the host."""
 from pathlib import Path
 import re
 import subprocess
@@ -45,14 +45,38 @@ int main(void) {
 }
 '''
 ZONE = r'''
-typedef struct { Fract latitude, longitude; union { signed char dlsDelta; SInt32 gmtDelta; } u; } MachineLocation;
-typedef struct { SInt32 gmt_offset_seconds; Boolean dst; char tz_name[64];
-    Boolean has_city; SInt32 latitude_seconds, longitude_seconds; } HostTimezone;
-enum { kMaxGmtOffsetSeconds = 86400, kMaxLatitudeSeconds = 324000, kMaxLongitudeSeconds = 648000 };
-static MachineLocation pram; static int keeps, reads;
-static void WriteLocation(const MachineLocation *l) { if (keeps) pram = *l; }
-static void ReadLocation(MachineLocation *l) { if (reads) *l = pram; }
+#define main tool_main
+#define pascal
+#define ReadLocation host_ReadLocation   /* the C library may have either name */
+#define WriteLocation host_WriteLocation
+typedef signed char SInt8; typedef uint8_t UInt8; typedef short OSErr;
+typedef unsigned char Str255[256]; typedef const unsigned char *ConstStr255Param;
+typedef struct { int unused; } FSSpec;
+enum { noErr = 0, kAlertStopAlert, kAlertNoteAlert };
+static char document[512]; static int writes, installed, stops, confirm = 1;
+static void gt_init_toolbox(void) {}
+static OSErr gt_document_beside_me(ConstStr255Param n, FSSpec *s) { (void)n; (void)s; return noErr; }
+static OSErr gt_read_file_text(FSSpec *s, char *buf, size_t cap, size_t *len) {
+    (void)s; snprintf(buf, cap, "%s", document); *len = strlen(buf); return noErr; }
+static void gt_alert(int kind, ConstStr255Param a, ConstStr255Param b) {
+    (void)a; (void)b; stops += kind == kAlertStopAlert; }
+static Boolean gt_confirm(ConstStr255Param a, ConstStr255Param b, ConstStr255Param c, ConstStr255Param d) {
+    (void)a; (void)b; (void)c; (void)d; return confirm; }
+static void gt_cstr_to_pstr(const char *c, unsigned char *p) { (void)c; p[0] = 0; }
+static void gt_emit_guest_tools_installed(unsigned long a, Boolean b, Boolean c) {
+    (void)a; (void)b; (void)c; installed++; }
 /*BODY*/
+#undef main
+static MachineLocation pram; static int keeps, reads;
+void WriteLocation(const MachineLocation *l) { writes++; if (keeps) pram = *l; }
+void ReadLocation(MachineLocation *l) { if (reads) *l = pram; }
+static int run(Fract lat, Fract lon, int keep, int yes) {
+    snprintf(document, sizeof document, "SHEEPSTATION-TIMEZONE/1\rGMT_OFFSET_SECONDS=3600\rDST=0\r"
+             "TZ_NAME=CET\rLATITUDE_SECONDS=189060\rLONGITUDE_SECONDS=48240\r");
+    pram = (MachineLocation){lat, lon, {.gmtDelta = 0}};
+    keeps = keep; confirm = yes; reads = 1; writes = installed = stops = 0;
+    return tool_main();
+}
 static Boolean store(SInt32 offset, Boolean dst, int keep, int read) {
     HostTimezone tz = {offset, dst, "X", true, 175920, 8400}; /* Paris */
     pram = (MachineLocation){0x11111111, 0x22222222, {.gmtDelta = 0}}; keeps = keep; reads = read;
@@ -69,6 +93,11 @@ static Boolean parse(const char *city) {
     snprintf(text, sizeof text, "SHEEPSTATION-TIMEZONE/1\rGMT_OFFSET_SECONDS=3600\rDST=0\rTZ_NAME=CET\r%s", city);
     return parse_host_timezone(text, strlen(text), &got);
 }
+static Boolean parse_offset(const char *seconds) {
+    char text[128];
+    snprintf(text, sizeof text, "SHEEPSTATION-TIMEZONE/1\rGMT_OFFSET_SECONDS=%s\rDST=0\rTZ_NAME=X\r", seconds);
+    return parse_host_timezone(text, strlen(text), &got);
+}
 static UInt32 fract(SInt32 seconds) { return (UInt32)fract_from_arc_seconds(seconds); }
 int main(void) {
     CHECK(store(37800, true, 1, 1) && (UInt32)pram.u.gmtDelta == 0x800093A8u);
@@ -78,6 +107,13 @@ int main(void) {
     CHECK(!store(0, true, 0, 1));        /* only daylight saving differs */
     CHECK(!store(3600, false, 1, 0));    /* the read returned nothing */
     CHECK(store(0, false, 0, 1));        /* already set: nothing was lost */
+
+    /* The whole program: a saved city survives, and only a stored zone is reported. */
+    CHECK(run(0x11111111, 0x22222222, 1, 1) == 0 && installed == 1 && stops == 0);
+    CHECK(pram.latitude == 0x11111111 && pram.longitude == 0x22222222 && pram.u.gmtDelta == 3600);
+    CHECK(run(0, 0, 1, 1) == 0 && installed == 1 && pram.latitude == 0x25585E0E);
+    CHECK(run(0, 0, 0, 1) == 0 && installed == 0 && stops == 1);
+    CHECK(run(0, 0, 1, 0) == 0 && installed == 0 && writes == 0);   /* Cancel */
 
     /* Apple's own values for Berlin and Zurich, from Date & Time's city list. */
     CHECK(fract(189060) == 0x25585E0E && fract(48240) == 0x09876543);
@@ -92,6 +128,7 @@ int main(void) {
     CHECK(store_city(5, 0, true) && pram.latitude == 5 && pram.longitude == 0);  /* never replaced */
     CHECK(store_city(0, 5, true) && pram.latitude == 0 && pram.longitude == 5);
 
+    CHECK(parse_offset("86400") && parse_offset("-86400") && !parse_offset("86401") && !parse_offset("-86401"));
     CHECK(parse("") && !got.has_city);
     CHECK(parse("LATITUDE_SECONDS=175920\rLONGITUDE_SECONDS=-8400\r") && got.has_city &&
           got.latitude_seconds == 175920 && got.longitude_seconds == -8400);
@@ -99,6 +136,7 @@ int main(void) {
     CHECK(!parse("LATITUDE_SECONDS=1\r") && !parse("LONGITUDE_SECONDS=1\r"));
     CHECK(!parse("LATITUDE_SECONDS=1\rLATITUDE_SECONDS=1\rLONGITUDE_SECONDS=1\r"));
     CHECK(!parse("LATITUDE_SECONDS=1\rLONGITUDE_SECONDS=1\rLONGITUDE_SECONDS=1\r"));
+    CHECK(parse("LATITUDE_SECONDS=324000\rLONGITUDE_SECONDS=-648000\r"));
     CHECK(!parse("LATITUDE_SECONDS=324001\rLONGITUDE_SECONDS=0\r"));
     CHECK(!parse("LATITUDE_SECONDS=-324001\rLONGITUDE_SECONDS=0\r"));
     CHECK(!parse("LATITUDE_SECONDS=0\rLONGITUDE_SECONDS=648001\r"));
@@ -120,7 +158,7 @@ class Fixes(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix="guest-tool-fixes-") as temp:
             source = Path(temp) / "test.c"
             source.write_text(COMMON + harness.replace("/*BODY*/", body))
-            subprocess.run(["cc", "-std=c11", "-Wall", "-Wextra", "-Werror", source, "-o", f"{temp}/test"],
+            subprocess.run(["cc", "-std=c11", "-Wall", "-Wextra", "-Werror", "-Wno-multichar", source, "-o", f"{temp}/test"],
                            check=True, timeout=30)
             done = subprocess.run([f"{temp}/test"], capture_output=True, text=True, timeout=10)
             self.assertEqual(done.returncode, 0, done.stdout)
@@ -158,11 +196,8 @@ class Fixes(unittest.TestCase):
 
     def test_set_time_zone_reports_only_a_stored_zone(self):
         text = (SOURCE / "set_time_zone.c").read_text()
-        self.run_c(ZONE, "".join(function(text, name) for name in (
-            "parse_signed_int32", "parse_host_timezone", "fract_from_arc_seconds", "store_time_zone")))
-        main = text[text.index("\nint main(void)"):]
-        failure = main[main.index("if (!store_time_zone("):main.index("gt_emit_guest_tools_installed(")]
-        self.assertIn("return 0;", failure)
+        text = text.replace('#include "guest_tools_common.h"', "").replace('"\\p', '"')
+        self.run_c(ZONE, text)
 
 
 if __name__ == "__main__":
