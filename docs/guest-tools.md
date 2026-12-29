@@ -73,6 +73,14 @@ The bundler has two limits to allow for:
 - The `dirty` flag relies on `git status`. It does not detect changes
   deliberately hidden from Git, such as files marked `assume-unchanged`.
 
+## Host Time Zone
+
+SheepStation writes this file beside Set Time Zone. After the header
+`SHEEPSTATION-TIMEZONE/1` it holds `GMT_OFFSET_SECONDS`, `DST` and `TZ_NAME`. It
+may add `LATITUDE_SECONDS` and `LONGITUDE_SECONDS`, both or neither: the zone's
+reference city in signed arc seconds, north and east positive. Set Time Zone
+stores that city only on a Mac that has no location yet.
+
 ## Shared headers
 
 SheepStation owns the headers in [kit/GuestTools](../kit/GuestTools). They hold
