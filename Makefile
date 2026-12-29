@@ -271,7 +271,7 @@ test-sheepphoto:
 .PHONY: harbor-watch
 harbor-watch: doctor
 	@mkdir -p build/harbor-watch
-	docker run --rm --pull=never --platform linux/amd64 --network=none \
+	docker run --rm --pull=never $(DOCKER_USER) --platform linux/amd64 --network=none \
 		-v "$(CURDIR):/src:ro" -v "$(CURDIR)/build/harbor-watch:/src/build" \
 		-w /src "$(IMAGE)" sh -ec 'cmake -S . -B build -DBUILD_HARBOR_WATCH=ON \
 		-DCMAKE_TOOLCHAIN_FILE=/Retro68-build/toolchain/powerpc-apple-macos/cmake/retroppc.toolchain.cmake \

@@ -56,6 +56,7 @@ function str(i){
 }
 const off=document.createElement('canvas');off.width=432;off.height=312;
 const offCtx=off.getContext('2d');
+let chartImage;
 const game=new WebAssembly.Instance(new WebAssembly.Module(bytes),{env:{
   fill(x,y,w,h,c){ctx.fillStyle=color(c);ctx.fillRect(x,y,w,h)},
   say(x,y,size,strong,c,s){
@@ -63,9 +64,13 @@ const game=new WebAssembly.Instance(new WebAssembly.Module(bytes),{env:{
     ctx.fillStyle=color(c);ctx.fillText(str(s),x,y);
   },
   blitChartBuf(x,y,w,h){
-    const ptr=game.chartPixels();
-    const copy=new Uint8ClampedArray(game.memory.buffer.slice(ptr,ptr+w*h*4));
-    offCtx.putImageData(new ImageData(copy,w,h),0,0);
+    // The chart lives at a fixed address. Refresh the view if WASM memory grows.
+    const buffer=game.memory.buffer;
+    if(!chartImage||chartImage.data.buffer!==buffer){
+      const pixels=new Uint8ClampedArray(buffer,game.chartPixels(),w*h*4);
+      chartImage=new ImageData(pixels,w,h);
+    }
+    offCtx.putImageData(chartImage,0,0);
     ctx.imageSmoothingEnabled=false;
     ctx.drawImage(off,x,y);
   }

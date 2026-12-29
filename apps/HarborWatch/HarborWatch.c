@@ -1,8 +1,7 @@
 #include "LabKit.h"
 #include "Platinum.h"
 #include "Watch.h"
-/* AppearanceLib 1.1+ and InterfaceLib exports already linked via LabKit. */
-extern pascal OSErr GetFrontProcess(ProcessSerialNumber *);
+/* SetThemeCursor is exported by AppearanceLib but missing from Multiverse.h. */
 extern pascal LONGINT SetThemeCursor(UInt32);
 #define fill boxFill
 #define textColor LabText
