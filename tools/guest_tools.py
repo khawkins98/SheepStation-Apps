@@ -18,7 +18,7 @@ from guest_tools_verify import SCHEMA, content_sha256, forks, sha, verify
 ROOT = Path(__file__).resolve().parents[1]
 REPOSITORY = "https://github.com/khawkins98/SheepStation-Apps"
 # Raise this when the set of programs or the meaning of the bundle changes.
-VERSION = 1
+VERSION = 2
 # artifact id: (program, source stem, MacBinary date in seconds since 1904).
 # Retro68 stamps the build time. SheepStation's disc has carried these fixed
 # v1.0.0-rc.2 dates since, and its installer compares whole files, so they must
