@@ -31,6 +31,7 @@ PROGRAMS = {
     "open-start-page": ("OpenStartPage", "open_start_page", 3880448115),
     "system-preset": ("SystemPreset", "system_preset", 3880448120),
     "desktop-setup": ("DesktopSetup", "desktop_setup", 3880448122),
+    "sheepstation-dock": ("SheepStationDock", "sheepstation_dock", 3880448150),
 }
 # Libraries whose licence notices NOTICE.txt carries.
 NOTICED = {"libretrocrt.a", "libgcc.a", "libc.a", "libInterfaceLib.a", "libAppearanceLib.a",

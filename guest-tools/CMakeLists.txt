@@ -62,3 +62,7 @@ add_guest_tool(DesktopSetup
     desktop_setup.c
     desktop_setup.r)
 target_link_libraries(DesktopSetup ObjectSupportLib)
+
+add_guest_tool(SheepStationDock
+    sheepstation_dock.c
+    sheepstation_dock.r)

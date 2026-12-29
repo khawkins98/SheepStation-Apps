@@ -9,6 +9,7 @@ Tools disc:
 - Open Start Page
 - System Preset
 - Desktop Setup
+- SheepStation Dock
 
 Their source is guest-tools/ and kit/GuestTools/ in
 https://github.com/khawkins98/SheepStation-Apps, under the GNU General Public
