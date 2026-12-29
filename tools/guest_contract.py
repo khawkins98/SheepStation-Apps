@@ -12,12 +12,23 @@ import json
 from pathlib import Path
 import re
 import subprocess
+import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 REPOSITORY = "https://github.com/khawkins98/SheepStation"
 CANONICAL = "SheepShaver/tools/guest-tools-launcher"
 SCHEMA = "sheepstation-guest-shared-headers/1"
 HEADERS = ("gt_host_guard.h", "guest_tools_common.h")
+# Released emulators and programs already use these values, so a new header version
+# must not change them. Edit this table only with a deliberate protocol change.
+VALUES = {
+    "kGtSheepStationSigAddr": 0x2860,
+    "kGtSheepStationSig": 0x53485354,
+    "kGtSheepStationSig2Addr": 0x2864,
+    "kGtSheepStationSig2": 0x42616168,
+    "kGtHostCallOpcode": 0xFE67,
+}
+# Values that other sources must take from the header.
 SHARED = ("kGtSheepStationSig", "kGtSheepStationSig2", "kGtHostCallOpcode")
 # SheepHybrid is exported as a standalone SDK, so it keeps its own opcode literal.
 STANDALONE = "kit/SheepHybrid/SheepHybridMac.c"
@@ -46,13 +57,11 @@ def tokens(text):
     return [int(value, 16) for value in re.findall(r"\b0[xX]([0-9a-fA-F]+)[uUlL]*\b", code)]
 
 
-def constants(guard):
-    values = {}
-    for name in SHARED:
+def check_values(guard):
+    for name, value in VALUES.items():
         found = re.findall(rf"\b{name}\s*=\s*(0x[0-9a-fA-F]+)u?\b", guard)
-        require(len(found) == 1, f"gt_host_guard.h: expected one {name}")
-        values[name] = int(found[0], 16)
-    return values
+        require([int(text, 16) for text in found] == [value],
+                f"gt_host_guard.h: {name} must be {value:#x}")
 
 
 def check(root=ROOT):
@@ -63,10 +72,12 @@ def check(root=ROOT):
             + ", ".join(sorted(present ^ expected)))
     contents = {name: (folder / name).read_bytes() for name in HEADERS}
     version = check_record((folder / "shared-headers.json").read_bytes(), contents)
-    require(re.fullmatch(rf"repository {re.escape(REPOSITORY)}\ncommit [0-9a-f]{{40}}\n",
-                         (folder / "SOURCE").read_text()), "kit/GuestTools/SOURCE: bad format")
+    source = re.fullmatch(rf"repository {re.escape(REPOSITORY)}\ncommit ([0-9a-f]{{40}})\n",
+                          (folder / "SOURCE").read_text())
+    require(source and source[1] != "0" * 40, "kit/GuestTools/SOURCE: needs the repository and a real commit")
 
-    shared = constants(contents["gt_host_guard.h"].decode())
+    check_values(contents["gt_host_guard.h"].decode())
+    shared = {name: VALUES[name] for name in SHARED}
     standalone = root / STANDALONE
     require(tokens(standalone.read_text()).count(shared["kGtHostCallOpcode"]) == 1,
             f"{STANDALONE}: its opcode literal differs from kGtHostCallOpcode")
@@ -85,9 +96,14 @@ def sync(checkout, revision, root=ROOT):
     def git(*args):
         return subprocess.check_output(["git", "-C", str(checkout), *args])
 
+    names = (*HEADERS, "shared-headers.json")
+    require(not git("status", "--porcelain", "--untracked-files=all", "--",
+                    *(f":/{CANONICAL}/{name}" for name in names)).strip(),
+            f"{checkout} has uncommitted header changes. Commit them there first.")
     commit = git("rev-parse", "--verify", revision + "^{commit}").decode().strip()
-    raw = {name: git("show", f"{commit}:{CANONICAL}/{name}") for name in (*HEADERS, "shared-headers.json")}
+    raw = {name: git("show", f"{commit}:{CANONICAL}/{name}") for name in names}
     version = check_record(raw["shared-headers.json"], raw)
+    check_values(raw["gt_host_guard.h"].decode())
     folder = root / "kit/GuestTools"
     current = folder / "shared-headers.json"
     if current.exists():
@@ -95,6 +111,9 @@ def sync(checkout, revision, root=ROOT):
         require(version >= old["version"], f"refusing to go back from version {old['version']} to {version}")
         require(version > old["version"] or json.loads(raw["shared-headers.json"]) == old,
                 f"the headers changed but the version is still {version}. Raise it in SheepStation.")
+    if not git("branch", "--remotes", "--contains", commit).strip():
+        print(f"WARNING: {commit} is on no remote branch of {checkout}. Others may never see it.",
+              file=sys.stderr)
     folder.mkdir(parents=True, exist_ok=True)
     for name, data in raw.items():
         (folder / name).write_bytes(data)
