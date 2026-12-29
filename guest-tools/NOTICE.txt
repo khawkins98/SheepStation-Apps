@@ -3,6 +3,8 @@ SheepStation guest apps (PowerPC, Mac OS 9)
 These programs are built from SheepStation-Apps for the SheepStation Guest
 Tools disc:
 - Guest System Report
+- Network Check
+- Set Time Zone
 
 Their source is guest-tools/ and kit/GuestTools/ in
 https://github.com/khawkins98/SheepStation-Apps, under the GNU General Public

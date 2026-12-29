@@ -25,6 +25,8 @@ VERSION = 1
 # match RC2_BUILD_EPOCHS in SheepStation's make-guest-tools-disc.py.
 PROGRAMS = {
     "guest-system-report": ("GuestSystemReport", "guest_system_report", 3880448111),
+    "network-check": ("NetworkCheck", "network_check", 3880448107),
+    "set-time-zone": ("SetTimeZone", "set_time_zone", 3880448106),
 }
 # Libraries whose licence notices NOTICE.txt carries.
 NOTICED = {"libretrocrt.a", "libgcc.a", "libc.a", "libInterfaceLib.a", "libAppearanceLib.a"}

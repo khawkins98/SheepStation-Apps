@@ -37,3 +37,11 @@ endfunction()
 add_guest_tool(GuestSystemReport
     guest_system_report.c
     guest_system_report.r)
+
+add_guest_tool(NetworkCheck
+    network_check.c
+    network_check.r)
+
+add_guest_tool(SetTimeZone
+    set_time_zone.c
+    set_time_zone.r)
