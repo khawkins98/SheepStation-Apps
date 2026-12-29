@@ -670,6 +670,18 @@ static void test_m7_layouts_640_800_1152(void)
             }
         }
 
+        if (sw == 640 && sh == 480) {
+            /* Compact mode keeps classic Tools + Layers visible with zero overlap. */
+            assert(l.tools_default_vis == 1 && l.layers_default_vis == 1);
+            assert(l.dock_default_vis[SP_DOCK_LAYERS] == 1);
+            assert(!rects_overlap(l.tools_x, l.tools_y, l.tools_w, l.tools_h,
+                                  l.doc_x, l.doc_y, l.doc_w, l.doc_h));
+            assert(!rects_overlap(l.layers_x, l.layers_y, l.layers_w, l.layers_h,
+                                  l.doc_x, l.doc_y, l.doc_w, l.doc_h));
+            assert(!rects_overlap(l.tools_x, l.tools_y, l.tools_w, l.tools_h,
+                                  l.layers_x, l.layers_y, l.layers_w, l.layers_h));
+        }
+
         if (sw == 1152 && sh == 870) {
             /* All 5 tabbed right-dock groups visible simultaneously with zero overlap! */
             for (g = 0; g < (int)SP_DOCK_COUNT; ++g) {

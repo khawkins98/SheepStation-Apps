@@ -406,7 +406,7 @@ static int ensure_doc_surface(SpDocWindow *dw)
     return 1;
 }
 
-static void pump_doc_surface(SpDocWindow *dw)
+static int pump_doc_surface(SpDocWindow *dw)
 {
     const SheepHybridTransport *tr = SheepHybridMacTransport();
     PixMapHandle pm;
@@ -415,10 +415,10 @@ static void pump_doc_surface(SpDocWindow *dw)
     int updated = 0, acq_ok = 0;
     if (!dw || !dw->window || !dw->is_engine_doc ||
         s_engine_phase != SP_EP_READY || !use_shm_surface()) {
-        return;
+        return 0;
     }
     if (!ensure_doc_surface(dw)) {
-        return;
+        return 0;
     }
     if (dw->surface_dirty) {
         uint32_t req_id = 0u;
@@ -430,7 +430,7 @@ static void pump_doc_surface(SpDocWindow *dw)
             char emsg[SP_STATUS_MAX];
             format_hybrid_err(emsg, sizeof(emsg), "Surface render failed", s_hybrid.last_err_code);
             sp_state_set_status(&s_state, emsg);
-            return;
+            return 0;
         }
         dw->surface_dirty = 0;
     }
@@ -439,13 +439,13 @@ static void pump_doc_surface(SpDocWindow *dw)
        marching ants or other live QuickDraw overlays. */
     pm = dw->surface_canvas.gworld ? GetGWorldPixMap(dw->surface_canvas.gworld) : NULL;
     if (!pm || !LockPixels(pm)) {
-        return;
+        return 0;
     }
     base = GetPixBaseAddr(pm);
     rowbytes = (uint32_t)((unsigned short)(*pm)->rowBytes & 0x3FFFu);
     if (!base || rowbytes < dw->surface_canvas.width * 4u) {
         UnlockPixels(pm);
-        return;
+        return 0;
     }
     acq_ok = SheepHybridSurfaceAcquire(
         &s_hybrid, tr, dw->surface_canvas.surface_gen,
@@ -459,7 +459,7 @@ static void pump_doc_surface(SpDocWindow *dw)
         char emsg[SP_STATUS_MAX];
         format_hybrid_err(emsg, sizeof(emsg), "Surface acquire failed", s_hybrid.last_err_code);
         sp_state_set_status(&s_state, emsg);
-        return;
+        return 0;
     }
     if (updated) {
         Rect canvas_rect;
@@ -487,6 +487,7 @@ static void pump_doc_surface(SpDocWindow *dw)
         SetPort(saved_port);
         sp_docwin_draw_overlays_mac(dw, &s_state);
     }
+    return 1;
 }
 
 /* --- Mac OS 9 File Manager adapter for sp_journal (preserved intact) --- */
@@ -2441,7 +2442,7 @@ static void open_spec_streaming(const FSSpec *spec)
     LONGINT eof_len = 0;
     uint32_t kind;
     SpDocWindow *dw = sp_shell_active_doc_mac();
-    int open_in_new_slot = (dw && dw->is_engine_doc);
+    int open_in_new_slot = (!dw || dw->is_engine_doc);
     FSSpec fspec;
     if (!spec) return;
     fspec = *spec;
@@ -2943,7 +2944,7 @@ static void run_open_dialog(void)
     OSErr e;
     uint32_t kind;
     SpDocWindow *dw = sp_shell_active_doc_mac();
-    int open_in_new_slot = (dw && dw->is_engine_doc);
+    int open_in_new_slot = (!dw || dw->is_engine_doc);
 
     if (!open_in_new_slot && s_state.dirty && !may_close(NULL, 1)) { sp_shell_refresh_all_mac(); return; }
     s_state.closing = 0;
@@ -3355,7 +3356,7 @@ static void on_command(void *user, int cmd_id)
         if (sp_studios_ui_new_doc_mac(&s_nd_model, &s_state, &kStudiosCallbacks)) {
             int target_slot = sp_shell_active_doc_idx_mac();
             int allocated = 0;
-            if (dw && dw->is_engine_doc) {
+            if (!dw || target_slot < 0 || dw->is_engine_doc) {
                 const char *dtitle = s_nd_model.name[0] ? s_nd_model.name : "Untitled.pcraft";
                 target_slot = sp_shell_open_doc_slot_mac(dtitle, &s_layout);
                 if (target_slot < 0) {
@@ -4113,6 +4114,171 @@ static void submit_polygon_lasso(SpDocWindow *dw)
     sp_tools_ui_refresh_mac(&s_state);
 }
 
+/* --- Live coalesced brush streaming over Hybrid 1.1 HostShmSurface --- */
+
+typedef struct {
+    uint32_t     target_req_id;
+    uint32_t     doc_handle;
+    int          done;
+    int          ok;
+    int          session_closed;
+    uint16_t     err_code;
+    SpDocWindow *dw;
+} SpLiveStrokePumpCtx;
+
+static void live_stroke_on_job_reply(void *user, uint32_t request_id, uint32_t doc_rev,
+                                     const uint8_t *data, uint32_t byte_len)
+{
+    SpLiveStrokePumpCtx *ctx = (SpLiveStrokePumpCtx *)user;
+    (void)data;
+    (void)byte_len;
+    if (!ctx || request_id != ctx->target_req_id) return;
+    ctx->done = 1;
+    ctx->ok = 1;
+    if (ctx->dw) {
+        sp_sync_broker_rev(&ctx->dw->engine_rev, ctx->doc_handle, doc_rev);
+    }
+}
+
+static void live_stroke_on_job_error(void *user, uint32_t request_id,
+                                     uint16_t err_code, uint32_t detail)
+{
+    SpLiveStrokePumpCtx *ctx = (SpLiveStrokePumpCtx *)user;
+    (void)detail;
+    if (!ctx || request_id != ctx->target_req_id) return;
+    ctx->done = 1;
+    ctx->ok = 0;
+    ctx->err_code = err_code;
+}
+
+static void live_stroke_on_session_closed(void *user, uint16_t err_code)
+{
+    SpLiveStrokePumpCtx *ctx = (SpLiveStrokePumpCtx *)user;
+    if (!ctx) return;
+    ctx->done = 1;
+    ctx->ok = 0;
+    ctx->session_closed = 1;
+    ctx->err_code = err_code;
+}
+
+static int live_paint_stroke_flush(SpDocWindow *dw, const char *ckey, uint64_t layer_id,
+                                   const uint8_t rgba[4], int is_eraser,
+                                   const float (*pts)[3], size_t point_count,
+                                   uint32_t render_wait_ticks)
+{
+    const SheepHybridTransport *tr = SheepHybridMacTransport();
+    SheepHybridEventHandlers handlers;
+    SpLiveStrokePumpCtx ctx;
+    uint32_t req_id = 0u, start_ticks, handled = 0u;
+    int len;
+
+    if (!dw || !dw->is_engine_doc || !use_shm_surface() ||
+        !s_hybrid_online || !s_hybrid.open_ok || s_engine_phase != SP_EP_READY) {
+        return 0;
+    }
+    len = sp_wire_fmt_live_paint_stroke(s_req_json, sizeof(s_req_json), ckey,
+                                        layer_id, rgba,
+                                        s_state.brush_size, s_state.brush_hardness,
+                                        s_state.brush_opacity, s_state.brush_flow,
+                                        is_eraser, pts, point_count);
+    if (len <= 0 || (size_t)len > sizeof(s_hybrid.chunk_buf)) {
+        sp_state_set_status_notice(&s_state, "Live stroke encode failed.", 180u);
+        return 0;
+    }
+    memcpy(s_hybrid.chunk_buf, s_req_json, (size_t)len);
+    if (!SheepHybridSubmit(&s_hybrid, tr, dw->engine_handle, dw->engine_rev,
+                           SP_OP_EXEC, (uint32_t)(uintptr_t)s_hybrid.chunk_buf,
+                           (uint32_t)len, &req_id)) {
+        char emsg[SP_STATUS_MAX];
+        format_hybrid_err(emsg, sizeof(emsg), "Live stroke failed", s_hybrid.last_err_code);
+        sp_state_set_status(&s_state, emsg);
+        return 0;
+    }
+
+    memset(&ctx, 0, sizeof(ctx));
+    ctx.target_req_id = req_id;
+    ctx.doc_handle = dw->engine_handle;
+    ctx.dw = dw;
+    memset(&handlers, 0, sizeof(handlers));
+    handlers.on_job_reply = live_stroke_on_job_reply;
+    handlers.on_job_error = live_stroke_on_job_error;
+    handlers.on_session_closed = live_stroke_on_session_closed;
+    handlers.user_ctx = &ctx;
+
+    start_ticks = (uint32_t)TickCount();
+    while (!ctx.done && !ctx.session_closed &&
+           (uint32_t)((uint32_t)TickCount() - start_ticks) < 120u) {
+        if (SheepHybridPump(&s_hybrid, tr, s_tile_buf, (uint32_t)sizeof(s_tile_buf),
+                            &handlers, &handled) != 0) {
+            if (!ctx.done) {
+                ctx.ok = 0;
+                ctx.err_code = s_hybrid.last_err_code;
+            }
+            break;
+        }
+    }
+
+    if (ctx.session_closed) {
+        (void)invalidate_all_engine_handles();
+        s_hybrid_online = 0;
+        s_engine_phase = SP_EP_OFFLINE;
+        sp_state_set_status(&s_state, "Engine error (SESSION_CLOSED); edits preserved.");
+        return 0;
+    }
+    if (!ctx.done || !ctx.ok) {
+        char emsg[SP_STATUS_MAX];
+        if (!ctx.done) {
+            (void)SheepHybridCancel(&s_hybrid, tr, req_id, NULL);
+        }
+        format_hybrid_err(emsg, sizeof(emsg),
+                          ctx.done ? "Live stroke error" : "Live stroke timed out",
+                          ctx.err_code);
+        sp_state_set_status(&s_state, emsg);
+        if (!ctx.done || ctx.err_code == SH_ERR_STALE_REV) {
+            int slot = sp_shell_active_doc_idx_mac();
+            if (slot >= 0 && dw->engine_handle != 0u &&
+                (ctx.err_code != SH_ERR_STALE_REV || s_stale_rev_retries < 2)) {
+                if (ctx.err_code == SH_ERR_STALE_REV) {
+                    s_stale_rev_retries++;
+                }
+                s_pending_inspect_refresh = 1;
+                s_pending_inspect_slot = slot;
+                s_pending_inspect_handle = dw->engine_handle;
+            } else if (ctx.err_code == SH_ERR_STALE_REV) {
+                sp_state_set_status(&s_state,
+                                    "Revision desync persisted; please reopen document.");
+            }
+        }
+        return 0;
+    }
+    s_stale_rev_retries = 0;
+    if (!ensure_doc_surface(dw) || !dw->use_surface ||
+        dw->surface_gen == 0u || !dw->surface_canvas.gworld) {
+        return 1;
+    }
+    {
+        uint32_t pre_seq = dw->surface_canvas.last_seq;
+        uint32_t poll_start;
+        dw->surface_dirty = 1;
+        /* Submits async SURFACE_RENDER and attempts an immediate acquire. */
+        if (!pump_doc_surface(dw) || dw->surface_dirty) {
+            /* Render or acquire failed; stop without spinning and retry on idle. */
+            return 1;
+        }
+        /* Wait briefly for the async worker render to bump hdr->seq and blit it. */
+        poll_start = (uint32_t)TickCount();
+        while (dw->surface_canvas.last_seq == pre_seq &&
+               s_hybrid_online &&
+               !dw->surface_dirty &&
+               (uint32_t)((uint32_t)TickCount() - poll_start) < render_wait_ticks) {
+            if (!pump_doc_surface(dw)) {
+                break;
+            }
+        }
+    }
+    return 1;
+}
+
 static void on_canvas_click(void *user, Point local, unsigned modifiers)
 {
     SpDocWindow *dw = sp_shell_active_doc_mac();
@@ -4468,7 +4634,101 @@ static void on_canvas_click(void *user, Point local, unsigned modifiers)
             memcpy(rgba, s_state.fg_rgba, 4);
         }
 
-        /* Speedup #3: lightweight QuickDraw PaintOval/line preview during StillDown(). */
+        if (dw->is_engine_doc && use_shm_surface() && s_hybrid_online &&
+            s_hybrid.open_ok && s_engine_phase == SP_EP_READY) {
+            /* Stream real anti-aliased PhotoCraft brush dabs live over HostShmSurface. */
+            static uint32_t s_live_stroke_seq = 0u;
+            char ckey[24];
+            uint64_t layer_id = s_state.layers[s_state.selected_layer].id;
+            int is_eraser = (s_state.active_tool == SP_TOOL_ERASER) ? 1 : 0;
+            float live_pts[16][3];
+            size_t live_n = 0u;
+            uint32_t last_flush_ticks = (uint32_t)TickCount();
+            int live_ok = 1;
+            int did_flush = 0;
+
+            snprintf(ckey, sizeof(ckey), "bs%u", (unsigned)(++s_live_stroke_seq));
+            live_pts[0][0] = (float)dx;
+            live_pts[0][1] = (float)dy;
+            live_pts[0][2] = 1.0f;
+            live_n = 1u;
+
+            if (live_paint_stroke_flush(dw, ckey, layer_id, rgba, is_eraser, live_pts, live_n, 15u)) {
+                did_flush = 1;
+                last_flush_ticks = (uint32_t)TickCount();
+            } else {
+                live_ok = 0;
+            }
+
+            while (live_ok && StillDown()) {
+                Point cur;
+                GetMouse(&cur);
+                cur.h = (short)(cur.h - dw->ruler_offset);
+                cur.v = (short)(cur.v - dw->ruler_offset);
+                if (cur.h != prev.h || cur.v != prev.v) {
+                    int ndx, ndy;
+                    sp_docwin_view_to_doc(dw, cur.h, cur.v, &ndx, &ndy);
+                    if (live_n < 16u) {
+                        live_pts[live_n][0] = (float)ndx;
+                        live_pts[live_n][1] = (float)ndy;
+                        live_pts[live_n][2] = 1.0f;
+                        live_n++;
+                    }
+                    prev = cur;
+                }
+                if (live_n > 1u &&
+                    (live_n >= 4u || (uint32_t)((uint32_t)TickCount() - last_flush_ticks) >= 2u)) {
+                    if (live_paint_stroke_flush(dw, ckey, layer_id, rgba, is_eraser, live_pts, live_n, 8u)) {
+                        did_flush = 1;
+                        /* Carry the last flushed point forward so segments join seamlessly. */
+                        live_pts[0][0] = live_pts[live_n - 1u][0];
+                        live_pts[0][1] = live_pts[live_n - 1u][1];
+                        live_pts[0][2] = live_pts[live_n - 1u][2];
+                        live_n = 1u;
+                        last_flush_ticks = (uint32_t)TickCount();
+                    } else {
+                        live_ok = 0;
+                    }
+                }
+            }
+
+            if (live_ok) {
+                Point cur;
+                GetMouse(&cur);
+                cur.h = (short)(cur.h - dw->ruler_offset);
+                cur.v = (short)(cur.v - dw->ruler_offset);
+                if (cur.h != prev.h || cur.v != prev.v) {
+                    int ndx, ndy;
+                    sp_docwin_view_to_doc(dw, cur.h, cur.v, &ndx, &ndy);
+                    if (live_n < 16u) {
+                        live_pts[live_n][0] = (float)ndx;
+                        live_pts[live_n][1] = (float)ndy;
+                        live_pts[live_n][2] = 1.0f;
+                        live_n++;
+                    }
+                    prev = cur;
+                }
+            }
+
+            if (live_ok && live_n > 1u) {
+                if (live_paint_stroke_flush(dw, ckey, layer_id, rgba, is_eraser, live_pts, live_n, 15u)) {
+                    did_flush = 1;
+                }
+            }
+
+            if (did_flush) {
+                (void)sp_state_commit_stroke(&s_state);
+                s_state.dirty = 1;
+                if (s_hybrid_online && s_hybrid.open_ok && s_engine_phase == SP_EP_READY) {
+                    (void)submit_op_for_slot(sp_shell_active_doc_idx_mac(),
+                                             SP_OP_INSPECT, NULL, 0u, NULL, 0);
+                }
+            }
+            sp_shell_refresh_all_mac();
+            return;
+        }
+
+        /* Fallback (non-SHM tile path): lightweight QuickDraw preview during StillDown(). */
         sp_docwin_draw_drag_dot_mac(dw, local.h, local.v, s_state.brush_size, rgba);
         sp_stroke_collector_init(&s_stroke_col, dx, dy);
 
@@ -6379,7 +6639,7 @@ static unsigned step_engine_idle(void *user)
             sp_docwin_draw_marching_ants_mac(dw);
         }
         if (use_shm_surface()) {
-            pump_doc_surface(dw);
+            (void)pump_doc_surface(dw);
         } else {
             if (dw && dw->inflight.count > 0) {
                 uint32_t wait_t = 0;
