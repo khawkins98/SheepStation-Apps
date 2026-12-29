@@ -30,9 +30,11 @@ PROGRAMS = {
     "shared-folder-helper": ("SharedFolderHelper", "shared_folder_helper", 3880448109),
     "open-start-page": ("OpenStartPage", "open_start_page", 3880448115),
     "system-preset": ("SystemPreset", "system_preset", 3880448120),
+    "desktop-setup": ("DesktopSetup", "desktop_setup", 3880448122),
 }
 # Libraries whose licence notices NOTICE.txt carries.
-NOTICED = {"libretrocrt.a", "libgcc.a", "libc.a", "libInterfaceLib.a", "libAppearanceLib.a"}
+NOTICED = {"libretrocrt.a", "libgcc.a", "libc.a", "libInterfaceLib.a", "libAppearanceLib.a",
+           "libObjectSupportLib.a"}
 
 
 def normalized(data, epoch):

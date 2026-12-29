@@ -8,6 +8,7 @@ Tools disc:
 - Shared Folder Helper
 - Open Start Page
 - System Preset
+- Desktop Setup
 
 Their source is guest-tools/ and kit/GuestTools/ in
 https://github.com/khawkins98/SheepStation-Apps, under the GNU General Public
@@ -31,8 +32,9 @@ The programs link these runtime libraries and import stubs:
   General Public License version 3 or later with the GCC Runtime Library
   Exception, version 3.1.
 - newlib libc, under the notices reproduced below.
-- Import stubs for InterfaceLib and AppearanceLib, generated from the
-  Multiversal Interfaces in the same Retro68 revision. These contain no code;
+- Import stubs for InterfaceLib and AppearanceLib, and ObjectSupportLib in
+  Desktop Setup, generated from the Multiversal Interfaces in the same Retro68
+  revision. These contain no code;
   the functions are Mac OS's own, in the guest's ROM and System Folder.
 
 The GCC Runtime Library Exception lets a program compiled with GCC carry the

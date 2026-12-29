@@ -57,3 +57,8 @@ add_guest_tool(OpenStartPage
 add_guest_tool(SystemPreset
     system_preset.c
     system_preset.r)
+
+add_guest_tool(DesktopSetup
+    desktop_setup.c
+    desktop_setup.r)
+target_link_libraries(DesktopSetup ObjectSupportLib)
