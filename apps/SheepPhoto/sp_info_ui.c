@@ -228,7 +228,7 @@ void sp_info_ui_dispose_mac(void)
 void sp_info_ui_show_mac(int visible)
 {
     if (!s_info_win) return;
-    if (visible) { ShowWindow(s_info_win); BringToFront(s_info_win); }
+    if (visible) ShowWindow(s_info_win);
     else HideWindow(s_info_win);
 }
 

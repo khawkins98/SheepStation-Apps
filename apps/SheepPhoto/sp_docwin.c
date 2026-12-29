@@ -764,7 +764,85 @@ int sp_docwin_sync_selection_from_inspect(SpDocWindow *dw, int has_selection)
     return had;
 }
 
-/* --- Classic Mac OS 9 zoomDocProc canvas implementation --- */
+/* --- Pure-C11 live-paint point queue & preview gating --- */
+
+void sp_live_q_init(SpLivePaintQueue *q, float x, float y)
+{
+    if (!q) return;
+    memset(q, 0, sizeof(*q));
+    q->pts[0][0] = x;
+    q->pts[0][1] = y;
+    q->pts[0][2] = 1.0f;
+    q->count = 1u;
+}
+
+void sp_live_q_push(SpLivePaintQueue *q, float x, float y)
+{
+    if (!q) return;
+    if (q->count == 0u) {
+        sp_live_q_init(q, x, y);
+        return;
+    }
+    if (q->pts[q->count - 1u][0] == x && q->pts[q->count - 1u][1] == y) {
+        return;
+    }
+    if (q->count >= SP_LIVE_Q_CAP) {
+        /* Decimate interior odd points in-place, preserving pts[0] and the prior tail. */
+        size_t dst = 1u, src = 2u;
+        size_t last = q->count - 1u;
+        while (src < last) {
+            q->pts[dst][0] = q->pts[src][0];
+            q->pts[dst][1] = q->pts[src][1];
+            q->pts[dst][2] = q->pts[src][2];
+            dst++;
+            src += 2u;
+        }
+        q->pts[dst][0] = q->pts[last][0];
+        q->pts[dst][1] = q->pts[last][1];
+        q->pts[dst][2] = q->pts[last][2];
+        q->count = dst + 1u;
+    }
+    q->pts[q->count][0] = x;
+    q->pts[q->count][1] = y;
+    q->pts[q->count][2] = 1.0f;
+    q->count++;
+}
+
+size_t sp_live_q_take_chunk(SpLivePaintQueue *q, float (*out_pts)[3],
+                            size_t max_pts, size_t *out_n)
+{
+    size_t n, i;
+    if (out_n) *out_n = 0u;
+    if (!q || !out_pts || max_pts < 2u || q->count < 2u) {
+        return 0u;
+    }
+    n = (q->count < max_pts) ? q->count : max_pts;
+    for (i = 0u; i < n; ++i) {
+        out_pts[i][0] = q->pts[i][0];
+        out_pts[i][1] = q->pts[i][1];
+        out_pts[i][2] = q->pts[i][2];
+    }
+    /* Keep the last flushed point at index 0 so the next chunk joins seamlessly. */
+    {
+        size_t remain = q->count - (n - 1u);
+        for (i = 0u; i < remain; ++i) {
+            q->pts[i][0] = q->pts[n - 1u + i][0];
+            q->pts[i][1] = q->pts[n - 1u + i][1];
+            q->pts[i][2] = q->pts[n - 1u + i][2];
+        }
+        q->count = remain;
+    }
+    if (out_n) *out_n = n;
+    return n;
+}
+
+int sp_live_paint_allow_qd_preview(int is_eraser, int opacity, int flow)
+{
+    if (is_eraser) return 0;
+    return (opacity >= 85 && flow >= 85) ? 1 : 0;
+}
+
+/* --- Classic Mac OS 9 document window implementation --- */
 
 #if !defined(SP_HOST_TEST)
 
@@ -855,9 +933,20 @@ int sp_docwin_create_mac_stagger(SpDocWindow *dw, const char *title,
     SetRect(&r, (short)dx, (short)dy,
             (short)(dx + layout->doc_w), (short)(dy + layout->doc_h));
     LabPString(ptitle, mtitle);
-    /* zoomDocProc (8) provides close box, title drag, grow box, and zoom box. */
-    dw->window = NewCWindow(NULL, &r, ptitle, false, 8,
-                            (WindowPtr)-1L, true, 0);
+    /* Use Window Manager 2.0 kDocumentWindowClass (6) with close|fullZoom|resizable
+     * (0x17; omit collapse box since inCollapseBox is not handled) so document windows
+     * participate cleanly in InitFloatingWindows() layering.
+     * Fall back to legacy zoomDocProc (8) only if CreateNewWindow fails. */
+    {
+        enum { kSpDocWindowClass = 6u, kSpDocWindowAttrs = 0x17u };
+        if (CreateNewWindow(kSpDocWindowClass, kSpDocWindowAttrs, &r, &dw->window) == 0 &&
+            dw->window) {
+            SetWTitle(dw->window, ptitle);
+        } else {
+            dw->window = NewCWindow(NULL, &r, ptitle, false, 8,
+                                    (WindowPtr)-1L, true, 0);
+        }
+    }
     if (!dw->window) return 0;
     (void)SetThemeWindowBackground(dw->window, kThemeBrushDialogBackgroundActive, true);
     SetPort(dw->window);
@@ -872,6 +961,19 @@ int sp_docwin_create_mac_stagger(SpDocWindow *dw, const char *title,
     docwin_layout_bars(dw);
     dw->active = 1;
     return 1;
+}
+
+void sp_docwin_set_active_chrome_mac(SpDocWindow *dw, int active)
+{
+    short hstate = active ? 0 : 255;
+    GrafPtr saved;
+    if (!dw || !dw->window) return;
+    GetPort(&saved);
+    SetPort(dw->window);
+    HiliteWindow(dw->window, active ? true : false);
+    if (dw->vscroll) HiliteControl(dw->vscroll, hstate);
+    if (dw->hscroll) HiliteControl(dw->hscroll, hstate);
+    SetPort(saved);
 }
 
 int sp_docwin_create_mac(SpDocWindow *dw, const char *title, const SpLayout *layout)
@@ -1609,98 +1711,102 @@ void sp_docwin_paint_mac(SpDocWindow *dw, const SpAppState *st, const char *phas
         draw_rulers(dw, st);
     }
 
-    /* Clip canvas drawing using GetClip/SetClip (safe on Classic + Carbon). */
-    saved_clip = NewRgn();
-    if (saved_clip) GetClip(saved_clip);
+    /* Skip expensive pasteboard/checkerboard/CopyBits/overlay work when only
+     * rulers or the status bar were invalidated (e.g. idle cursor tracking). */
     SetRect(&clip_r, (short)ro, (short)ro, (short)(ro + cw), (short)(ro + ch));
-    ClipRect(&clip_r);
+    if (RectInRgn(&clip_r, ((GrafPtr)dw->window)->visRgn)) {
+        /* Clip canvas drawing using GetClip/SetClip (safe on Classic + Carbon). */
+        saved_clip = NewRgn();
+        if (saved_clip) GetClip(saved_clip);
+        ClipRect(&clip_r);
 
-    /* Paint outer pasteboard with Classic theme surface so shrunk/cropped documents
-       never leave stale pixels outside the current document bounds. */
-    boxFill(ro, ro, cw, ch, bg);
-    {
-        int doc_vx0 = 0, doc_vy0 = 0, doc_vx1 = cw, doc_vy1 = ch;
-        if (dw->is_engine_doc && st->doc_w > 0u && st->doc_h > 0u) {
-            sp_docwin_doc_to_view(dw, 0, 0, &doc_vx0, &doc_vy0);
-            sp_docwin_doc_to_view(dw, (int)st->doc_w, (int)st->doc_h, &doc_vx1, &doc_vy1);
-            if (doc_vx0 < 0) doc_vx0 = 0;
-            if (doc_vy0 < 0) doc_vy0 = 0;
-            if (doc_vx1 > cw) doc_vx1 = cw;
-            if (doc_vy1 > ch) doc_vy1 = ch;
-        }
-        if (doc_vx1 > doc_vx0 && doc_vy1 > doc_vy0) {
-            boxFill(ro + doc_vx0, ro + doc_vy0, doc_vx1 - doc_vx0, doc_vy1 - doc_vy0, 0xF2F2F2u);
-            for (y = doc_vy0; y < doc_vy1; y += 16) {
-                int bh = (y + 16 > doc_vy1) ? (doc_vy1 - y) : 16;
-                for (x = doc_vx0; x < doc_vx1; x += 16) {
-                    if ((((x / 16) + (y / 16)) & 1) != 0) {
-                        int bw = (x + 16 > doc_vx1) ? (doc_vx1 - x) : 16;
-                        boxFill(ro + x, ro + y, bw, bh, 0xE4E4E4u);
+        /* Paint outer pasteboard with Classic theme surface so shrunk/cropped documents
+           never leave stale pixels outside the current document bounds. */
+        boxFill(ro, ro, cw, ch, bg);
+        {
+            int doc_vx0 = 0, doc_vy0 = 0, doc_vx1 = cw, doc_vy1 = ch;
+            if (dw->is_engine_doc && st->doc_w > 0u && st->doc_h > 0u) {
+                sp_docwin_doc_to_view(dw, 0, 0, &doc_vx0, &doc_vy0);
+                sp_docwin_doc_to_view(dw, (int)st->doc_w, (int)st->doc_h, &doc_vx1, &doc_vy1);
+                if (doc_vx0 < 0) doc_vx0 = 0;
+                if (doc_vy0 < 0) doc_vy0 = 0;
+                if (doc_vx1 > cw) doc_vx1 = cw;
+                if (doc_vy1 > ch) doc_vy1 = ch;
+            }
+            if (doc_vx1 > doc_vx0 && doc_vy1 > doc_vy0) {
+                boxFill(ro + doc_vx0, ro + doc_vy0, doc_vx1 - doc_vx0, doc_vy1 - doc_vy0, 0xF2F2F2u);
+                for (y = doc_vy0; y < doc_vy1; y += 16) {
+                    int bh = (y + 16 > doc_vy1) ? (doc_vy1 - y) : 16;
+                    for (x = doc_vx0; x < doc_vx1; x += 16) {
+                        if ((((x / 16) + (y / 16)) & 1) != 0) {
+                            int bw = (x + 16 > doc_vx1) ? (doc_vx1 - x) : 16;
+                            boxFill(ro + x, ro + y, bw, bh, 0xE4E4E4u);
+                        }
                     }
                 }
             }
         }
-    }
 
-    if (dw->is_engine_doc && dw->use_surface && dw->surface_canvas.gworld) {
-        Rect dst;
-        int sw = (int)dw->surface_canvas.width;
-        int sh = (int)dw->surface_canvas.height;
-        if (sw > cw) sw = cw;
-        if (sh > ch) sh = ch;
-        SetRect(&dst, (short)ro, (short)ro, (short)(ro + sw), (short)(ro + sh));
-        (void)SheepHybridCanvasBlit(&dw->surface_canvas, (GrafPtr)dw->window, &dst);
-    } else if (dw->is_engine_doc && dw->gworld && dw->gw_has_pixels) {
-        int32_t g_src_w = 0, g_src_h = 0;
-        int dst_x0 = 0, dst_y0 = 0, dst_x1 = 0, dst_y1 = 0;
-        if (sp_docwin_blit_bounds(dw, dw->gw_w, dw->gw_h, st->doc_w, st->doc_h,
-                                  &g_src_w, &g_src_h, &dst_x0, &dst_y0, &dst_x1, &dst_y1)) {
-            PixMapHandle pixels = GetGWorldPixMap(dw->gworld);
-            if (pixels && LockPixels(pixels)) {
-                Rect src, dst;
-                CGrafPtr saved;
-                GDHandle dev;
-                RGBColor fgc, bgc;
-                SetRect(&src, 0, 0, (short)g_src_w, (short)g_src_h);
-                SetRect(&dst, (short)(ro + dst_x0), (short)(ro + dst_y0),
-                        (short)(ro + dst_x1), (short)(ro + dst_y1));
-                GetGWorld(&saved, &dev);
-                GetForeColor(&fgc);
-                GetBackColor(&bgc);
-                /* Always reset ForeColor/BackColor around CopyBits (prevents Kaleidoscope tint!). */
-                ForeColor(blackColor);
-                BackColor(whiteColor);
-                CopyBits(&((GrafPtr)dw->gworld)->portBits,
-                         &((GrafPtr)saved)->portBits,
-                         &src, &dst, srcCopy, NULL);
-                RGBForeColor(&fgc);
-                RGBBackColor(&bgc);
-                UnlockPixels(pixels);
+        if (dw->is_engine_doc && dw->use_surface && dw->surface_canvas.gworld) {
+            Rect dst;
+            int sw = (int)dw->surface_canvas.width;
+            int sh = (int)dw->surface_canvas.height;
+            if (sw > cw) sw = cw;
+            if (sh > ch) sh = ch;
+            SetRect(&dst, (short)ro, (short)ro, (short)(ro + sw), (short)(ro + sh));
+            (void)SheepHybridCanvasBlit(&dw->surface_canvas, (GrafPtr)dw->window, &dst);
+        } else if (dw->is_engine_doc && dw->gworld && dw->gw_has_pixels) {
+            int32_t g_src_w = 0, g_src_h = 0;
+            int dst_x0 = 0, dst_y0 = 0, dst_x1 = 0, dst_y1 = 0;
+            if (sp_docwin_blit_bounds(dw, dw->gw_w, dw->gw_h, st->doc_w, st->doc_h,
+                                      &g_src_w, &g_src_h, &dst_x0, &dst_y0, &dst_x1, &dst_y1)) {
+                PixMapHandle pixels = GetGWorldPixMap(dw->gworld);
+                if (pixels && LockPixels(pixels)) {
+                    Rect src, dst;
+                    CGrafPtr saved;
+                    GDHandle dev;
+                    RGBColor fgc, bgc;
+                    SetRect(&src, 0, 0, (short)g_src_w, (short)g_src_h);
+                    SetRect(&dst, (short)(ro + dst_x0), (short)(ro + dst_y0),
+                            (short)(ro + dst_x1), (short)(ro + dst_y1));
+                    GetGWorld(&saved, &dev);
+                    GetForeColor(&fgc);
+                    GetBackColor(&bgc);
+                    /* Always reset ForeColor/BackColor around CopyBits (prevents Kaleidoscope tint!). */
+                    ForeColor(blackColor);
+                    BackColor(whiteColor);
+                    CopyBits(&((GrafPtr)dw->gworld)->portBits,
+                             &((GrafPtr)saved)->portBits,
+                             &src, &dst, srcCopy, NULL);
+                    RGBForeColor(&fgc);
+                    RGBBackColor(&bgc);
+                    UnlockPixels(pixels);
+                }
+            }
+        } else if (!dw->is_engine_doc && st->doc_loaded && st->layer_count > 0) {
+            /* Bottom-to-top order matching engine.rs: [0]=background, [layer_count-1]=top. */
+            const SpLayer *bg_layer = &st->layers[0];
+            const SpLayer *top_layer = &st->layers[st->layer_count - 1u];
+            int inset = 24;
+            int sw = cw - inset * 2;
+            int sh = ch - inset * 2;
+            if (bg_layer->visible && sw > 0 && sh > 0) {
+                boxFill(ro + inset, ro + inset, sw, sh, 0x3b6fa8u);
+            }
+            if (top_layer->visible && sw > 40 && sh > 40) {
+                unsigned long sr = (unsigned long)(220u * top_layer->opacity_pct / 100u + 59u * (100u - top_layer->opacity_pct) / 100u);
+                unsigned long sg = (unsigned long)(92u * top_layer->opacity_pct / 100u + 111u * (100u - top_layer->opacity_pct) / 100u);
+                unsigned long sb = (unsigned long)(64u * top_layer->opacity_pct / 100u + 168u * (100u - top_layer->opacity_pct) / 100u);
+                boxFill(ro + inset + 24, ro + inset + 24, sw - 48, sh - 48, (sr << 16) | (sg << 8) | sb);
             }
         }
-    } else if (!dw->is_engine_doc && st->doc_loaded && st->layer_count > 0) {
-        /* Bottom-to-top order matching engine.rs: [0]=background, [layer_count-1]=top. */
-        const SpLayer *bg_layer = &st->layers[0];
-        const SpLayer *top_layer = &st->layers[st->layer_count - 1u];
-        int inset = 24;
-        int sw = cw - inset * 2;
-        int sh = ch - inset * 2;
-        if (bg_layer->visible && sw > 0 && sh > 0) {
-            boxFill(ro + inset, ro + inset, sw, sh, 0x3b6fa8u);
-        }
-        if (top_layer->visible && sw > 40 && sh > 40) {
-            unsigned long sr = (unsigned long)(220u * top_layer->opacity_pct / 100u + 59u * (100u - top_layer->opacity_pct) / 100u);
-            unsigned long sg = (unsigned long)(92u * top_layer->opacity_pct / 100u + 111u * (100u - top_layer->opacity_pct) / 100u);
-            unsigned long sb = (unsigned long)(64u * top_layer->opacity_pct / 100u + 168u * (100u - top_layer->opacity_pct) / 100u);
-            boxFill(ro + inset + 24, ro + inset + 24, sw - 48, sh - 48, (sr << 16) | (sg << 8) | sb);
-        }
-    }
 
-    draw_canvas_overlays(dw, st);
+        draw_canvas_overlays(dw, st);
 
-    if (saved_clip) {
-        SetClip(saved_clip);
-        DisposeRgn(saved_clip);
+        if (saved_clip) {
+            SetClip(saved_clip);
+            DisposeRgn(saved_clip);
+        }
     }
 
     /* Bottom-left Classic status strip inset left of horizontal scrollbar. */

@@ -114,9 +114,84 @@ static void draw_taskbar_mac(void)
     BackColor(whiteColor);
 }
 
+static int is_floating_palette_win(WindowPtr w)
+{
+    if (!w) return 0;
+    return (w == sp_tools_ui_tools_win() ||
+            w == sp_tools_ui_options_win() ||
+            w == sp_layers_ui_layers_win() ||
+            w == sp_layers_ui_history_win() ||
+            w == sp_props_ui_win() ||
+            w == sp_color_ui_win() ||
+            w == sp_info_ui_win());
+}
+
+static WindowPeek get_window_list_mac(void)
+{
+    /* Volatile address variable prevents GCC 16 -Werror=array-bounds on Classic low-mem 0x09D6. */
+    volatile uintptr_t lm_addr = 0x09D6u;
+    return *(WindowPeek *)lm_addr;
+}
+
+static WindowPtr front_non_floating_win_mac(void)
+{
+    WindowPeek wp;
+    for (wp = get_window_list_mac(); wp != NULL; wp = wp->nextWindow) {
+        if (wp->visible && !is_floating_palette_win((WindowPtr)wp)) {
+            return (WindowPtr)wp;
+        }
+    }
+    return NULL;
+}
+
+static void keep_chrome_bars_behind_active_doc(void)
+{
+    WindowPtr anchor;
+    if (!s_active_doc || !s_active_doc->window) return;
+    anchor = s_active_doc->window;
+    if (s_doctab_win && s_doctab_shown) {
+        if ((WindowPtr)((WindowPeek)anchor)->nextWindow != s_doctab_win) {
+            SendBehind(s_doctab_win, anchor);
+        }
+        anchor = s_doctab_win;
+    }
+    if (s_taskbar_win && s_taskbar_shown) {
+        if ((WindowPtr)((WindowPeek)anchor)->nextWindow != s_taskbar_win) {
+            SendBehind(s_taskbar_win, anchor);
+        }
+    }
+}
+
+void sp_shell_ensure_doc_hilite_mac(void)
+{
+    WindowPtr front_doc;
+    int is_hilited;
+    uint32_t i;
+    if (s_suspended || (s_cfg.state && s_cfg.state->in_modal)) return;
+    if (!s_active_doc || !s_active_doc->window) return;
+    if (!((WindowPeek)s_active_doc->window)->visible) return;
+    keep_chrome_bars_behind_active_doc();
+    front_doc = front_non_floating_win_mac();
+    is_hilited = (((WindowPeek)s_active_doc->window)->hilited != 0);
+    if (front_doc != s_active_doc->window) {
+        SelectWindow(s_active_doc->window);
+        keep_chrome_bars_behind_active_doc();
+    }
+    if (!is_hilited || front_doc != s_active_doc->window) {
+        sp_docwin_set_active_chrome_mac(s_active_doc, 1);
+    }
+    for (i = 0; i < SP_DOCWIN_MAX_DOCS; ++i) {
+        if ((int)i != s_active_idx && s_docs[i].active && s_docs[i].window &&
+            ((WindowPeek)s_docs[i].window)->hilited != 0) {
+            sp_docwin_set_active_chrome_mac(&s_docs[i], 0);
+        }
+    }
+}
+
 static void sync_chrome_bars_vis(void)
 {
     int has_docs = (count_open_docs() >= 1 && s_active_doc && s_active_doc->window);
+    int in_modal = (s_cfg.state && s_cfg.state->in_modal);
     int show_tabs = (!s_suspended && s_cfg.state && s_cfg.state->doc_tabs_visible &&
                      has_docs);
     int show_tb = (!s_suspended && s_cfg.state && s_cfg.state->task_bar_visible &&
@@ -127,9 +202,9 @@ static void sync_chrome_bars_vis(void)
             GrafPtr saved;
             sync_doctab_strip();
             if (!s_doctab_shown) {
-                /* Keep plainDBox chrome behind the active doc so Window Manager never
-                   promotes an empty title='' bar to FrontWindow(). */
-                SendBehind(s_doctab_win, s_active_doc->window);
+                if (!in_modal) {
+                    SendBehind(s_doctab_win, s_active_doc->window);
+                }
                 ShowWindow(s_doctab_win);
                 s_doctab_shown = 1;
             }
@@ -148,7 +223,12 @@ static void sync_chrome_bars_vis(void)
             Rect r;
             GrafPtr saved;
             if (!s_taskbar_shown) {
-                SendBehind(s_taskbar_win, s_active_doc->window);
+                if (!in_modal) {
+                    WindowPtr anchor = (s_doctab_win && s_doctab_shown)
+                                           ? s_doctab_win
+                                           : s_active_doc->window;
+                    SendBehind(s_taskbar_win, anchor);
+                }
                 ShowWindow(s_taskbar_win);
                 s_taskbar_shown = 1;
             }
@@ -161,6 +241,9 @@ static void sync_chrome_bars_vis(void)
             HideWindow(s_taskbar_win);
             s_taskbar_shown = 0;
         }
+    }
+    if (!in_modal && has_docs && !s_suspended) {
+        keep_chrome_bars_behind_active_doc();
     }
 }
 
@@ -259,13 +342,19 @@ uint32_t sp_shell_list_open_docs_mac(const char *out_titles[SP_DOCWIN_MAX_DOCS],
 
 void sp_shell_activate_doc_mac(uint32_t idx)
 {
+    uint32_t i;
     if (idx >= SP_DOCWIN_MAX_DOCS || !s_docs[idx].active) return;
+    for (i = 0; i < SP_DOCWIN_MAX_DOCS; ++i) {
+        if (i != idx && s_docs[i].active && s_docs[i].window) {
+            sp_docwin_set_active_chrome_mac(&s_docs[i], 0);
+        }
+    }
     s_active_idx = (int)idx;
     s_active_doc = &s_docs[idx];
     s_active_doc->last_active_seq = ++s_active_seq;
     sp_docwin_ensure_gworld_budget_mac(s_docs, SP_DOCWIN_MAX_DOCS, idx);
     if (s_active_doc->window) {
-        SelectWindow(s_active_doc->window);
+        sp_shell_ensure_doc_hilite_mac();
         SetPort(s_active_doc->window);
     }
     if (s_cfg.on_doc_activated) {
@@ -403,6 +492,10 @@ void sp_shell_refresh_all_mac(void)
         sp_state_clear_info_dirty(s_cfg.state);
     }
     sync_chrome_bars_vis();
+    if (!s_suspended && (!s_cfg.state || !s_cfg.state->in_modal) &&
+        s_active_doc && s_active_doc->window) {
+        sp_shell_ensure_doc_hilite_mac();
+    }
 }
 
 void sp_shell_set_palette_visible_mac(int palette_cmd_id, int visible)
@@ -645,9 +738,9 @@ int sp_shell_init_mac(const SpShellConfig *cfg, const SpLayout *layout,
         s_taskbar_shown = 0;
     }
     ShowWindow(s_active_doc->window);
-    SelectWindow(s_active_doc->window);
-    SetPort(s_active_doc->window);
     sync_chrome_bars_vis();
+    sp_shell_ensure_doc_hilite_mac();
+    SetPort(s_active_doc->window);
 
     s_ae_handler = NewAEEventHandlerUPP(shell_ae_handler);
     if (s_ae_handler) {
@@ -664,6 +757,7 @@ int sp_shell_init_mac(const SpShellConfig *cfg, const SpLayout *layout,
 
 static void handle_suspend_resume(int resuming)
 {
+    uint32_t i;
     if (!s_cfg.state) return;
     if (!resuming && !s_suspended) {
         s_suspended = 1;
@@ -682,6 +776,11 @@ static void handle_suspend_resume(int resuming)
         sp_color_ui_show_mac(0);
         sp_info_ui_show_mac(0);
         sync_chrome_bars_vis();
+        for (i = 0; i < SP_DOCWIN_MAX_DOCS; ++i) {
+            if (s_docs[i].active && s_docs[i].window) {
+                sp_docwin_set_active_chrome_mac(&s_docs[i], 0);
+            }
+        }
     } else if (resuming && s_suspended) {
         s_suspended = 0;
         if (s_saved_vis[0]) sp_tools_ui_show_tools_mac(1);
@@ -692,6 +791,10 @@ static void handle_suspend_resume(int resuming)
         if (s_saved_vis[4]) sp_color_ui_show_mac(1);
         if (s_saved_vis[5]) sp_info_ui_show_mac(1);
         sync_chrome_bars_vis();
+        sp_shell_ensure_doc_hilite_mac();
+        if (s_active_doc && s_active_doc->window) {
+            sp_docwin_inval_status_mac(s_active_doc);
+        }
     }
 }
 
@@ -814,6 +917,10 @@ static void handle_mousedown(EventRecord *ev)
         if (dslot != s_active_idx) {
             sp_shell_activate_doc_mac((uint32_t)dslot);
             if (part != inGoAway && part != inDrag) return;
+        } else {
+            /* Single-doc or re-clicking active doc: still raise & restore Platinum title stripes
+             * if it fell behind a plainDBox bar or lost hiliting after suspend/resume. */
+            sp_shell_ensure_doc_hilite_mac();
         }
     }
     if (!s_active_doc || hit != s_active_doc->window) return;
@@ -1049,12 +1156,17 @@ void sp_shell_run_mac(void)
         case updateEvt:
             sp_shell_handle_update_mac((WindowPtr)ev.message);
             break;
-        case activateEvt:
-            if (s_active_doc && (WindowPtr)ev.message == s_active_doc->window &&
-                (ev.modifiers & activeFlag)) {
-                sp_docwin_inval_status_mac(s_active_doc);
+        case activateEvt: {
+            int dslot = find_doc_slot_by_win((WindowPtr)ev.message);
+            if (dslot >= 0) {
+                int is_act = ((ev.modifiers & activeFlag) != 0);
+                sp_docwin_set_active_chrome_mac(&s_docs[dslot], is_act);
+                if (is_act && dslot == s_active_idx && s_active_doc) {
+                    sp_docwin_inval_status_mac(s_active_doc);
+                }
             }
             break;
+        }
         case osEvt:
             /* Events.h: suspendResumeMessage = 0x01, resumeFlag = 0x01. */
             if (((ev.message >> 24) & 0xFF) == 0x01) {

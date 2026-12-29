@@ -328,7 +328,7 @@ void sp_color_ui_dispose_mac(void)
 void sp_color_ui_show_mac(int visible)
 {
     if (!s_color_win) return;
-    if (visible) { ShowWindow(s_color_win); BringToFront(s_color_win); }
+    if (visible) ShowWindow(s_color_win);
     else HideWindow(s_color_win);
 }
 

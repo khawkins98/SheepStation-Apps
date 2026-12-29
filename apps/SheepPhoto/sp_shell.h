@@ -71,6 +71,7 @@ uint32_t     sp_shell_list_open_docs_mac(const char *out_titles[SP_DOCWIN_MAX_DO
                                          int out_slots[SP_DOCWIN_MAX_DOCS]);
 void sp_shell_sync_menus_mac(void);
 void sp_shell_refresh_all_mac(void);
+void sp_shell_ensure_doc_hilite_mac(void);
 void sp_shell_set_palette_visible_mac(int palette_cmd_id, int visible);
 void sp_shell_sync_palette_flags_mac(SpAppState *st);
 void sp_shell_reset_layout_mac(const SpLayout *layout);

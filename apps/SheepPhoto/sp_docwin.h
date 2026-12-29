@@ -34,6 +34,7 @@ extern "C" {
  */
 
 #define SP_TILE_QUEUE_MAX          64u
+#define SP_LIVE_Q_CAP              64u
 #define SP_DOCWIN_MAX_DOCS         4u
 #define SP_MAX_TOTAL_GWORLD_BYTES  (6u * 1024u * 1024u)
 #define SP_MAX_LASSO_POINTS        128u
@@ -234,15 +235,28 @@ int  sp_docwin_blit_bounds(const SpDocWindow *dw, int gw_w, int gw_h,
                            int32_t *out_src_w, int32_t *out_src_h,
                            int *out_vx0, int *out_vy0,
                            int *out_vx1, int *out_vy1);
+typedef struct {
+    float  pts[SP_LIVE_Q_CAP][3];
+    size_t count;
+} SpLivePaintQueue;
+
 /* Clear stale marching ants outline when an inspect reply reports has_selection == 0.
  * Returns 1 if an active outline was cleared. */
 int  sp_docwin_sync_selection_from_inspect(SpDocWindow *dw, int has_selection);
+
+/* Pure-C11 live-paint point queue (deduplicates, decimates on full, preserves endpoints). */
+void   sp_live_q_init(SpLivePaintQueue *q, float x, float y);
+void   sp_live_q_push(SpLivePaintQueue *q, float x, float y);
+size_t sp_live_q_take_chunk(SpLivePaintQueue *q, float (*out_pts)[3],
+                            size_t max_pts, size_t *out_n);
+int    sp_live_paint_allow_qd_preview(int is_eraser, int opacity, int flow);
 
 #if !defined(SP_HOST_TEST)
 /* Classic Mac OS 9 zoomDocProc canvas window management. */
 int  sp_docwin_create_mac(SpDocWindow *dw, const char *title, const SpLayout *layout);
 int  sp_docwin_create_mac_stagger(SpDocWindow *dw, const char *title,
                                   const SpLayout *layout, int stagger_px);
+void sp_docwin_set_active_chrome_mac(SpDocWindow *dw, int active);
 void sp_docwin_set_title_mac(SpDocWindow *dw, const char *title);
 void sp_docwin_dispose_mac(SpDocWindow *dw);
 void sp_docwin_evict_gworld_mac(SpDocWindow *dw);
