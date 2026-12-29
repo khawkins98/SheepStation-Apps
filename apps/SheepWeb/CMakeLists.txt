@@ -20,6 +20,7 @@ add_application(SheepWeb
     "${CMAKE_CURRENT_SOURCE_DIR}/sw_wire.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/sw_state.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/SheepWeb.r"
+    "${CMAKE_CURRENT_SOURCE_DIR}/SheepWebIcons.r"
     TYPE APPL
     CREATOR ShWb
 )

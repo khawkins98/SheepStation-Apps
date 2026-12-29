@@ -12,11 +12,19 @@ extern pascal Boolean IsWindowCollapsed(WindowPtr window);
 /* Proportional scrollbar API omitted from Multiversal headers; exported by ControlsLib. */
 extern pascal void SetControlViewSize(ControlHandle theControl, LONGINT viewSize);
 
-/* Appearance Manager live scrollbar CDEF 24 variant 2 (omitted from Multiverse.h). */
+/* Appearance Manager control procIDs / tags omitted from Multiverse.h. */
 enum {
-    kControlScrollBarLiveProc = 386,
+    kSwBevelSmallProc         = 32,  /* kControlBevelButtonSmallBevelProc */
+    kSwBevelNormalProc        = 33,  /* kControlBevelButtonNormalBevelProc */
+    kSwChasingArrowsProc      = 112, /* kControlChasingArrowsProc */
+    kSwPlacardProc            = 224, /* kControlPlacardProc */
+    kControlScrollBarLiveProc = 386, /* live proportional scrollbar CDEF 24 v2 */
+    kSwBevelContentTag        = 0x636F6E74L, /* 'cont' */
     kCtrlRefToolbarBase       = 100,
-    kCtrlRefVScroll           = 200
+    kCtrlRefVScroll           = 200,
+    kCtrlRefPlacard           = 201,
+    kCtrlRefNewTab            = 202,
+    kCtrlRefThrobber          = 203
 };
 
 /* Menu IDs. */
@@ -199,13 +207,23 @@ static uint16_t          s_last_wheel_char = 0u;
 static unsigned long     s_last_scroll_act_tick = 0u;
 static int               s_has_scroll_act_tick = 0;
 static int               s_scroll_prev_val = SW_SCROLL_BAR_MID;
+static unsigned long     s_last_throb_tick = 0u;
 
 static ControlHandle     s_tbtn[SW_TBTN_COUNT];
+static int               s_tbtn_is_bevel[SW_TBTN_COUNT];
 static int               s_tbtn_enabled[SW_TBTN_COUNT];
 static int               s_tbtn_loading = -1;
 static int               s_tbtn_muted = -1;
 static ControlHandle     s_vscroll = NULL;
 static int               s_vscroll_enabled = -1;
+static ControlHandle     s_placard = NULL;
+static int               s_placard_active = -1;
+static ControlHandle     s_newtab_btn = NULL;
+static int               s_newtab_is_bevel = 0;
+static int               s_newtab_count = -1;
+static int               s_newtab_enabled = -1;
+static ControlHandle     s_throbber = NULL;
+static int               s_throbber_vis = -1;
 static ControlActionUPP  s_scroll_upp = NULL;
 
 /* Forward declarations. */
@@ -910,13 +928,65 @@ static void inval_viewport(void)
 
 /* ---- Native Platinum controls ---- */
 
+static void sw_apply_theme_bg(int active, RGBColor *saved)
+{
+    ThemeBrush brush = active ? kThemeBrushDialogBackgroundActive
+                              : kThemeBrushDialogBackgroundInactive;
+    if (saved) GetBackColor(saved);
+    if (SetThemeBackground(brush, 32, true) != 0) {
+        RGBColor c;
+        if (GetThemeBrushAsColor(brush, 32, true, &c) != 0) {
+            c.red = c.green = c.blue = 0xDDDD;
+        }
+        RGBBackColor(&c);
+    }
+    ForeColor(blackColor);
+}
+
+static OSErr sw_set_bevel_icon(ControlHandle ctrl, short icon_id)
+{
+    ControlButtonContentInfo info;
+    if (!ctrl) return paramErr;
+    memset(&info, 0, sizeof(info));
+    info.contentType = kControlContentIconSuiteRes;
+    info.u.resID = icon_id;
+    return SetControlData(ctrl, 0, kSwBevelContentTag,
+                          (Size)sizeof(info), (Ptr)&info);
+}
+
+static void sw_sync_window_theme_bg(void)
+{
+    ThemeBrush brush;
+    if (!s_win) return;
+    brush = s_win_active ? kThemeBrushDialogBackgroundActive
+                         : kThemeBrushDialogBackgroundInactive;
+    (void)SetThemeWindowBackground(s_win, brush, false);
+}
+
 static void scrollbar_ctrl_rect(Rect *out)
 {
     SetRect(out,
             (short)s_layout.scrollbar.x,
-            (short)(s_layout.scrollbar.y - 1),
-            (short)(s_layout.scrollbar.x + s_layout.scrollbar.w),
-            (short)(s_layout.scrollbar.y + s_layout.scrollbar.h + 1));
+            (short)(s_layout.viewport.y - 1),
+            (short)(s_layout.win_w + 1),
+            (short)(s_layout.growbox.y + 1));
+}
+
+static void placard_ctrl_rect(Rect *out)
+{
+    SetRect(out,
+            -1,
+            (short)s_layout.statusbar.y,
+            (short)(s_layout.growbox.x + 1),
+            (short)(s_layout.win_h + 1));
+}
+
+static void throbber_ctrl_rect(Rect *out)
+{
+    SwRect tr;
+    sw_throbber_rect(&s_layout, &tr);
+    SetRect(out, (short)tr.x, (short)tr.y,
+            (short)(tr.x + tr.w), (short)(tr.y + tr.h));
 }
 
 static pascal void scroll_action_proc(ControlHandle ctrl, short part)
@@ -972,30 +1042,86 @@ static pascal void scroll_action_proc(ControlHandle ctrl, short part)
 
 static void create_controls(void)
 {
-    static const char *kInitLabels[SW_TBTN_COUNT] = { "<", ">", "R", "H", "Mute" };
+    static const char *kInitLabels[SW_TBTN_COUNT] = { "<", ">", "R", "H", "M" };
+    static const short kInitIcons[SW_TBTN_COUNT] = {
+        SW_ICON_BACK, SW_ICON_FWD, SW_ICON_RELOAD, SW_ICON_HOME, SW_ICON_AUDIO_ON
+    };
+    size_t count = sw_state_tab_count(&s_state);
     RGBColor saved_bg;
-    Rect sr;
+    Rect sr, pr, tr;
     int i;
 
     if (!s_win) return;
     SetPort(s_win);
-    LabThemeBackground(&saved_bg);
+    sw_apply_theme_bg(s_win_active, &saved_bg);
 
     for (i = 0; i < SW_TBTN_COUNT; ++i) {
         SwRect br;
         Rect cr;
-        Str255 title;
         sw_toolbar_button_rect(&s_layout, i, &br);
         SetRect(&cr, (short)br.x, (short)br.y,
                 (short)(br.x + br.w), (short)(br.y + br.h));
-        make_pstr(title, kInitLabels[i]);
-        s_tbtn[i] = NewControl(s_win, &cr, title, true, 0, 0, 1,
-                               kControlPushButtonProc,
+        s_tbtn[i] = NewControl(s_win, &cr, (ConstStr255Param)"\000", true, 0, 0, 1,
+                               kSwBevelNormalProc,
                                (LONGINT)(kCtrlRefToolbarBase + i));
+        if (s_tbtn[i] && sw_set_bevel_icon(s_tbtn[i], kInitIcons[i]) == noErr) {
+            s_tbtn_is_bevel[i] = 1;
+        } else {
+            Str255 title;
+            if (s_tbtn[i]) {
+                DisposeControl(s_tbtn[i]);
+                s_tbtn[i] = NULL;
+            }
+            s_tbtn_is_bevel[i] = 0;
+            make_pstr(title, kInitLabels[i]);
+            s_tbtn[i] = NewControl(s_win, &cr, title, true, 0, 0, 1,
+                                   kControlPushButtonProc,
+                                   (LONGINT)(kCtrlRefToolbarBase + i));
+        }
         s_tbtn_enabled[i] = -1;
     }
     s_tbtn_loading = -1;
     s_tbtn_muted = -1;
+
+    /* Native 16x16 chasing-arrows indicator (shown only while loading). */
+    throbber_ctrl_rect(&tr);
+    s_throbber = NewControl(s_win, &tr, (ConstStr255Param)"\000", false, 0, 0, 0,
+                            kSwChasingArrowsProc, (LONGINT)kCtrlRefThrobber);
+    s_throbber_vis = 0;
+
+    /* Native small bevel button for New Tab ('+'). */
+    {
+        SwRect nr;
+        Rect ncr;
+        sw_new_tab_rect(&s_layout, count, &nr);
+        SetRect(&ncr, (short)nr.x, (short)nr.y,
+                (short)(nr.x + nr.w), (short)(nr.y + nr.h));
+        s_newtab_btn = NewControl(s_win, &ncr, (ConstStr255Param)"\000",
+                                  (count < SW_UI_MAX_TABS), 0, 0, 1,
+                                  kSwBevelSmallProc, (LONGINT)kCtrlRefNewTab);
+        if (s_newtab_btn && sw_set_bevel_icon(s_newtab_btn, SW_ICON_NEW_TAB) == noErr) {
+            s_newtab_is_bevel = 1;
+        } else {
+            Str255 plus;
+            if (s_newtab_btn) {
+                DisposeControl(s_newtab_btn);
+                s_newtab_btn = NULL;
+            }
+            s_newtab_is_bevel = 0;
+            make_pstr(plus, "+");
+            s_newtab_btn = NewControl(s_win, &ncr, plus,
+                                      (count < SW_UI_MAX_TABS), 0, 0, 1,
+                                      kControlPushButtonProc, (LONGINT)kCtrlRefNewTab);
+        }
+        s_newtab_count = (int)count;
+        s_newtab_enabled = -1;
+    }
+
+    /* Native recessed status bar placard flush with left/bottom/growbox. */
+    placard_ctrl_rect(&pr);
+    s_placard = NewControl(s_win, &pr, (ConstStr255Param)"\000", true, 0, 0, 0,
+                           kSwPlacardProc, (LONGINT)kCtrlRefPlacard);
+    s_placard_active = -1;
 
     scrollbar_ctrl_rect(&sr);
     s_vscroll = NewControl(s_win, &sr, (ConstStr255Param)"\000", true,
@@ -1020,17 +1146,37 @@ static void create_controls(void)
 
 static void layout_controls(void)
 {
+    size_t count = sw_state_tab_count(&s_state);
     RGBColor saved_bg;
     int i;
     if (!s_win) return;
     SetPort(s_win);
-    LabThemeBackground(&saved_bg);
+    sw_apply_theme_bg(s_win_active, &saved_bg);
     for (i = 0; i < SW_TBTN_COUNT; ++i) {
         SwRect br;
         if (!s_tbtn[i]) continue;
         sw_toolbar_button_rect(&s_layout, i, &br);
         MoveControl(s_tbtn[i], (short)br.x, (short)br.y);
         SizeControl(s_tbtn[i], (short)br.w, (short)br.h);
+    }
+    if (s_throbber) {
+        Rect tr;
+        throbber_ctrl_rect(&tr);
+        MoveControl(s_throbber, tr.left, tr.top);
+        SizeControl(s_throbber, (short)(tr.right - tr.left), (short)(tr.bottom - tr.top));
+    }
+    if (s_newtab_btn && count < SW_UI_MAX_TABS) {
+        SwRect nr;
+        sw_new_tab_rect(&s_layout, count, &nr);
+        MoveControl(s_newtab_btn, (short)nr.x, (short)nr.y);
+        SizeControl(s_newtab_btn, (short)nr.w, (short)nr.h);
+        s_newtab_count = (int)count;
+    }
+    if (s_placard) {
+        Rect pr;
+        placard_ctrl_rect(&pr);
+        MoveControl(s_placard, pr.left, pr.top);
+        SizeControl(s_placard, (short)(pr.right - pr.left), (short)(pr.bottom - pr.top));
     }
     if (s_vscroll) {
         Rect sr;
@@ -1044,9 +1190,12 @@ static void layout_controls(void)
 static void sync_controls(void)
 {
     const SwTab *tab = sw_state_active_const(&s_state);
+    size_t count = sw_state_tab_count(&s_state);
     int loading = (s_host_enabled && tab && tab->loading) ? 1 : 0;
     int muted = (s_host_enabled && tab && tab->muted) ? 1 : 0;
     int scroll_en = (s_win_active && s_host_enabled && tab && tab->host_tab_id != 0u) ? 1 : 0;
+    int newtab_en = (s_win_active && count < SW_UI_MAX_TABS) ? 1 : 0;
+    int throb_want = (s_win_active && loading) ? 1 : 0;
     int dirty = 0;
     int i;
     RGBColor saved_bg;
@@ -1059,28 +1208,70 @@ static void sync_controls(void)
     if (s_tbtn[SW_TBTN_RELOAD] && s_tbtn_loading != loading) dirty = 1;
     if (s_tbtn[SW_TBTN_MUTE] && s_tbtn_muted != muted) dirty = 1;
     if (s_vscroll && s_vscroll_enabled != scroll_en) dirty = 1;
+    if (s_placard && s_placard_active != s_win_active) dirty = 1;
+    if (s_newtab_btn && (s_newtab_count != (int)count || s_newtab_enabled != newtab_en)) dirty = 1;
+    if (s_throbber && s_throbber_vis != throb_want) dirty = 1;
     if (!dirty) return;
 
     SetPort(s_win);
-    LabThemeBackground(&saved_bg);
+    sw_apply_theme_bg(s_win_active, &saved_bg);
     for (i = 0; i < SW_TBTN_COUNT; ++i) {
         int want_en = (s_win_active && toolbar_button_enabled(i)) ? 1 : 0;
         if (!s_tbtn[i]) continue;
         if (i == SW_TBTN_RELOAD && s_tbtn_loading != loading) {
-            Str255 title;
-            make_pstr(title, loading ? "X" : "R");
-            SetControlTitle(s_tbtn[i], title);
+            if (s_tbtn_is_bevel[i]) {
+                Rect r = (**s_tbtn[i]).contrlRect;
+                (void)sw_set_bevel_icon(s_tbtn[i], loading ? SW_ICON_STOP : SW_ICON_RELOAD);
+                InvalRect(&r);
+            } else {
+                Str255 title;
+                make_pstr(title, loading ? "X" : "R");
+                SetControlTitle(s_tbtn[i], title);
+            }
             s_tbtn_loading = loading;
         } else if (i == SW_TBTN_MUTE && s_tbtn_muted != muted) {
-            Str255 title;
-            make_pstr(title, muted ? "Unmute" : "Mute");
-            SetControlTitle(s_tbtn[i], title);
+            if (s_tbtn_is_bevel[i]) {
+                Rect r = (**s_tbtn[i]).contrlRect;
+                (void)sw_set_bevel_icon(s_tbtn[i], muted ? SW_ICON_AUDIO_OFF : SW_ICON_AUDIO_ON);
+                InvalRect(&r);
+            } else {
+                Str255 title;
+                make_pstr(title, muted ? "U" : "M");
+                SetControlTitle(s_tbtn[i], title);
+            }
             s_tbtn_muted = muted;
         }
         if (s_tbtn_enabled[i] != want_en) {
             HiliteControl(s_tbtn[i], want_en ? 0 : 255);
             s_tbtn_enabled[i] = want_en;
         }
+    }
+    if (s_throbber && s_throbber_vis != throb_want) {
+        if (throb_want) ShowControl(s_throbber);
+        else HideControl(s_throbber);
+        s_throbber_vis = throb_want;
+    }
+    if (s_newtab_btn) {
+        if (s_newtab_count != (int)count) {
+            if (count < SW_UI_MAX_TABS) {
+                SwRect nr;
+                sw_new_tab_rect(&s_layout, count, &nr);
+                MoveControl(s_newtab_btn, (short)nr.x, (short)nr.y);
+                SizeControl(s_newtab_btn, (short)nr.w, (short)nr.h);
+                ShowControl(s_newtab_btn);
+            } else {
+                HideControl(s_newtab_btn);
+            }
+            s_newtab_count = (int)count;
+        }
+        if (s_newtab_enabled != newtab_en) {
+            HiliteControl(s_newtab_btn, newtab_en ? 0 : 255);
+            s_newtab_enabled = newtab_en;
+        }
+    }
+    if (s_placard && s_placard_active != s_win_active) {
+        HiliteControl(s_placard, s_win_active ? 0 : 255);
+        s_placard_active = s_win_active;
     }
     if (s_vscroll && s_vscroll_enabled != scroll_en) {
         HiliteControl(s_vscroll, scroll_en ? 0 : 255);
@@ -1089,35 +1280,38 @@ static void sync_controls(void)
     LabRestoreBackground(&saved_bg);
 }
 
-static void draw_toolbar(void)
+static void sw_current_palette(SwThemePalette *out)
 {
-    unsigned long bg = LabSurface();
-    unsigned long fg = LabText();
-    SwRect ur;
-    Rect fr;
+    sw_derive_theme_palette(LabSurface(), LabText(), s_win_active, out);
+}
 
-    boxFill(0, 0, (short)s_layout.win_w, (short)SW_TOOLBAR_H, bg);
-    boxFill(0, (short)(SW_TOOLBAR_H - 1), (short)s_layout.win_w, 1, shade);
+static void draw_toolbar(const SwThemePalette *pal)
+{
+    SwRect ur;
+    Rect tb_r, fr;
+    RGBColor saved_bg;
+
+    SetRect(&tb_r, 0, 0, (short)s_layout.win_w, (short)(SW_TOOLBAR_H - 1));
+    sw_apply_theme_bg(s_win_active, &saved_bg);
+    EraseRect(&tb_r);
+    LabRestoreBackground(&saved_bg);
+    boxFill(0, (short)(SW_TOOLBAR_H - 1), (short)s_layout.win_w, 1, pal->separator);
 
     /* Classic OS 9 sunken URL bar + optional focus ring. */
     sw_url_bar_rect(&s_layout, &ur);
     SetRect(&fr, (short)ur.x, (short)ur.y, (short)(ur.x + ur.w), (short)(ur.y + ur.h));
     boxFill((short)ur.x, (short)ur.y, (short)ur.w, (short)ur.h, paper);
-    color(fg);
-    {
-        RGBColor saved_bg;
-        LabThemeBackground(&saved_bg);
-        if (DrawThemeEditTextFrame(&fr, s_win_active ? 1u : 0u) != 0) {
-            ForeColor(blackColor);
-            FrameRect(&fr);
-        }
-        if (s_win_active && s_url_focused) {
-            Rect focus_r = fr;
-            InsetRect(&focus_r, -2, -2);
-            (void)DrawThemeFocusRect(&focus_r, true);
-        }
-        LabRestoreBackground(&saved_bg);
+    sw_apply_theme_bg(s_win_active, &saved_bg);
+    if (DrawThemeEditTextFrame(&fr, s_win_active ? kThemeStateActive : kThemeStateInactive) != 0) {
+        ForeColor(blackColor);
+        FrameRect(&fr);
     }
+    if (s_win_active && s_url_focused) {
+        Rect focus_r = fr;
+        InsetRect(&focus_r, -2, -2);
+        (void)DrawThemeFocusRect(&focus_r, true);
+    }
+    LabRestoreBackground(&saved_bg);
 
     if (s_url_te) {
         url_setup_font();
@@ -1125,66 +1319,103 @@ static void draw_toolbar(void)
     }
 }
 
-static void draw_tabstrip(void)
+static void draw_tabstrip(const SwThemePalette *pal)
 {
-    unsigned long bg = LabSurface();
-    unsigned long fg = LabText();
     size_t count = sw_state_tab_count(&s_state);
     size_t i;
 
-    boxFill(0, (short)s_layout.tabstrip.y, (short)s_layout.win_w, (short)SW_TABSTRIP_H, 0xCECECEu);
+    boxFill(0, (short)s_layout.tabstrip.y,
+            (short)s_layout.win_w, (short)(SW_TABSTRIP_H - 1), pal->trough);
     boxFill(0, (short)(s_layout.tabstrip.y + SW_TABSTRIP_H - 1),
-            (short)s_layout.win_w, 1, shade);
+            (short)s_layout.win_w, 1, pal->separator);
 
     for (i = 0; i < count; ++i) {
         SwRect tr, cr;
         int is_act = ((int)i == s_state.active_idx);
-        unsigned long tbody = is_act ? bg : 0xD4D4D4u;
+        unsigned long tbody = is_act ? pal->tab_active : pal->tab_inactive;
         char lbl[96];
 
         sw_tab_rect(&s_layout, count, i, &tr, &cr);
-        bevel((short)tr.x, (short)tr.y, (short)tr.w, (short)tr.h, tbody, 0);
         if (is_act) {
-            boxFill((short)(tr.x + 1), (short)(tr.y + tr.h - 1), (short)(tr.w - 2), 2, bg);
+            Rect tab_r;
+            RGBColor saved_bg;
+            SetRect(&tab_r, (short)tr.x, (short)tr.y,
+                    (short)(tr.x + tr.w), (short)(tr.y + tr.h));
+            sw_apply_theme_bg(s_win_active, &saved_bg);
+            EraseRect(&tab_r);
+            LabRestoreBackground(&saved_bg);
+        } else {
+            boxFill((short)tr.x, (short)tr.y, (short)tr.w, (short)tr.h, tbody);
         }
-        /* Restore foreground color AFTER boxFill/bevel. */
-        font(9, is_act ? bold : normal, is_act ? fg : muted);
-        sw_tab_label(&s_state.tabs[i], lbl, sizeof(lbl));
-        clipped(tr.x + 6, tr.y + 14, tr.w - 24, lbl);
+        /* Theme-proportional top/left highlight and right/bottom border. */
+        boxFill((short)tr.x, (short)tr.y, (short)tr.w, 1, pal->lo_edge);
+        boxFill((short)tr.x, (short)tr.y, 1, (short)tr.h, pal->lo_edge);
+        boxFill((short)(tr.x + tr.w - 1), (short)tr.y, 1, (short)tr.h, pal->lo_edge);
+        boxFill((short)(tr.x + 1), (short)(tr.y + 1), (short)(tr.w - 2), 1, pal->hi_edge);
+        boxFill((short)(tr.x + 1), (short)(tr.y + 1), 1, (short)(tr.h - 2), pal->hi_edge);
+        if (is_act) {
+            /* Open the active tab's bottom seam onto the viewport/surface. */
+            Rect seam_r;
+            RGBColor saved_bg;
+            SetRect(&seam_r, (short)(tr.x + 1), (short)(tr.y + tr.h - 1),
+                    (short)(tr.x + tr.w - 1), (short)(tr.y + tr.h));
+            sw_apply_theme_bg(s_win_active, &saved_bg);
+            EraseRect(&seam_r);
+            LabRestoreBackground(&saved_bg);
+        } else {
+            boxFill((short)tr.x, (short)(tr.y + tr.h - 1), (short)tr.w, 1, pal->separator);
+        }
 
-        /* Close box 'x'. */
-        bevel((short)cr.x, (short)cr.y, (short)cr.w, (short)cr.h, tbody, 0);
-        color(fg);
+        /* Draw label with srcOr so Kaleidoscope textures show cleanly through. */
+        font(9, is_act ? bold : normal, is_act ? pal->text_active : pal->text_inactive);
+        TextMode(srcOr);
+        sw_tab_label(&s_state.tabs[i], lbl, sizeof(lbl));
+        clipped(tr.x + 7, tr.y + 14, tr.w - 25, lbl);
+
+        /* Clean minimal close 'x' glyph (subtle bevel border only on active tab). */
+        if (is_act) {
+            boxFill((short)cr.x, (short)cr.y, (short)cr.w, 1, pal->lo_edge);
+            boxFill((short)cr.x, (short)cr.y, 1, (short)cr.h, pal->lo_edge);
+            boxFill((short)cr.x, (short)(cr.y + cr.h - 1), (short)cr.w, 1, pal->hi_edge);
+            boxFill((short)(cr.x + cr.w - 1), (short)cr.y, 1, (short)cr.h, pal->hi_edge);
+        }
+        color(pal->close_glyph);
         MoveTo((short)(cr.x + 3), (short)(cr.y + 3));
         LineTo((short)(cr.x + 7), (short)(cr.y + 7));
         MoveTo((short)(cr.x + 7), (short)(cr.y + 3));
         LineTo((short)(cr.x + 3), (short)(cr.y + 7));
     }
 
-    if (count < SW_UI_MAX_TABS) {
+    if (!s_newtab_btn && count < SW_UI_MAX_TABS) {
         SwRect nr;
         sw_new_tab_rect(&s_layout, count, &nr);
-        bevel((short)nr.x, (short)nr.y, (short)nr.w, (short)nr.h, bg, 0);
-        font(10, bold, fg);
-        label(nr.x + 6, nr.y + 14, "+");
+        bevel((short)nr.x, (short)nr.y, (short)nr.w, (short)nr.h, pal->tab_active, 0);
+        font(10, bold, pal->text_active);
+        TextMode(srcOr);
+        label(nr.x + 6, nr.y + 13, "+");
     }
 }
 
-static void draw_statusbar(void)
+static void draw_statusbar_text(const SwThemePalette *pal)
 {
-    unsigned long bg = LabSurface();
-    unsigned long fg = LabText();
     char status[256];
+    RGBColor tc;
+    unsigned long fg;
+    ThemeTextColor tck = s_win_active ? kThemeTextColorPlacardActive
+                                      : kThemeTextColorPlacardInactive;
 
-    boxFill((short)s_layout.statusbar.x, (short)s_layout.statusbar.y,
-            (short)s_layout.win_w, (short)s_layout.statusbar.h, bg);
-    boxFill(0, (short)s_layout.statusbar.y, (short)s_layout.win_w, 1, shade);
-    boxFill((short)(s_layout.growbox.x - 1), (short)s_layout.statusbar.y,
-            1, (short)s_layout.statusbar.h, shade);
+    if (GetThemeTextColor(tck, 32, true, &tc) == 0) {
+        fg = ((unsigned long)(tc.red >> 8) << 16) |
+             ((unsigned long)(tc.green >> 8) << 8) |
+             (unsigned long)(tc.blue >> 8);
+    } else {
+        fg = s_win_active ? pal->text_active : pal->text_inactive;
+    }
 
     sw_format_status(&s_state, s_host_enabled, active_override(), status, sizeof(status));
     font(9, normal, fg);
-    clipped(6, s_layout.statusbar.y + 12, s_layout.statusbar.w - 12, status);
+    TextMode(srcOr);
+    clipped(6, s_layout.statusbar.y + 11, s_layout.statusbar.w - 12, status);
 }
 
 static void draw_viewport(void)
@@ -1245,24 +1476,48 @@ static void draw_viewport(void)
 
 static void draw_window(void)
 {
+    SwThemePalette pal;
     RGBColor saved_bg;
+    RgnHandle saved_clip;
     if (!s_win) return;
     SetPort(s_win);
-    sync_controls();
-    draw_toolbar();
-    draw_tabstrip();
+    sw_current_palette(&pal);
+    draw_toolbar(&pal);
+    draw_tabstrip(&pal);
     draw_viewport();
     if (!s_vscroll) {
         boxFill((short)s_layout.scrollbar.x, (short)s_layout.scrollbar.y,
-                (short)s_layout.scrollbar.w, (short)s_layout.scrollbar.h, LabSurface());
+                (short)s_layout.scrollbar.w, (short)s_layout.scrollbar.h, pal.tab_active);
     }
-    draw_statusbar();
-    LabThemeBackground(&saved_bg);
+    if (!s_placard) {
+        boxFill((short)s_layout.statusbar.x, (short)s_layout.statusbar.y,
+                (short)s_layout.statusbar.w, (short)s_layout.statusbar.h, pal.tab_active);
+        boxFill(0, (short)s_layout.statusbar.y,
+                (short)s_layout.statusbar.w, 1, pal.separator);
+    }
+    sw_apply_theme_bg(s_win_active, &saved_bg);
     DrawControls(s_win);
     LabRestoreBackground(&saved_bg);
-    ForeColor(blackColor);
-    BackColor(whiteColor);
-    DrawGrowIcon(s_win);
+    draw_statusbar_text(&pal);
+
+    /* Clip DrawGrowIcon strictly to the 15x15 grow box so Classic Mac OS never
+       strokes full-window lines across the toolbar, tab strip, or status bar. */
+    saved_clip = NewRgn();
+    if (saved_clip) {
+        Rect grow_r;
+        GetClip(saved_clip);
+        SetRect(&grow_r,
+                (short)s_layout.growbox.x,
+                (short)s_layout.growbox.y,
+                (short)s_layout.win_w,
+                (short)s_layout.win_h);
+        ClipRect(&grow_r);
+        ForeColor(blackColor);
+        BackColor(whiteColor);
+        DrawGrowIcon(s_win);
+        SetClip(saved_clip);
+        DisposeRgn(saved_clip);
+    }
 }
 
 /* ---- Window & menu sync ---- */
@@ -1590,29 +1845,36 @@ static void close_tab_at(int idx)
     inval_viewport();
 }
 
-static void draw_about_dialog(short sw, short sh, unsigned long bg, unsigned long fg)
+static void draw_about_dialog(WindowPtr dlg, short sw, short sh)
 {
-    boxFill(0, 0, sw, sh, bg);
-    bevel(12, 12, sw - 24, sh - 54, 0xEAECEFu, 1);
-    font(12, bold, ink);
-    label(26, 36, "SheepWeb 1.0.0");
+    Rect bg_r, icon_r;
+    RGBColor saved_bg;
+    unsigned long fg = LabText();
+
+    SetRect(&bg_r, 0, 0, sw, sh);
+    sw_apply_theme_bg(1, &saved_bg);
+    EraseRect(&bg_r);
+    SetRect(&icon_r, 18, 18, 50, 50);
+    (void)PlotIconID(&icon_r, 0, 0, 128);
+    font(12, bold, fg);
+    TextMode(srcOr);
+    label(62, 34, "SheepWeb 1.0.0");
     font(9, normal, fg);
-    label(26, 56, "Classic Mac OS 9 Platinum Web Browser");
-    label(26, 72, "Protocol: SHEEP-WEBVIEW v1.0");
-    bevel((short)(sw - 84), (short)(sh - 34), 68, 22, 0xE6E8ECu, 0);
-    font(10, bold, fg);
-    label(sw - 60, sh - 19, "OK");
+    TextMode(srcOr);
+    label(62, 52, "Classic Mac OS 9 Platinum Web Browser");
+    label(62, 68, "Protocol: SHEEP-WEBVIEW v1.0");
+    DrawControls(dlg);
+    LabRestoreBackground(&saved_bg);
 }
 
 static void show_about_dialog(void)
 {
-    /* Use a lightweight Platinum modal window (zero WarningAlert stalls). */
-    Rect r;
-    short sw = 320, sh = 136;
+    /* Native Platinum modal window with icon 128 and Control Manager OK button. */
+    Rect r, ok_r;
+    short sw = 320, sh = 128;
     Rect scr = qd.screenBits.bounds;
     WindowPtr dlg;
-    unsigned long bg = LabSurface();
-    unsigned long fg = LabText();
+    ControlHandle ok_btn;
     EventRecord ev;
     int close_dlg = 0;
 
@@ -1621,6 +1883,16 @@ static void show_about_dialog(void)
     dlg = NewCWindow(NULL, &r, (ConstStr255Param)"\016About SheepWeb",
                      true, dBoxProc, (WindowPtr)-1L, false, 0);
     if (!dlg) return;
+    (void)SetThemeWindowBackground(dlg, kThemeBrushDialogBackgroundActive, false);
+    SetPort(dlg);
+    SetRect(&ok_r, (short)(sw - 84), (short)(sh - 34), (short)(sw - 16), (short)(sh - 14));
+    {
+        RGBColor saved_bg;
+        sw_apply_theme_bg(1, &saved_bg);
+        ok_btn = NewControl(dlg, &ok_r, (ConstStr255Param)"\002OK",
+                            true, 0, 0, 1, kControlPushButtonProc, 1);
+        LabRestoreBackground(&saved_bg);
+    }
     while (!close_dlg) {
         if (!WaitNextEvent(everyEvent, &ev, 30, NULL)) continue;
         switch (ev.what) {
@@ -1628,7 +1900,7 @@ static void show_about_dialog(void)
             if ((WindowPtr)ev.message == dlg) {
                 BeginUpdate(dlg);
                 SetPort(dlg);
-                draw_about_dialog(sw, sh, bg, fg);
+                draw_about_dialog(dlg, sw, sh);
                 EndUpdate(dlg);
             } else if ((WindowPtr)ev.message == s_win) {
                 BeginUpdate(s_win);
@@ -1645,9 +1917,18 @@ static void show_about_dialog(void)
             short part = FindWindow(ev.where, &hit);
             if (hit == dlg && part == inContent) {
                 Point local = ev.where;
+                ControlHandle hc = NULL;
+                short cpart;
                 SetPort(dlg);
                 GlobalToLocal(&local);
-                if (PtInRect(local, &dlg->portRect)) {
+                cpart = FindControl(local, dlg, &hc);
+                if (cpart != 0 && hc == ok_btn) {
+                    RGBColor saved_bg;
+                    sw_apply_theme_bg(1, &saved_bg);
+                    cpart = TrackControl(hc, local, NULL);
+                    LabRestoreBackground(&saved_bg);
+                    if (cpart != 0) close_dlg = 1;
+                } else if (!ok_btn && PtInRect(local, &dlg->portRect)) {
                     close_dlg = 1;
                 }
             }
@@ -1854,7 +2135,7 @@ static void handle_content_click(Point local, unsigned short mods, unsigned long
             if (!s_host_enabled || !sw_state_active_const(&s_state)) return;
             s_scroll_prev_val = (int)GetControlValue(s_vscroll);
             s_has_scroll_act_tick = 0;
-            LabThemeBackground(&saved_bg);
+            sw_apply_theme_bg(s_win_active, &saved_bg);
             ctrl_part = TrackControl(hit_ctrl, local, s_scroll_upp);
             if (ctrl_part == inThumb) {
                 /* Handle final thumb delta when running with non-live scrollBarProc fallback. */
@@ -1878,10 +2159,21 @@ static void handle_content_click(Point local, unsigned short mods, unsigned long
             LabRestoreBackground(&saved_bg);
             return;
         }
+        if (hit_ctrl == s_placard || hit_ctrl == s_throbber) {
+            return;
+        }
+        if (hit_ctrl == s_newtab_btn) {
+            if (sw_state_tab_count(&s_state) >= SW_UI_MAX_TABS) return;
+            sw_apply_theme_bg(s_win_active, &saved_bg);
+            ctrl_part = TrackControl(hit_ctrl, local, NULL);
+            LabRestoreBackground(&saved_bg);
+            if (ctrl_part != 0) open_new_tab_url(sw_home_url());
+            return;
+        }
         if (ref >= kCtrlRefToolbarBase && ref < kCtrlRefToolbarBase + SW_TBTN_COUNT) {
             int idx = (int)(ref - kCtrlRefToolbarBase);
             if (!toolbar_button_enabled(idx)) return;
-            LabThemeBackground(&saved_bg);
+            sw_apply_theme_bg(s_win_active, &saved_bg);
             ctrl_part = TrackControl(hit_ctrl, local, NULL);
             LabRestoreBackground(&saved_bg);
             if (ctrl_part != 0) run_toolbar_button(idx);
@@ -2193,6 +2485,16 @@ static void handle_idle(void)
         }
     }
 
+    if (s_throbber && s_throbber_vis && s_win_active && !collapsed &&
+        (now - s_last_throb_tick) >= 6u) {
+        RGBColor saved_bg;
+        s_last_throb_tick = now;
+        SetPort(s_win);
+        sw_apply_theme_bg(s_win_active, &saved_bg);
+        Draw1Control(s_throbber);
+        LabRestoreBackground(&saved_bg);
+    }
+
     if (active_override() == NULL && s_status_override_until != 0u) {
         s_status_override_until = 0u;
         inval_chrome();
@@ -2232,7 +2534,7 @@ int main(void)
     if (!s_win) goto cleanup;
 
     /* Set theme background once at creation (never with doErase=true inside updates). */
-    (void)SetThemeWindowBackground(s_win, 1, false);
+    sw_sync_window_theme_bg();
     sw_compute_layout(ww, wh, &s_layout);
     ensure_viewport_gworld(s_layout.viewport.w, s_layout.viewport.h);
     create_url_te();
@@ -2272,6 +2574,7 @@ int main(void)
         case activateEvt:
             if ((WindowPtr)ev.message == s_win) {
                 s_win_active = !!(ev.modifiers & activeFlag);
+                sw_sync_window_theme_bg();
                 if (s_url_te && s_url_focused) {
                     SetPort(s_win);
                     url_setup_font();
@@ -2285,6 +2588,7 @@ int main(void)
         case osEvt:
             if (((ev.message >> 24) & 0xFFu) == kSuspendResumeMsg) {
                 s_win_active = !!(ev.message & kResumeFlag);
+                sw_sync_window_theme_bg();
                 if (s_url_te && s_url_focused) {
                     SetPort(s_win);
                     url_setup_font();

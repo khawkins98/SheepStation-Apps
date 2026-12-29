@@ -381,10 +381,20 @@ static void test_layout_and_clamp(void)
 
         sw_toolbar_button_rect(&l, SW_TBTN_MUTE, &mute_r);
         sw_url_bar_rect(&l, &url_r);
-        assert(mute_r.w >= 48);
-        assert(mute_r.x + mute_r.w <= l.win_w - 6);
+        assert(mute_r.w == 26 && mute_r.h == 24);
+        assert(mute_r.x + mute_r.w <= l.win_w - 22);
         assert(url_r.w >= 80);
         assert(url_r.x + url_r.w <= mute_r.x - 4);
+        assert(l.growbox.w == 15 && l.growbox.h == 15);
+        assert(l.growbox.x == l.win_w - 15 && l.growbox.y == l.win_h - 15);
+
+        {
+            SwRect th_r;
+            sw_throbber_rect(&l, &th_r);
+            assert(th_r.w == 16 && th_r.h == 16);
+            assert(th_r.x >= mute_r.x + mute_r.w + 4);
+            assert(th_r.x + th_r.w <= l.win_w - 4);
+        }
 
         sw_tab_rect(&l, 4u, 3u, &tr, &cr);
         assert(tr.x + tr.w <= l.win_w);
@@ -431,6 +441,21 @@ static void test_layout_and_clamp(void)
         assert(tr.w >= 60 && cr.w == 11 && cr.h == 11);
         sw_new_tab_rect(&l, 1u, &nr);
         assert(nr.w == 20 && nr.x + nr.w <= l.win_w);
+        sw_new_tab_rect(&l, 0u, &nr);
+        assert(nr.x == 4 && nr.w == 20);
+        sw_new_tab_rect(&l, 3u, &nr);
+        assert(nr.w == 20 && nr.x + nr.w <= l.win_w);
+        sw_new_tab_rect(&l, SW_UI_MAX_TABS, &nr);
+        assert(nr.w == 0 && nr.h == 0);
+        assert(l.growbox.w == 15 && l.growbox.h == 15);
+        assert(l.growbox.x == l.win_w - 15 && l.growbox.y == l.win_h - 15);
+        {
+            SwRect th_r;
+            sw_throbber_rect(&l, &th_r);
+            assert(th_r.w == 16 && th_r.h == 16);
+            assert(th_r.x >= mute_r.x + mute_r.w + 4);
+            assert(th_r.x + th_r.w <= l.win_w - 4);
+        }
         sw_scroll_button_rect(&l, SW_SBTN_DOWN, &sr);
         assert(sr.h >= 12 && sr.y + sr.h <= l.scrollbar.y + l.scrollbar.h);
     }
@@ -445,6 +470,45 @@ static void test_layout_and_clamp(void)
     }
 }
 
+static int rgb_lum(uint32_t rgb)
+{
+    int r = (int)((rgb >> 16) & 0xFFu);
+    int g = (int)((rgb >> 8) & 0xFFu);
+    int b = (int)(rgb & 0xFFu);
+    return (r * 299 + g * 587 + b * 114) / 1000;
+}
+
+static void test_theme_palette(void)
+{
+    SwThemePalette plat_act, plat_ina, onyx_act, onyx_ina;
+
+    /* Platinum (light) */
+    sw_derive_theme_palette(0xDDDDDDu, 0x000000u, 1, &plat_act);
+    sw_derive_theme_palette(0xDDDDDDu, 0x000000u, 0, &plat_ina);
+    assert(plat_act.tab_active == 0xDDDDDDu);
+    assert(rgb_lum(plat_act.trough) < rgb_lum(plat_act.tab_inactive));
+    assert(rgb_lum(plat_act.tab_inactive) < rgb_lum(plat_act.tab_active));
+    assert(rgb_lum(plat_act.hi_edge) > rgb_lum(plat_act.tab_active));
+    assert(rgb_lum(plat_act.lo_edge) < rgb_lum(plat_act.tab_active));
+    assert(rgb_lum(plat_act.separator) < rgb_lum(plat_act.lo_edge));
+    assert(rgb_lum(plat_act.text_active) < rgb_lum(plat_act.text_inactive));
+    assert(rgb_lum(plat_ina.text_inactive) > rgb_lum(plat_act.text_inactive));
+
+    /* Kaleidoscope Onyx (dark) */
+    sw_derive_theme_palette(0x2A2A2Au, 0xEEEEEEu, 1, &onyx_act);
+    sw_derive_theme_palette(0x2A2A2Au, 0xEEEEEEu, 0, &onyx_ina);
+    assert(onyx_act.tab_active == 0x2A2A2Au);
+    assert(rgb_lum(onyx_act.trough) < rgb_lum(onyx_act.tab_inactive));
+    assert(rgb_lum(onyx_act.tab_inactive) < rgb_lum(onyx_act.tab_active));
+    assert(rgb_lum(onyx_act.hi_edge) > rgb_lum(onyx_act.tab_active));
+    /* No harsh pure-white bevels on dark themes. */
+    assert(rgb_lum(onyx_act.hi_edge) < 128);
+    assert(rgb_lum(onyx_act.lo_edge) < rgb_lum(onyx_act.tab_active));
+    assert(rgb_lum(onyx_act.text_active) > rgb_lum(onyx_act.text_inactive));
+    assert(rgb_lum(onyx_act.text_inactive) > rgb_lum(onyx_act.tab_active));
+    assert(rgb_lum(onyx_ina.text_inactive) < rgb_lum(onyx_act.text_inactive));
+}
+
 int main(void)
 {
     test_envelope_layout();
@@ -452,6 +516,7 @@ int main(void)
     test_url_normalizer();
     test_state_and_tabs();
     test_layout_and_clamp();
+    test_theme_palette();
     printf("PASS test_sheepweb\n");
     return 0;
 }
