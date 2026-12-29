@@ -14,7 +14,7 @@ cp apps/PressView/{Enamel.beige,CMakeLists.txt,main.cpp,report.h,Manifest.h} kit
 cp tools/converted.sh "$work/"
 swift "$temp/Tools/classicui2rez.swift" "$work/PressView/Enamel.beige" "$work/PressView/Generated/PressView.r" --header "$work/PressView/Generated/ResourceIDs.h"
 cat apps/PressView/Icons.r >> "$work/PressView/Generated/PressView.r"
-docker run --rm --platform linux/amd64 --network=none -v "$work:/work" -v "$temp:/work/sdk:ro" -w /work "$(cat tools/retro68.lock)" sh -ec '
+docker run --rm --pull=never --platform linux/amd64 --network=none -v "$work:/work" -v "$temp:/work/sdk:ro" -w /work "$(cat tools/retro68.lock)" sh -ec '
  cmake -S PressView -B ppc -DCLASSIC_SWIFT_EXECUTABLE=/work/converted.sh -DCMAKE_TOOLCHAIN_FILE=/Retro68-build/toolchain/powerpc-apple-macos/cmake/retroppc.toolchain.cmake -DCMAKE_BUILD_TYPE=Release
  cmake --build ppc --parallel 3'
 # Catch the SDK's constructor logging even when the linker completes.

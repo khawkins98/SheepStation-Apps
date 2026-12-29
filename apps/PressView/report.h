@@ -163,12 +163,12 @@ struct Report {
     }
     void rescan(){
         FSSpec f{};short ref;LONGINT len=0;
-        LabOptions opts{};LabReply rep{};GrafPtr port;
-        if(NavGetDefaultDialogOptions(&opts.api)){message("Cannot load file dialog.");return;}
-        opts.api.dialogOptionFlags&=~(1UL<<7);
-        LabPString(opts.api.windowTitle,"Open a PressCheck report");
+        NavDialogOptions opts{};LabReply rep{};GrafPtr port;
+        if(NavGetDefaultDialogOptions(&opts)){message("Cannot load file dialog.");return;}
+        opts.dialogOptionFlags&=~kNavAllowMultipleFiles;
+        LabPString(opts.windowTitle,"Open a PressCheck report");
         GetPort(&port);
-        OSErr choice=NavGetFile(nullptr,&rep.api,&opts.api,nullptr,nullptr,nullptr,nullptr,nullptr);
+        OSErr choice=NavGetFile(nullptr,&rep.api,&opts,nullptr,nullptr,nullptr,nullptr,nullptr);
         SetPort(port);
         if(choice)return;
         choice=rep.api.validRecord?LabSelection(&rep,&f):userCanceledErr;

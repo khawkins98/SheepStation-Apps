@@ -4,9 +4,6 @@
 #include "Family.h"
 #include "Selection.h"
 #include <stdio.h>
-extern pascal OSErr GetIconRefFromFile(const FSSpec*,void**,short*);
-extern pascal OSErr ReleaseIconRef(void*);
-extern pascal OSErr PlotIconRef(const Rect*,short,short,UInt32,void*);
 
 enum {Refresh=1,Previous,Next,Switch,Page=6,MaxApps=128,Providers=2,Width=584,Height=351};
 enum {Columns=3,Left=16,Top=55,PitchX=186,PitchY=108,CardW=178,CardH=99};
@@ -14,7 +11,7 @@ typedef struct {
  ProcessSerialNumber psn;
  OSType signature;
  char name[256];
- void *icon;
+ IconRef icon;
 } App;
 static App apps[MaxApps];
 static int count,appCount,selected,clicked=-1;
@@ -146,7 +143,7 @@ static void card(int slot,int x,int y){
   boxFill(x+77,y+26,24,32,FamilyNight);
   boxFill(x+78,y+27,22,30,paper);
   for(int j=0;j<4;j++)boxFill(x+81,y+33+j*5,j==3?11:16,1,FamilySky);
- }else if(!t->app->icon||PlotIconRef(&r,0,0,0,t->app->icon)){
+ }else if(!t->app->icon||PlotIconRef(&r,0,0,kIconServicesNormalUsageFlag,t->app->icon)){
   bevel(x+70,y+28,38,28,platinum,0);
   boxFill(x+73,y+31,32,5,FamilySky);boxFill(x+73,y+37,32,16,paper);
  }

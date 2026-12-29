@@ -1275,27 +1275,10 @@ void sp_state_compute_layout(int screen_w, int screen_h, SpLayout *out)
     out->canvas_h = (out->doc_h > 15) ? (out->doc_h - 15) : out->doc_h;
 }
 
-/* Pure-C11 integer/fixed-point formatters avoid Retro68/newlib PPC32 snprintf
- * quirks with 64-bit integer and floating-point format specifiers in JSON payloads. */
 size_t sp_fmt_u64(char buf[24], uint64_t v)
 {
-    char tmp[24];
-    size_t n = 0;
-    size_t i;
-    if (v == 0) {
-        buf[0] = '0';
-        buf[1] = '\0';
-        return 1;
-    }
-    while (v != 0) {
-        tmp[n++] = (char)('0' + (v % 10u));
-        v /= 10u;
-    }
-    for (i = 0; i < n; ++i) {
-        buf[i] = tmp[n - 1u - i];
-    }
-    buf[n] = '\0';
-    return n;
+    int n = snprintf(buf, 24, "%llu", (unsigned long long)v);
+    return n > 0 ? (size_t)n : 0;
 }
 
 int sp_fmt_fixed(char buf[24], double v, int decimals)

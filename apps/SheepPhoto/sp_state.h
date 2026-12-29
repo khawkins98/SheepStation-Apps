@@ -748,7 +748,7 @@ int sp_ink_clear_if_rev_matches(SpInkDraft *d, uint32_t committed_rev);
 /* Responsive layout for 640x480 and 800x600+ (avoids menu bar & Control Strip). */
 void sp_state_compute_layout(int screen_w, int screen_h, SpLayout *out);
 
-/* Pure-C11 formatters avoiding Retro68/newlib PPC32 snprintf %f/%g/%lld/%llu bugs. */
+/* Decimal wire formatters for JSON payloads. */
 size_t sp_fmt_u64(char buf[24], uint64_t v);
 int sp_fmt_fixed(char buf[24], double v, int decimals);
 

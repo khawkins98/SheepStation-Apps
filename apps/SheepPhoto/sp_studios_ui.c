@@ -12,25 +12,14 @@
 #include <stdlib.h>
 #include <string.h>
 
-extern pascal LONGINT CreateNewWindow(UInt32 windowClass, UInt32 attributes,
-                                      const Rect *contentBounds, WindowPtr *outWindow);
-extern pascal LONGINT SetThemeWindowBackground(WindowPtr inWindow, short inBrush,
-                                               Boolean inUpdate);
-extern pascal LONGINT SetThemeBackground(short inBrush, short inDepth,
-                                         Boolean inColorDev);
-extern pascal LONGINT GetThemeBrushAsColor(short inBrush, short inDepth,
-                                           Boolean inColorDev, RGBColor *outColor);
-extern pascal OSErr SetControlData(ControlHandle inControl, short inPart,
-                                   OSType inTagName, Size inSize, const void *inData);
-
 static void apply_theme_bg_color(unsigned long bg)
 {
     RGBColor bg_rgb;
-    if (SetThemeBackground(1 /* kThemeBrushDialogBackgroundActive */, 32, true) == 0) {
+    if (SetThemeBackground(kThemeBrushDialogBackgroundActive, 32, true) == 0) {
         ForeColor(blackColor);
         return;
     }
-    if (GetThemeBrushAsColor(1, 32, true, &bg_rgb) != 0) {
+    if (GetThemeBrushAsColor(kThemeBrushDialogBackgroundActive, 32, true, &bg_rgb) != 0) {
         bg_rgb.red   = (unsigned short)(((bg >> 16) & 0xFFu) * 257u);
         bg_rgb.green = (unsigned short)(((bg >> 8) & 0xFFu) * 257u);
         bg_rgb.blue  = (unsigned short)((bg & 0xFFu) * 257u);
@@ -130,7 +119,7 @@ static ControlHandle make_popup_ctrl(WindowPtr win, const Rect *r, short menu_id
     ctrl = NewControl(win, r, (ConstStr255Param)"\000", true,
                       0, menu_id, 0, kCtrlPopupButton, ref);
     if (ctrl && mh) {
-        (void)SetControlData(ctrl, 0, 'mhan', sizeof(MenuHandle), &mh);
+        (void)SetControlData(ctrl, 0, 'mhan', sizeof(MenuHandle), (Ptr)&mh);
         SetControlMaximum(ctrl, (short)item_count);
         SetControlValue(ctrl, (short)(clamp_int(sel_0based, 0, item_count - 1) + 1));
     }
@@ -431,7 +420,7 @@ int sp_studios_ui_new_doc_mac(SpNewDocModel *m, SpAppState *st,
     }
     LabPString(t, "New Document");
     SetWTitle(s_nd_ui.win, t);
-    (void)SetThemeWindowBackground(s_nd_ui.win, 1, true);
+    (void)SetThemeWindowBackground(s_nd_ui.win, kThemeBrushDialogBackgroundActive, true);
     SetPort(s_nd_ui.win);
 
     s_nd_ui.m_preset = make_popup_menu(SP_STUDIOS_POPUP_NEWDOC_PRESET, presets, SP_NEWDOC_PRESET_COUNT);
@@ -459,7 +448,7 @@ int sp_studios_ui_new_doc_mac(SpNewDocModel *m, SpAppState *st,
     SetRect(&cr, 280, 232, 344, 254);
     s_nd_ui.btn_ok = NewControl(s_nd_ui.win, &cr, t, true, 0, 0, 1, kCtrlPushButton, 11);
     if (s_nd_ui.btn_ok) {
-        (void)SetControlData(s_nd_ui.btn_ok, 0, kDefaultBtnTag, sizeof(Boolean), &is_def);
+        (void)SetControlData(s_nd_ui.btn_ok, 0, kDefaultBtnTag, sizeof(Boolean), (Ptr)&is_def);
     }
 
     s_nd_ui.te_name = create_single_line_te(88, 44, 256, 20);
@@ -741,7 +730,7 @@ int sp_studios_ui_image_size_mac(SpImageSizeModel *m, SpAppState *st,
     }
     LabPString(t, "Image Size");
     SetWTitle(s_is_ui.win, t);
-    (void)SetThemeWindowBackground(s_is_ui.win, 1, true);
+    (void)SetThemeWindowBackground(s_is_ui.win, kThemeBrushDialogBackgroundActive, true);
     SetPort(s_is_ui.win);
 
     LabPString(t, "Constrain Proportions");
@@ -762,7 +751,7 @@ int sp_studios_ui_image_size_mac(SpImageSizeModel *m, SpAppState *st,
     SetRect(&cr, 264, 202, 328, 224);
     s_is_ui.btn_ok = NewControl(s_is_ui.win, &cr, t, true, 0, 0, 1, kCtrlPushButton, 11);
     if (s_is_ui.btn_ok) {
-        (void)SetControlData(s_is_ui.btn_ok, 0, kDefaultBtnTag, sizeof(Boolean), &is_def);
+        (void)SetControlData(s_is_ui.btn_ok, 0, kDefaultBtnTag, sizeof(Boolean), (Ptr)&is_def);
     }
 
     s_is_ui.te_w = create_single_line_te(84, 56, 92, 20);
@@ -972,7 +961,7 @@ int sp_studios_ui_export_mac(SpExportModel *m, SpAppState *st,
     }
     LabPString(t, "Export / Save for Web");
     SetWTitle(s_ex_ui.win, t);
-    (void)SetThemeWindowBackground(s_ex_ui.win, 1, true);
+    (void)SetThemeWindowBackground(s_ex_ui.win, kThemeBrushDialogBackgroundActive, true);
     SetPort(s_ex_ui.win);
 
     s_ex_ui.m_fmt = make_popup_menu(SP_STUDIOS_POPUP_EXPORT_FMT, fmts, SP_EXPORT_COUNT);
@@ -1000,7 +989,7 @@ int sp_studios_ui_export_mac(SpExportModel *m, SpAppState *st,
     SetRect(&cr, 248, 168, 314, 190);
     s_ex_ui.btn_ok = NewControl(s_ex_ui.win, &cr, t, true, 0, 0, 1, kCtrlPushButton, 11);
     if (s_ex_ui.btn_ok) {
-        (void)SetControlData(s_ex_ui.btn_ok, 0, kDefaultBtnTag, sizeof(Boolean), &is_def);
+        (void)SetControlData(s_ex_ui.btn_ok, 0, kDefaultBtnTag, sizeof(Boolean), (Ptr)&is_def);
     }
 
     ex_sync_visibility();
@@ -1183,7 +1172,7 @@ static int run_fill_or_stroke_mac(SpFillStrokeModel *m, int is_stroke,
     }
     LabPString(t, is_stroke ? "Stroke" : "Fill");
     SetWTitle(s_fs_ui.win, t);
-    (void)SetThemeWindowBackground(s_fs_ui.win, 1, true);
+    (void)SetThemeWindowBackground(s_fs_ui.win, kThemeBrushDialogBackgroundActive, true);
     SetPort(s_fs_ui.win);
 
     if (is_stroke) {
@@ -1216,7 +1205,7 @@ static int run_fill_or_stroke_mac(SpFillStrokeModel *m, int is_stroke,
     SetRect(&cr, (short)(win_w - 80), (short)(win_h - 36), (short)(win_w - 16), (short)(win_h - 14));
     {
         ControlHandle ok = NewControl(s_fs_ui.win, &cr, t, true, 0, 0, 1, kCtrlPushButton, 11);
-        if (ok) (void)SetControlData(ok, 0, kDefaultBtnTag, sizeof(Boolean), &is_def);
+        if (ok) (void)SetControlData(ok, 0, kDefaultBtnTag, sizeof(Boolean), (Ptr)&is_def);
     }
 
     ShowWindow(s_fs_ui.win);
@@ -1797,7 +1786,7 @@ int sp_studios_ui_layer_styles_mac(SpLayerEffectsModel *m, uint64_t layer_id,
     }
     LabPString(t, "Layer Styles");
     SetWTitle(s_fx_ui.win, t);
-    (void)SetThemeWindowBackground(s_fx_ui.win, 1, true);
+    (void)SetThemeWindowBackground(s_fx_ui.win, kThemeBrushDialogBackgroundActive, true);
     SetPort(s_fx_ui.win);
 
     s_fx_ui.m_spos    = make_popup_menu(SP_STUDIOS_POPUP_FX_STROKE_POS, kPosLbl, 3);
@@ -1831,7 +1820,7 @@ int sp_studios_ui_layer_styles_mac(SpLayerEffectsModel *m, uint64_t layer_id,
             (short)(s_fx_ui.dst.rects.ok_btn.y + s_fx_ui.dst.rects.ok_btn.h));
     s_fx_ui.btn_ok = NewControl(s_fx_ui.win, &cr, t, true, 0, 0, 1, kCtrlPushButton, 11);
     if (s_fx_ui.btn_ok) {
-        (void)SetControlData(s_fx_ui.btn_ok, 0, kDefaultBtnTag, sizeof(Boolean), &is_def);
+        (void)SetControlData(s_fx_ui.btn_ok, 0, kDefaultBtnTag, sizeof(Boolean), (Ptr)&is_def);
     }
 
     fx_rebuild_body_ctrls();
@@ -2260,7 +2249,7 @@ int sp_studios_ui_liquify_mac(SpLiquifyModel *m, uint64_t layer_id,
     }
     LabPString(t, "Liquify");
     SetWTitle(s_liq_ui.win, t);
-    (void)SetThemeWindowBackground(s_liq_ui.win, 1, true);
+    (void)SetThemeWindowBackground(s_liq_ui.win, kThemeBrushDialogBackgroundActive, true);
     SetPort(s_liq_ui.win);
 
     /* Right brush sliders. */
@@ -2292,7 +2281,7 @@ int sp_studios_ui_liquify_mac(SpLiquifyModel *m, uint64_t layer_id,
             (short)(s_liq_ui.dst.rects.ok_btn.y + s_liq_ui.dst.rects.ok_btn.h));
     s_liq_ui.btn_ok = NewControl(s_liq_ui.win, &cr, t, true, 0, 0, 1, kCtrlPushButton, 11);
     if (s_liq_ui.btn_ok) {
-        (void)SetControlData(s_liq_ui.btn_ok, 0, kDefaultBtnTag, sizeof(Boolean), &is_def);
+        (void)SetControlData(s_liq_ui.btn_ok, 0, kDefaultBtnTag, sizeof(Boolean), (Ptr)&is_def);
     }
 
     if (!s_liq_ui.preview_gw && cb->on_fetch_thumb) {

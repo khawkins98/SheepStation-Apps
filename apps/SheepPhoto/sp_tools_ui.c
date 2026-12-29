@@ -199,23 +199,12 @@ int sp_tools_options_summary(const SpAppState *st, char *out, size_t cap)
 #include "Selection.h"
 #include "sp_dialog.h"
 
-extern pascal LONGINT CreateNewWindow(UInt32 windowClass, UInt32 attributes,
-                                      const Rect *contentBounds, WindowPtr *outWindow);
-extern pascal LONGINT SetThemeWindowBackground(WindowPtr inWindow, short inBrush,
-                                               Boolean inUpdate);
-extern pascal LONGINT SetThemeBackground(short inBrush, short inDepth,
-                                         Boolean inColorDev);
-extern pascal LONGINT GetThemeBrushAsColor(short inBrush, short inDepth,
-                                           Boolean inColorDev, RGBColor *outColor);
-extern pascal OSErr   SetControlData(ControlHandle inControl, short inPart,
-                                     ResType inTagName, LONGINT inSize, const void *inData);
-
 static void theme_bg_apply(void)
 {
     RGBColor tc;
     ForeColor(blackColor);
-    if (SetThemeBackground(1 /* kThemeBrushDialogBackgroundActive */, 32, true) != 0) {
-        if (GetThemeBrushAsColor(1, 32, true, &tc) == 0) {
+    if (SetThemeBackground(kThemeBrushDialogBackgroundActive, 32, true) != 0) {
+        if (GetThemeBrushAsColor(kThemeBrushDialogBackgroundActive, 32, true, &tc) == 0) {
             RGBBackColor(&tc);
         } else {
             tc.red = tc.green = tc.blue = 0xDDDDu;
@@ -679,7 +668,7 @@ static void build_options_controls(void)
     SetRect(&r, 128, 6, 232, 28);
     s_opt_grad = NewControl(s_opts_win, &r, (ConstStr255Param)"\000", false, 0, kOptMenuGrad, 0, SP_CTRL_POPUP_BUTTON, kRefGradShape);
     if (s_opt_grad && s_grad_menu) {
-        (void)SetControlData(s_opt_grad, 0, kOptPopupTag, sizeof(MenuHandle), &s_grad_menu);
+        (void)SetControlData(s_opt_grad, 0, kOptPopupTag, sizeof(MenuHandle), (Ptr)&s_grad_menu);
         SetControlMaximum(s_opt_grad, 5);
         SetControlValue(s_opt_grad, 1);
     }
@@ -703,7 +692,7 @@ static void build_options_controls(void)
     SetRect(&r, 224, 6, 294, 28);
     s_opt_type_wt = NewControl(s_opts_win, &r, (ConstStr255Param)"\000", false, 0, kOptMenuWeight, 0, SP_CTRL_POPUP_BUTTON, kRefTypeWt);
     if (s_opt_type_wt && s_weight_menu) {
-        (void)SetControlData(s_opt_type_wt, 0, kOptPopupTag, sizeof(MenuHandle), &s_weight_menu);
+        (void)SetControlData(s_opt_type_wt, 0, kOptPopupTag, sizeof(MenuHandle), (Ptr)&s_weight_menu);
         SetControlMaximum(s_opt_type_wt, 4);
         SetControlValue(s_opt_type_wt, 1);
     }
@@ -717,7 +706,7 @@ static void build_options_controls(void)
     SetRect(&r, 304, 6, 384, 28);
     s_opt_type_al = NewControl(s_opts_win, &r, (ConstStr255Param)"\000", false, 0, kOptMenuAlign, 0, SP_CTRL_POPUP_BUTTON, kRefTypeAlign);
     if (s_opt_type_al && s_align_menu) {
-        (void)SetControlData(s_opt_type_al, 0, kOptPopupTag, sizeof(MenuHandle), &s_align_menu);
+        (void)SetControlData(s_opt_type_al, 0, kOptPopupTag, sizeof(MenuHandle), (Ptr)&s_align_menu);
         SetControlMaximum(s_opt_type_al, 3);
         SetControlValue(s_opt_type_al, 1);
     }
@@ -768,7 +757,7 @@ int sp_tools_ui_create_mac(const SpLayout *layout)
     }
     LabPString(title, "Tools");
     SetWTitle(s_tools_win, title);
-    (void)SetThemeWindowBackground(s_tools_win, 1, true);
+    (void)SetThemeWindowBackground(s_tools_win, kThemeBrushDialogBackgroundActive, true);
     if (layout->tools_default_vis) ShowWindow(s_tools_win);
 
     s_opts_w = layout->options_w;
@@ -779,7 +768,7 @@ int sp_tools_ui_create_mac(const SpLayout *layout)
     if (CreateNewWindow(kFloatClass, kFloatCloseAttr, &r, &s_opts_win) == 0 && s_opts_win) {
         LabPString(title, "Tool Options");
         SetWTitle(s_opts_win, title);
-        (void)SetThemeWindowBackground(s_opts_win, 1, true);
+        (void)SetThemeWindowBackground(s_opts_win, kThemeBrushDialogBackgroundActive, true);
         build_options_controls();
         if (layout->options_default_vis) ShowWindow(s_opts_win);
     }

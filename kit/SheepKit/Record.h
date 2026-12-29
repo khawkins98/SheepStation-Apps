@@ -51,8 +51,7 @@ static inline OSErr recordFile(const AppleEvent *event,FSSpec *file){
 }
 /* AppleScript may leave the wait cursor after activate. Restore the arrow
    once, after returning to idle, and only in the receiving front process.
-   GetFrontProcess is absent from the pinned Multiversal headers. */
-extern pascal OSErr GetFrontProcess(ProcessSerialNumber *);
+   The generated Process Manager interface supplies GetFrontProcess. */
 static unsigned long cursorStart;
 static int cursorPending;
 static OSErr recordResult(AppleEvent *reply,const char *text){

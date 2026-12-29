@@ -8,12 +8,6 @@
 #include <stdio.h>
 #include <string.h>
 
-/* Appearance Manager exports omitted from the pinned Multiversal headers. */
-extern pascal LONGINT RegisterAppearanceClient(void);
-extern pascal LONGINT UnregisterAppearanceClient(void);
-extern pascal LONGINT SetThemeWindowBackground(WindowPtr inWindow, short inBrush, Boolean inUpdate);
-extern pascal LONGINT DrawThemeEditTextFrame(const Rect *inRect, unsigned long inState);
-extern pascal LONGINT DrawThemeFocusRect(const Rect *inRect, Boolean inHasFocus);
 extern pascal Boolean IsWindowCollapsed(WindowPtr window);
 
 /* Menu IDs. */

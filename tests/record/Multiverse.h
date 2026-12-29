@@ -76,3 +76,5 @@ static WindowPtr frontWindow=&qd;
 #define SetCursor(cursor) ((void)(cursor),++arrow)
 static int sendToSelf(void);
 #define AESend(...) sendToSelf()
+
+OSErr GetFrontProcess(ProcessSerialNumber *);

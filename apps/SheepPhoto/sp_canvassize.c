@@ -186,23 +186,12 @@ int sp_canvassize_encode_exec_json(const SpCanvasSizeModel *m, char *out, size_t
 #include "Platinum.h"
 #include "Selection.h"
 
-extern pascal LONGINT CreateNewWindow(UInt32 windowClass, UInt32 attributes,
-                                      const Rect *contentBounds, WindowPtr *outWindow);
-extern pascal LONGINT SetThemeWindowBackground(WindowPtr inWindow, short inBrush,
-                                               Boolean inUpdate);
-extern pascal LONGINT SetThemeBackground(short inBrush, short inDepth,
-                                         Boolean inColorDev);
-extern pascal LONGINT GetThemeBrushAsColor(short inBrush, short inDepth,
-                                           Boolean inColorDev, RGBColor *outColor);
-extern pascal OSErr   SetControlData(ControlHandle inControl, short inPart,
-                                     ResType inTagName, LONGINT inSize, const void *inData);
-
 static void theme_bg_apply(void)
 {
     RGBColor tc;
     ForeColor(blackColor);
-    if (SetThemeBackground(1 /* kThemeBrushDialogBackgroundActive */, 32, true) != 0) {
-        if (GetThemeBrushAsColor(1, 32, true, &tc) == 0) {
+    if (SetThemeBackground(kThemeBrushDialogBackgroundActive, 32, true) != 0) {
+        if (GetThemeBrushAsColor(kThemeBrushDialogBackgroundActive, 32, true, &tc) == 0) {
             RGBBackColor(&tc);
         } else {
             tc.red = tc.green = tc.blue = 0xDDDDu;
@@ -478,7 +467,7 @@ int sp_canvassize_run_modal(SpCanvasSizeModel *m, SpAppState *st,
     }
     LabPString(t, "Canvas Size");
     SetWTitle(ui.win, t);
-    (void)SetThemeWindowBackground(ui.win, 1, true);
+    (void)SetThemeWindowBackground(ui.win, kThemeBrushDialogBackgroundActive, true);
     SetPort(ui.win);
 
     SetRect(&vr, 78, 76, 150, 92);
@@ -508,7 +497,7 @@ int sp_canvassize_run_modal(SpCanvasSizeModel *m, SpAppState *st,
     ui.pop_ext = NewControl(ui.win, &r, (ConstStr255Param)"\000", true,
                             0, kCsMenuId, 0, SP_CTRL_POPUP_BUTTON, 2);
     if (ui.pop_ext && ui.ext_menu) {
-        (void)SetControlData(ui.pop_ext, 0, kCsPopupTag, sizeof(MenuHandle), &ui.ext_menu);
+        (void)SetControlData(ui.pop_ext, 0, kCsPopupTag, sizeof(MenuHandle), (Ptr)&ui.ext_menu);
         SetControlMaximum(ui.pop_ext, 5);
         SetControlValue(ui.pop_ext, 1);
         /* engine.rs exec_document_canvas_size supports transparent extension only. */
@@ -522,7 +511,7 @@ int sp_canvassize_run_modal(SpCanvasSizeModel *m, SpAppState *st,
     SetRect(&r, 264, 268, 326, 290);
     ui.btn_ok = NewControl(ui.win, &r, t, true, 0, 0, 1, SP_CTRL_PUSH_BUTTON, 11);
     if (ui.btn_ok) {
-        (void)SetControlData(ui.btn_ok, 0, kCsDefaultTag, sizeof(Boolean), &is_def);
+        (void)SetControlData(ui.btn_ok, 0, kCsDefaultTag, sizeof(Boolean), (Ptr)&is_def);
     }
 
     ShowWindow(ui.win);

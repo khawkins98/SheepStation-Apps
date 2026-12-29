@@ -7,12 +7,6 @@
 #include "shui_dock.h"
 #include <stdio.h>
 
-extern pascal LONGINT RegisterAppearanceClient(void);
-extern pascal LONGINT UnregisterAppearanceClient(void);
-extern pascal void    InitFloatingWindows(void);
-extern pascal LONGINT SetThemeWindowBackground(WindowPtr inWindow, short inBrush,
-                                               Boolean inUpdate);
-
 static SpShellConfig s_cfg;
 static SpDocWindow   s_docs[SP_DOCWIN_MAX_DOCS];
 static SpDocWindow  *s_active_doc = NULL;
@@ -607,7 +601,7 @@ int sp_shell_init_mac(const SpShellConfig *cfg, const SpLayout *layout,
         s_doctab_win = NewCWindow(NULL, &br, (ConstStr255Param)"\000", false,
                                   2 /* plainDBox */, (WindowPtr)-1L, false, 0);
         if (s_doctab_win) {
-            (void)SetThemeWindowBackground(s_doctab_win, 1, true);
+            (void)SetThemeWindowBackground(s_doctab_win, kThemeBrushDialogBackgroundActive, true);
         }
         s_taskbar_w = layout->task_bar_w > 0 ? layout->task_bar_w : 380;
         s_taskbar_h = layout->task_bar_h > 0 ? layout->task_bar_h : 24;
@@ -617,7 +611,7 @@ int sp_shell_init_mac(const SpShellConfig *cfg, const SpLayout *layout,
         s_taskbar_win = NewCWindow(NULL, &br, (ConstStr255Param)"\000", false,
                                    2 /* plainDBox */, (WindowPtr)-1L, false, 0);
         if (s_taskbar_win) {
-            (void)SetThemeWindowBackground(s_taskbar_win, 1, true);
+            (void)SetThemeWindowBackground(s_taskbar_win, kThemeBrushDialogBackgroundActive, true);
         }
     }
     ShowWindow(s_active_doc->window);

@@ -11,7 +11,7 @@ static CuePreferences prefs={{'C','u','0','1'},0,{{0}}};
 static int preferenceFile(FSSpec *f,int create){
  short vol;LONGINT dir;Str255 name;FInfo info;
  LabPString(name,"CueSheet Preferences");
- if(FindFolder(-32768,kPreferencesFolderType,create,&vol,&dir))return 0;
+ if(FindFolder(kOnSystemDisk,kPreferencesFolderType,create,&vol,&dir))return 0;
  OSErr e=FSMakeFSSpec(vol,dir,name,f);
  if(e==fnfErr&&create)return !FSpCreate(f,'CuSh','pref',smSystemScript);
  return !e&&!FSpGetFInfo(f,&info)&&info.fdCreator=='CuSh'&&info.fdType=='pref';

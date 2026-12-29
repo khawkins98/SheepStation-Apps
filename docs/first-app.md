@@ -21,7 +21,7 @@ Python 3.10+, hfsutils (`brew install hfsutils` with Homebrew) and Docker
 with linux/amd64 support. Start Docker. Run all commands from the Apps root.
 
 ```sh
-docker pull --platform linux/amd64 "$(cat tools/retro68.lock)"
+make toolchain
 make doctor
 make test
 make first-app

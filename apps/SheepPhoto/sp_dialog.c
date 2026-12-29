@@ -10,28 +10,12 @@
 #include "LabSave.h"
 #include "Platinum.h"
 
-/* Explicit Multiversal prototypes & constants for AppearanceLib / ControlsLib / ColorPickerLib. */
-extern pascal LONGINT CreateNewWindow(UInt32 windowClass, UInt32 attributes,
-                                      const Rect *contentBounds, WindowPtr *outWindow);
-extern pascal LONGINT SetThemeWindowBackground(WindowPtr inWindow, short inBrush,
-                                               Boolean inUpdate);
-extern pascal LONGINT SetThemeBackground(short inBrush, short inDepth,
-                                         Boolean inColorDev);
-extern pascal LONGINT GetThemeBrushAsColor(short inBrush, short inDepth,
-                                           Boolean inColorDev, RGBColor *outColor);
-extern pascal OSErr   SetControlData(ControlHandle inControl, short inPart,
-                                     ResType inTagName, LONGINT inSize, const void *inData);
-extern pascal MenuHandle GetControlPopupMenuHandle(ControlHandle inControl);
-extern pascal void    DrawThemeFocusRect(const Rect *inRect, Boolean inHasFocus);
-extern pascal LONGINT GetThemeTextColor(short inColor, short inDepth,
-                                        Boolean inColorDev, RGBColor *outColor);
-
 static void theme_bg_apply(void)
 {
     RGBColor tc;
     ForeColor(blackColor);
-    if (SetThemeBackground(1 /* kThemeBrushDialogBackgroundActive */, 32, true) != 0) {
-        if (GetThemeBrushAsColor(1, 32, true, &tc) == 0) {
+    if (SetThemeBackground(kThemeBrushDialogBackgroundActive, 32, true) != 0) {
+        if (GetThemeBrushAsColor(kThemeBrushDialogBackgroundActive, 32, true, &tc) == 0) {
             RGBBackColor(&tc);
         } else {
             tc.red = tc.green = tc.blue = 0xDDDDu;
@@ -1136,7 +1120,7 @@ static void dlg_build_controls(SpDlgUi *ui)
                 ui->row_ctrls[i] = NewControl(ui->win, &r, (ConstStr255Param)"\000", true,
                                               0, (short)(900 + i), 0, SP_CTRL_POPUP_BUTTON, (long)(i + 1));
                 if (ui->row_ctrls[i]) {
-                    (void)SetControlData(ui->row_ctrls[i], 0, kPopupMenuTag, sizeof(MenuHandle), &mh);
+                    (void)SetControlData(ui->row_ctrls[i], 0, kPopupMenuTag, sizeof(MenuHandle), (Ptr)&mh);
                     SetControlMaximum(ui->row_ctrls[i], (short)(max_c ? max_c : 1));
                     SetControlValue(ui->row_ctrls[i], (short)((v->choice_idx < (int)max_c ? v->choice_idx : 0) + 1));
                 }
@@ -1175,7 +1159,7 @@ static void dlg_build_controls(SpDlgUi *ui)
     LabPString(title, "OK");
     ui->ok_ctrl = NewControl(ui->win, &r, title, true, 0, 0, 1, SP_CTRL_PUSH_BUTTON, 105);
     if (ui->ok_ctrl) {
-        (void)SetControlData(ui->ok_ctrl, 0, kDefaultButtonTag, sizeof(Boolean), &is_def);
+        (void)SetControlData(ui->ok_ctrl, 0, kDefaultButtonTag, sizeof(Boolean), (Ptr)&is_def);
     }
     theme_bg_pop(&saved_bg);
 }
@@ -1302,7 +1286,7 @@ int sp_dialog_run_modal(SpDialogModel *m, SpAppState *st,
         return 0;
     }
     SetWTitle(ui.win, title);
-    SetThemeWindowBackground(ui.win, 1, true); /* kThemeBrushDialogBackgroundActive */
+    SetThemeWindowBackground(ui.win, kThemeBrushDialogBackgroundActive, true);
     SetRect(&win_bounds, 0, 0, m->width, m->height);
     dlg_build_controls(&ui);
     ShowWindow(ui.win);
@@ -1766,7 +1750,7 @@ int sp_text_dlg_run_modal(SpTextDlgModel *m, SpAppState *st,
     }
     LabPString(t, m->is_edit ? "Edit Text Layer" : "Add Text Layer");
     SetWTitle(ui.win, t);
-    (void)SetThemeWindowBackground(ui.win, 1, true);
+    (void)SetThemeWindowBackground(ui.win, kThemeBrushDialogBackgroundActive, true);
     SetPort(ui.win);
 
     SetRect(&view_r, 18, 42, kTxW - 18, 98);
@@ -1806,7 +1790,7 @@ int sp_text_dlg_run_modal(SpTextDlgModel *m, SpAppState *st,
     SetRect(&r, 74, 141, 210, 163);
     ui.pop_wt = NewControl(ui.win, &r, (ConstStr255Param)"\000", true, 0, 942, 0, SP_CTRL_POPUP_BUTTON, 2);
     if (ui.pop_wt && ui.wt_menu) {
-        (void)SetControlData(ui.pop_wt, 0, kPopupMenuTag, sizeof(MenuHandle), &ui.wt_menu);
+        (void)SetControlData(ui.pop_wt, 0, kPopupMenuTag, sizeof(MenuHandle), (Ptr)&ui.wt_menu);
         SetControlMaximum(ui.pop_wt, 4);
         SetControlValue(ui.pop_wt, (short)weight_to_item(m->weight));
     }
@@ -1821,7 +1805,7 @@ int sp_text_dlg_run_modal(SpTextDlgModel *m, SpAppState *st,
     SetRect(&r, 74, 170, 210, 192);
     ui.pop_al = NewControl(ui.win, &r, (ConstStr255Param)"\000", true, 0, 943, 0, SP_CTRL_POPUP_BUTTON, 3);
     if (ui.pop_al && ui.al_menu) {
-        (void)SetControlData(ui.pop_al, 0, kPopupMenuTag, sizeof(MenuHandle), &ui.al_menu);
+        (void)SetControlData(ui.pop_al, 0, kPopupMenuTag, sizeof(MenuHandle), (Ptr)&ui.al_menu);
         SetControlMaximum(ui.pop_al, 3);
         SetControlValue(ui.pop_al, (short)(m->align + 1));
     }
@@ -1833,7 +1817,7 @@ int sp_text_dlg_run_modal(SpTextDlgModel *m, SpAppState *st,
     SetRect(&r, 276, 218, 330, 240);
     ui.btn_ok = NewControl(ui.win, &r, t, true, 0, 0, 1, SP_CTRL_PUSH_BUTTON, 11);
     if (ui.btn_ok) {
-        (void)SetControlData(ui.btn_ok, 0, kDefaultButtonTag, sizeof(Boolean), &is_def);
+        (void)SetControlData(ui.btn_ok, 0, kDefaultButtonTag, sizeof(Boolean), (Ptr)&is_def);
     }
 
     ShowWindow(ui.win);

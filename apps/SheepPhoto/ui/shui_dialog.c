@@ -1147,32 +1147,12 @@ int shui_dialog_encode_params_json(
 
 #if !defined(SHUI_HOST_TEST)
 
-/* Non-Carbon AppearanceLib / Window / Control exports for Classic OS 9. */
-extern pascal LONGINT CreateNewWindow(
-    UInt32 windowClass,
-    UInt32 attributes,
-    const Rect *contentBounds,
-    WindowPtr *outWindow);
-extern pascal LONGINT SetThemeWindowBackground(
-    WindowPtr inWindow,
-    short inBrush,
-    Boolean inUpdate);
-extern pascal LONGINT SetThemeBackground(
-    short inBrush,
-    short inDepth,
-    Boolean inColorDev);
-extern pascal LONGINT GetThemeBrushAsColor(
-    short inBrush,
-    short inDepth,
-    Boolean inColorDev,
-    RGBColor *outColor);
-
 static void dlg_theme_bg_apply(void)
 {
     RGBColor tc;
     ForeColor(blackColor);
-    if (SetThemeBackground(1 /* ThemeBrush dialog active */, 32, true) != 0) {
-        if (GetThemeBrushAsColor(1, 32, true, &tc) == noErr) {
+    if (SetThemeBackground(kThemeBrushDialogBackgroundActive, 32, true) != 0) {
+        if (GetThemeBrushAsColor(kThemeBrushDialogBackgroundActive, 32, true, &tc) == noErr) {
             RGBBackColor(&tc);
         } else {
             tc.red = tc.green = tc.blue = 0xDDDDu;
@@ -1192,12 +1172,6 @@ static void dlg_theme_bg_pop(RGBColor *saved_bg)
     RGBBackColor(saved_bg);
     ForeColor(blackColor);
 }
-extern pascal OSErr SetControlData(
-    ControlHandle inControl,
-    short inPart,
-    ResType inTagName,
-    LONGINT inSize,
-    const void *inData);
 
 #define SHUI_DLG_MODAL_CLASS   4u /* kMovableModalWindowClass */
 #define SHUI_DLG_DEFAULT_TAG   'dflt'
@@ -1281,7 +1255,7 @@ void shui_dialog_draw_sections_mac(const ShuiDialogState *st)
     unsigned long base_rgb = SHUI_DCOL_PLATINUM;
     if (!st) return;
 
-    if (GetThemeBrushAsColor(1, 32, true, &tc) == noErr) {
+    if (GetThemeBrushAsColor(kThemeBrushDialogBackgroundActive, 32, true, &tc) == noErr) {
         base_rgb = ((unsigned long)(tc.red >> 8) << 16) |
                    ((unsigned long)(tc.green >> 8) << 8) |
                    (unsigned long)(tc.blue >> 8);
@@ -1344,7 +1318,7 @@ void shui_dialog_draw_sections_mac(const ShuiDialogState *st)
 static unsigned long dlg_theme_bg(void)
 {
     RGBColor tc;
-    if (GetThemeBrushAsColor(1, 32, true, &tc) == noErr) {
+    if (GetThemeBrushAsColor(kThemeBrushDialogBackgroundActive, 32, true, &tc) == noErr) {
         return ((unsigned long)(tc.red >> 8) << 16) |
                ((unsigned long)(tc.green >> 8) << 8) |
                (unsigned long)(tc.blue >> 8);
@@ -1826,7 +1800,7 @@ int shui_color_picker_run_mac(
                           title_mac, sizeof(title_mac));
     dlg_pstr(title_mac, t);
     SetWTitle(win, t);
-    (void)SetThemeWindowBackground(win, 1, true);
+    (void)SetThemeWindowBackground(win, kThemeBrushDialogBackgroundActive, true);
     bg_rgb = dlg_theme_bg();
     SetPort(win);
 
@@ -1840,7 +1814,7 @@ int shui_color_picker_run_mac(
                         SHUI_DLG_PUSH_BUTTON, kRefOk);
     if (btn_ok) {
         (void)SetControlData(btn_ok, 0, SHUI_DLG_DEFAULT_TAG,
-                             sizeof(Boolean), &is_def);
+                             sizeof(Boolean), (Ptr)&is_def);
     }
 
     ShowWindow(win);

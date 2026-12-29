@@ -49,7 +49,7 @@ def launch(blob, folder):
         # SharedFileStream may wait for a reader before LaunchAPPL's own
         # application timeout begins. Bound the whole client inside Docker.
         subprocess.run([
-            'docker', 'run', '--rm', '--platform', 'linux/amd64', '--network=none',
+            'docker', 'run', '--rm', '--pull=never', '--platform', 'linux/amd64', '--network=none',
             '-v', f'{folder.resolve()}:/exchange', '-v', f'{app}:/Trial.bin:ro',
             image, 'timeout', '-k', '5', '60', 'LaunchAPPL', '-e', 'shared',
             '--shared-directory', '/exchange', '-t', '45', '/Trial.bin'

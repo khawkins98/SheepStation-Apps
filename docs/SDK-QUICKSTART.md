@@ -24,12 +24,12 @@ an external repository:
 - `contracts/v1.0/`: frozen Hybrid 1.0 specifications (`package-format.md`,
   `guest-protocol.md`, `module-abi.md`), `contracts_v1_0.json`, and all 74
   conformance fixtures.
-- `retro68.lock`: pinned Retro68 Docker toolchain image digest.
+- `retro68.lock`: local image tag pinned to the Retro68 fork source commit.
 - `SDK-MANIFEST.json`: SHA-256 digests and sizes for every file in this SDK.
 
 ## Prerequisites
 
-- Docker with the pinned Retro68 image from `retro68.lock`
+- Git and Docker with linux/amd64 support. Run `bash retro68.sh --build` from the snapshot root to prepare the pinned compiler.
 - Python 3.10+ (standard library only; zero extra pip packages)
 - `openssl` CLI (macOS ships `/usr/bin/openssl`; Homebrew OpenSSL also works)
 - `hfsutils` (`hformat`, `hcopy`, `humount`) when wrapping `.dsk` images

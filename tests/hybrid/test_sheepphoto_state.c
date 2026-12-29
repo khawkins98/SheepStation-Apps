@@ -195,6 +195,12 @@ static void test_layout_and_wire_formatters(void)
     uint8_t rgba[4] = {255, 0, 128, 255};
     float pts[2][3] = {{10.0f, 20.0f, 1.0f}, {15.5f, 25.0f, 0.75f}};
 
+    char decimal[24];
+    assert(sp_fmt_u64(decimal, 0) == 1);
+    assert(strcmp(decimal, "0") == 0);
+    assert(sp_fmt_u64(decimal, UINT64_MAX) == 20);
+    assert(strcmp(decimal, "18446744073709551615") == 0);
+
     sp_state_compute_layout(640, 480, &l640);
     assert(l640.doc_x >= 0 && l640.doc_x + l640.doc_w <= 640);
     assert(l640.doc_y >= 22 && l640.doc_y + l640.doc_h <= 480 - 24);

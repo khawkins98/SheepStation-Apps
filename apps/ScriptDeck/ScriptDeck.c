@@ -5,22 +5,8 @@
 #include "Family.h"
 #include <stdio.h>
 #include <string.h>
-/* Inside Macintosh, Interapplication Communication ch.10. Multiversal omits
-   these declarations; AppleScriptLib supplies the classic CFM entry points. */
-extern pascal ComponentInstance OpenDefaultComponent(OSType, OSType);
-extern pascal OSErr CloseComponent(ComponentInstance);
-extern pascal long OSALoad(ComponentInstance, const AEDesc *, long, long *);
-extern pascal long OSAExecute(ComponentInstance, long, long, long, long *);
-extern pascal long OSADisplay(ComponentInstance, long, DescType, long,
-                              AEDesc *);
-extern pascal long OSADispose(ComponentInstance, long);
-extern pascal long OSACompile(ComponentInstance, const AEDesc *, long, long *);
-extern pascal long OSAStore(ComponentInstance, long, DescType, long, AEDesc *);
-extern pascal long OSASetActiveProc(ComponentInstance, UniversalProcPtr, long);
-extern pascal long OSAScriptError(ComponentInstance, OSType, DescType,
-                                  AEDesc *);
 #include "Workspace.h"
-static pascal OSErr active(long ref) {
+static pascal OSErr active(int32_t ref) {
   EventRecord ev;
   (void)ref;
   history.rows[0].calls++;
@@ -101,18 +87,18 @@ static pascal OSErr takeSource(const AppleEvent *event, AppleEvent *reply, long 
 }
 #include "Dictionary.h"
 static void choose(int dictionary) {
-  LabOptions opts;
+  NavDialogOptions opts;
   LabReply reply;
   GrafPtr port;
   FSSpec file;
   memset(&opts, 0, sizeof opts);
   memset(&reply, 0, sizeof reply);
-  OSErr e = NavGetDefaultDialogOptions(&opts.api);
+  OSErr e = NavGetDefaultDialogOptions(&opts);
   if (!e) {
-    opts.api.dialogOptionFlags &= ~(1UL << 7);
-    LabPString(opts.api.windowTitle, dictionary ? "Read a trusted application dictionary" : "Choose a compiled AppleScript");
+    opts.dialogOptionFlags &= ~kNavAllowMultipleFiles;
+    LabPString(opts.windowTitle, dictionary ? "Read a trusted application dictionary" : "Choose a compiled AppleScript");
     GetPort(&port);
-    e = NavChooseFile(NULL, &reply.api, &opts.api, NULL, NULL, NULL, NULL,
+    e = NavChooseFile(NULL, &reply.api, &opts, NULL, NULL, NULL, NULL,
                       NULL);
     SetPort(port);
     if (!e) {
@@ -201,10 +187,10 @@ static void run(void) {
   char filename[64];
   nameOf(&chosen, filename);
   Report *r = beginReport(&history, filename, chosen.vRefNum, chosen.parID, absent);
-  ComponentInstance c = absent ? NULL : OpenDefaultComponent('osa ', 'ascr');
-  long script = 0, value = 0;
+  ComponentInstance c = absent ? NULL : OpenDefaultComponent(kOSAComponentType, 'ascr');
+  OSAID script = kOSANullScript, value = kOSANullScript;
   AEDesc data = {typeNull, NULL}, text = {typeNull, NULL};
-  UniversalProcPtr cb = NULL;
+  OSAActiveUPP cb = NULL;
   began = TickCount();
   r->error = c ? 0 : -1;
   if (!c)
@@ -216,10 +202,9 @@ static void run(void) {
     r->error = fromEditor ? AECreateDesc(typeChar,source,strlen(source),&data) :
                             loadBytes(chosen, &data);
   if (!r->error)
-    r->error = fromEditor ? OSACompile(c, &data, 0, &script) : OSALoad(c, &data, 0, &script);
+    r->error = fromEditor ? OSACompile(c, &data, kOSAModeNull, &script) : OSALoad(c, &data, kOSAModeNull, &script);
   if (!r->error) {
-    cb = NewRoutineDescriptor((ProcPtr)active, 0x000000E0,
-                              GetCurrentArchitecture());
+    cb = NewOSAActiveUPP(active);
     if (!cb)
       r->error = memFullErr;
     else
@@ -229,45 +214,49 @@ static void run(void) {
     strcpy(status,
            "Running. Command-period stops cooperative script execution.");
     refreshDeck();
-    r->error = OSAExecute(c, script, 0, 0, &value);
+    r->error = OSAExecute(c, script, kOSANullScript, kOSAModeNull, &value);
   }
   if (!r->error)
-    r->error = OSADisplay(c, value, typeChar, 0, &text);
+    r->error = OSADisplay(c, value, typeChar, kOSAModeNull, &text);
   if (!r->error)
     textOf(&text, r->text, sizeof r->text);
-  else if (c && r->error == -1753) {
+  else if (c && r->error == errOSAScriptError) {
     if (fromEditor) {
       r->line = diagnosticLine(c);
       sourceRevision(source,r->revision);
     }
     AEDesc number = {typeNull, NULL};
-    if (!OSAScriptError(c, 'errn', typeSInt32, &number) && number.dataHandle &&
+    if (!OSAScriptError(c, kOSAErrorNumber, typeSInt32, &number) && number.dataHandle &&
         GetHandleSize(number.dataHandle) == 4) {
       HLock(number.dataHandle);
       memcpy(&r->scriptError, *number.dataHandle, 4);
       HUnlock(number.dataHandle);
     }
     AEDisposeDesc(&number);
-    if (!OSAScriptError(c, 'errs', typeChar, &text))
+    if (!OSAScriptError(c, kOSAErrorMessage, typeChar, &text))
       textOf(&text, r->text, sizeof r->text);
   }
   /* Only errOSAScriptError has a valid script diagnostic. Other errors can
      expose a stale component message from an unrelated previous operation. */
-  if (c && r->error && r->error != -1753)
+  if (c && r->error && r->error != errOSAScriptError)
     snprintf(r->text, sizeof r->text,
              "Compiled input or OSA operation refused (error %ld).", r->error);
   r->elapsed = TickCount() - began;
   history.view = r;
+  int canDisposeCallback = 1;
   if (c) {
-    OSASetActiveProc(c, NULL, 0);
+    OSAError reset = OSASetActiveProc(c, NULL, 0);
     if (value)
       OSADispose(c, value);
     if (script)
       OSADispose(c, script);
-    CloseComponent(c);
+    OSErr closed = CloseComponent(c);
+    canDisposeCallback = !reset || !closed;
   }
-  if (cb)
-    DisposeRoutineDescriptor(cb);
+  /* If both release paths fail, the component may still retain the UPP.
+     Keep it alive for the remaining process lifetime. */
+  if (cb && canDisposeCallback)
+    DisposeOSAActiveUPP(cb);
   AEDisposeDesc(&text);
   AEDisposeDesc(&data);
   snprintf(status, sizeof status,
@@ -313,26 +302,26 @@ static void examples(int workflow) {
       "tell application \"SheepMonitor\"\rset sampleText to monitor status\rend tell\r"
       "tell application \"SheepCommander\"\rset paneText to pane status\rend tell\r"
       "return sampleText & return & paneText"};
-  ComponentInstance c = OpenDefaultComponent('osa ', 'ascr');
-  OSErr e = c ? 0 : -1;
+  ComponentInstance c = OpenDefaultComponent(kOSAComponentType, 'ascr');
+  OSAError e = c ? 0 : -1;
   /* The updater rotates the entire application folder. Resolve Documents
      on each request so a relocated Documents folder is respected. The
-     pinned Multiversal headers omit kOnSystemDisk and kDocumentsFolderType. */
+     folder is selected by the documented Folder Manager constant. */
   Folder workspace = {0};
   short vol;
   LONGINT dir;
-  if (!e) e = FindFolder(-32768, 'docs', true, &vol, &dir);
+  if (!e) e = FindFolder(kOnSystemDisk, kDocumentsFolderType, true, &vol, &dir);
   if (!e) e = childFolder((Folder){vol, dir}, "ScriptDeck", 1, &workspace);
   if (e && c) {
     CloseComponent(c);
-    snprintf(status, sizeof status, "Cannot open Documents:ScriptDeck (error %d).", e);
+    snprintf(status, sizeof status, "Cannot open Documents:ScriptDeck (error %ld).", (long)e);
     refreshDeck();
     return;
   }
   for (int i = 0; !e && i < 12; i++) {
     if ((i==3?1:i==8?2:i==9?3:i==10?4:i==11?5:0)!=workflow) continue;
     AEDesc src = {typeNull, NULL}, data = {typeNull, NULL};
-    long id = 0;
+    OSAID id = kOSANullScript;
     FSSpec file;
     Str255 name;
     LabPString(name, names[i]);
@@ -344,9 +333,9 @@ static void examples(int workflow) {
     if (!e)
       e = AECreateDesc(typeChar, sources[i], strlen(sources[i]), &src);
     if (!e)
-      e = OSACompile(c, &src, 0, &id);
+      e = OSACompile(c, &src, kOSAModeNull, &id);
     if (!e)
-      e = OSAStore(c, id, 'scpt', 0, &data);
+      e = OSAStore(c, id, typeOSAGenericStorage, kOSAModeNull, &data);
     if (!e)
       e = FSpCreate(&file, 'ScD1', 'scpt', smSystemScript);
     if (!e) {
@@ -383,7 +372,7 @@ static void examples(int workflow) {
   if(e==dupFNErr)
     strcpy(status, "Existing script preserved. Choose it in Documents:ScriptDeck.");
   else if(e)
-    snprintf(status, sizeof status, "Could not create %s (error %d).", what,e);
+    snprintf(status, sizeof status, "Could not create %s (error %ld).", what,(long)e);
   else if(selectionFailed)
     snprintf(status,sizeof status,"Created %s. Run disabled. Choose the script again to review it.",what);
   else if(workflow==5)

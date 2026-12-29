@@ -33,6 +33,7 @@ EXPORT_FILES = (
     ("tools/hybrid/sign.py", "tools/hybrid/sign.py"),
     ("tools/hybrid/verify.py", "tools/hybrid/verify.py"),
     ("tools/retro68.lock", "retro68.lock"),
+    ("tools/retro68.sh", "retro68.sh"),
     ("docs/SDK-QUICKSTART.md", "SDK-QUICKSTART.md"),
 )
 

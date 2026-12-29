@@ -2,18 +2,7 @@
 #include "LabKit.h"
 #include "LabSave.h"
 #include <stdio.h>
-/* Non-Carbon AppearanceLib exports omitted from this Multiversal SDK.
-   ControlDefinitions.h specifies version 0, icon suite 0 and a Str255. */
-typedef struct {short version,icon;Str255 name;} TabInfo;
-_Static_assert(sizeof(TabInfo)==260,"ControlTabInfoRec layout");
-extern pascal OSErr SetControlData(ControlHandle,short,ResType,LONGINT,const void*);
-extern pascal LONGINT SetThemeWindowBackground(WindowPtr,short,Boolean);
-extern pascal LONGINT SetThemeBackground(short,short,Boolean);
-extern pascal LONGINT RegisterAppearanceClient(void);
-extern pascal LONGINT UnregisterAppearanceClient(void);
-extern pascal LONGINT GetThemeBrushAsColor(short,short,Boolean,RGBColor*);
-extern pascal LONGINT GetThemeTextColor(short,short,Boolean,RGBColor*);
-enum { tabProc=128, capacity=32 };
+enum { tabProc=kControlTabLargeProc, capacity=32 };
 typedef struct {int id,proc,enabled;ControlHandle h;} Binding;
 static Binding controls[capacity];
 static int count,done,registered,windowActive;
@@ -55,28 +44,24 @@ static pascal OSErr receive(const AppleEvent *a,AppleEvent *b,long mode){
  if(mode)done=1;
  return noErr;
 }
-extern pascal LONGINT DrawThemeEditTextFrame(const Rect *,unsigned long);
-extern pascal LONGINT DrawThemeFocusRect(const Rect *,Boolean);
 void LabFieldFrame(int x,int y,int width,int height,int focused){
  Rect r;SetRect(&r,x,y,x+width,y+height);
  int active=windowActive&&LabDocumentFront();
  ForeColor(blackColor);BackColor(whiteColor);EraseRect(&r);
- if(DrawThemeEditTextFrame(&r,active?1:0))FrameRect(&r);
+ if(DrawThemeEditTextFrame(&r,active?kThemeStateActive:kThemeStateInactive))FrameRect(&r);
  if(active&&focused){InsetRect(&r,-2,-2);DrawThemeFocusRect(&r,true);}
 }
 #ifdef LAB_DOCUMENT
 int LabAskSave(const char *title){
- /* Navigation.h constants omitted by Multiversal. Unknown replies and
-    dialog failures must never authorize abandoning a document. */
- enum { closingDocument=1, saveFirst=1, abandonEdits=3 };
- LabOptions opt={0};GrafPtr port;UInt32 reply=0;
- if(NavGetDefaultDialogOptions(&opt.api))return LabKeepEditing;
- LabPString(opt.api.savedFileName,title);
+ /* Unknown replies and dialog failures must never authorize discarding edits. */
+ NavDialogOptions opt={0};GrafPtr port;NavAskSaveChangesResult reply=0;
+ if(NavGetDefaultDialogOptions(&opt))return LabKeepEditing;
+ LabPString(opt.savedFileName,title);
  GetPort(&port);
- OSErr e=NavAskSaveChanges(&opt.api,closingDocument,&reply,NULL,NULL);
+ OSErr e=NavAskSaveChanges(&opt,kNavSaveChangesClosingDocument,&reply,NULL,NULL);
  SetPort(port);
  if(e)return LabKeepEditing;
- return reply==saveFirst?LabSaveFirst:reply==abandonEdits?LabDontSave:LabKeepEditing;
+ return reply==kNavAskSaveChangesSave?LabSaveFirst:reply==kNavAskSaveChangesDontSave?LabDontSave:LabKeepEditing;
 }
 #endif
 static Binding *lookup(int id){
@@ -88,19 +73,19 @@ static unsigned long rgb(RGBColor c){
 }
 unsigned long LabSurface(void){
  RGBColor c;
- return GetThemeBrushAsColor(1,32,true,&c)?0xdddddd:rgb(c);
+ return GetThemeBrushAsColor(kThemeBrushDialogBackgroundActive,32,true,&c)?0xdddddd:rgb(c);
 }
 unsigned long LabText(void){
  RGBColor c;
- return GetThemeTextColor(1,32,true,&c)?0x161616:rgb(c);
+ return GetThemeTextColor(kThemeTextColorDialogActive,32,true,&c)?0x161616:rgb(c);
 }
 void LabThemeBackground(RGBColor *saved){
  if(saved)GetBackColor(saved);
  /* kThemeBrushDialogBackgroundActive is 1; SetThemeWindowBackground leaves
     the port's bkColor at whiteColor, which CDEFs use to erase bounds. */
- if(SetThemeBackground(1,32,true)){
+ if(SetThemeBackground(kThemeBrushDialogBackgroundActive,32,true)){
   RGBColor c;
-  if(GetThemeBrushAsColor(1,32,true,&c))c.red=c.green=c.blue=0xdddd;
+  if(GetThemeBrushAsColor(kThemeBrushDialogBackgroundActive,32,true,&c))c.red=c.green=c.blue=0xdddd;
   RGBBackColor(&c);
  }
  ForeColor(blackColor);
@@ -169,12 +154,11 @@ int LabBeginSized(const char *title,short *width,short *height,short smallW,shor
  /* Initialize the floating layer before the first document joins the
     window list. Otherwise selecting it can bury a precreated palette. */
  /* OSStatus is a signed 32-bit result in this pinned interface. */
- extern pascal LONGINT InitFloatingWindows(void);
  InitFloatingWindows();
 #endif
  window=NewCWindow(NULL,&r,s,false,noGrowDocProc,(WindowPtr)-1L,true,0);
  if(!window)return 0;
- SetThemeWindowBackground(window,1,true);
+ SetThemeWindowBackground(window,kThemeBrushDialogBackgroundActive,true);
  SetPort(window);
  handler=NewAEEventHandlerUPP(receive);
  if(handler){
@@ -203,8 +187,8 @@ int LabTabs(int id,const char **labels,int n,int x,int y,int w,int h){
  if(!c)return 0;
  SetControlMaximum(c,n);
  for(int i=0;i<n;i++){
-  TabInfo t={0};LabPString(t.name,labels[i]);
-  if(SetControlData(c,i+1,'tabi',sizeof(t),&t)){
+  ControlTabInfoRec t={0};LabPString(t.name,labels[i]);
+  if(SetControlData(c,i+1,kControlTabInfoTag,sizeof(t),(Ptr)&t)){
    DisposeControl(c);count--;return 0;
   }
  }
@@ -392,7 +376,7 @@ void LabRun(LabActions actions){
        Keep the caption paired with the document window's themed surface. */
     if(controls[i].proc==checkBoxProc){
      RGBColor text;
-     if(!GetThemeTextColor(1,32,true,&text))RGBForeColor(&text);
+     if(!GetThemeTextColor(kThemeTextColorDialogActive,32,true,&text))RGBForeColor(&text);
     }
 #endif
     Draw1Control(controls[i].h);

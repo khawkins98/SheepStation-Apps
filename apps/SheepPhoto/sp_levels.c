@@ -358,23 +358,12 @@ int sp_levels_encode_preview_json(const SpLevelsModel *m, char *out, size_t cap)
 #include "LabSave.h"
 #include "Platinum.h"
 
-extern pascal LONGINT CreateNewWindow(UInt32 windowClass, UInt32 attributes,
-                                      const Rect *contentBounds, WindowPtr *outWindow);
-extern pascal LONGINT SetThemeWindowBackground(WindowPtr inWindow, short inBrush,
-                                               Boolean inUpdate);
-extern pascal LONGINT SetThemeBackground(short inBrush, short inDepth,
-                                         Boolean inColorDev);
-extern pascal LONGINT GetThemeBrushAsColor(short inBrush, short inDepth,
-                                           Boolean inColorDev, RGBColor *outColor);
-extern pascal OSErr   SetControlData(ControlHandle inControl, short inPart,
-                                     ResType inTagName, LONGINT inSize, const void *inData);
-
 static void theme_bg_apply(void)
 {
     RGBColor tc;
     ForeColor(blackColor);
-    if (SetThemeBackground(1 /* kThemeBrushDialogBackgroundActive */, 32, true) != 0) {
-        if (GetThemeBrushAsColor(1, 32, true, &tc) == 0) {
+    if (SetThemeBackground(kThemeBrushDialogBackgroundActive, 32, true) != 0) {
+        if (GetThemeBrushAsColor(kThemeBrushDialogBackgroundActive, 32, true, &tc) == 0) {
             RGBBackColor(&tc);
         } else {
             tc.red = tc.green = tc.blue = 0xDDDDu;
@@ -701,7 +690,7 @@ int sp_levels_run_modal(SpLevelsModel *m, SpAppState *st,
     }
     LabPString(t, "Levels");
     SetWTitle(ui.win, t);
-    (void)SetThemeWindowBackground(ui.win, 1, true); /* kThemeBrushDialogBackgroundActive */
+    (void)SetThemeWindowBackground(ui.win, kThemeBrushDialogBackgroundActive, true);
     SetPort(ui.win);
     SetRect(&win_b, 0, 0, kLvW, kLvH);
 
@@ -716,7 +705,7 @@ int sp_levels_run_modal(SpLevelsModel *m, SpAppState *st,
     SetRect(&r, 70, 34, 180, 54);
     ui.ch_popup = NewControl(ui.win, &r, (ConstStr255Param)"\000", true, 0, 940, 0, SP_CTRL_POPUP_BUTTON, 1);
     if (ui.ch_popup && ui.ch_menu) {
-        (void)SetControlData(ui.ch_popup, 0, kLvPopupTag, sizeof(MenuHandle), &ui.ch_menu);
+        (void)SetControlData(ui.ch_popup, 0, kLvPopupTag, sizeof(MenuHandle), (Ptr)&ui.ch_menu);
         SetControlMaximum(ui.ch_popup, 4);
         SetControlValue(ui.ch_popup, 1);
     }
@@ -748,7 +737,7 @@ int sp_levels_run_modal(SpLevelsModel *m, SpAppState *st,
     SetRect(&r, 280, 321, 326, 343);
     ui.btn_ok = NewControl(ui.win, &r, t, true, 0, 0, 1, SP_CTRL_PUSH_BUTTON, 14);
     if (ui.btn_ok) {
-        (void)SetControlData(ui.btn_ok, 0, kLvDefaultTag, sizeof(Boolean), &is_def);
+        (void)SetControlData(ui.btn_ok, 0, kLvDefaultTag, sizeof(Boolean), (Ptr)&is_def);
     }
 
     lv_sync_controls(&ui);

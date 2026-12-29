@@ -1,12 +1,6 @@
 #include <Carbon.h>
 #include <stdio.h>
 #include <string.h>
-/* FSRef is opaque. This executable is only for the 32-bit PPC ABI. */
-typedef struct {UInt32 opaque[20];} ProbeRef;
-extern pascal OSErr FSpMakeFSRef(const FSSpec*,ProbeRef*);
-extern pascal LONGINT FSOpenIterator(const ProbeRef*,UInt32,void**);
-extern pascal LONGINT FSCloseIterator(void*);
-extern pascal LONGINT FSGetCatalogInfoBulk(void*,UInt32,UInt32*,Boolean*,UInt32,void*,ProbeRef*,FSSpec*,void*);
 #ifdef CLASSIC
 #include "LabKit.h"
 #include "Platinum.h"
@@ -29,26 +23,26 @@ int main(void){
 #else
  printf("CarbonProbe / Carbon-linked PowerPC\n");
 #endif
- short vol; LONGINT dir; FSSpec f; ProbeRef r;void *iter=NULL;
+ short vol; LONGINT dir; FSSpec f; FSRef r;FSIterator iter=NULL;
  OSErr e=FindFolder(-32768,'extn',false,&vol,&dir);
  Str255 empty={0};
  if(!e)e=FSMakeFSSpec(vol,dir,empty,&f);
  printf("Extensions folder: %d\n",e);
  if(!e)e=FSpMakeFSRef(&f,&r);
  printf("FSRef: %d\n",e);
- if(!e)e=FSOpenIterator(&r,0,&iter);
+ if(!e)e=FSOpenIterator(&r,kFSIterateFlat,&iter);
  printf("Flat iterator: %d\n",e);
  if(!e){
-  UInt32 count=0,total=0; FSSpec files[16];Boolean changed=false;
+  ItemCount count=0,total=0; FSSpec files[16];Boolean changed=false;
   do{
-   count=0;e=FSGetCatalogInfoBulk(iter,16,&count,&changed,0,NULL,NULL,files,NULL);
+   count=0;e=FSGetCatalogInfoBulk(iter,16,&count,&changed,kFSCatInfoNone,NULL,NULL,files,NULL);
    total+=count;
   }while(!e && count && total<4096 && !changed);
   printf("Bulk entries: %lu, end status %d, changed %d\n",(unsigned long)total,e,changed);
   FSCloseIterator(iter);
  }
 #ifdef CLASSIC
- if(!e || e==-1417){
+ if(!e || e==errFSNoMoreItems){
   CInfoPBRec pb;Str255 leaf;int rows=0;
   do{
    memset(&pb,0,sizeof pb);

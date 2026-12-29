@@ -4,16 +4,13 @@
 #include "PackagePages.h"
 #include "Pager.h"
 
-/* AppearanceLib exports omitted from the pinned Multiversal headers.
-   Keep the checkbox outside the focus ring. Reading a row and choosing
+/* Keep the checkbox outside the focus ring. Reading a row and choosing
    software to install are independent actions. */
-extern pascal LONGINT DrawThemeListBoxFrame(const Rect *, unsigned long);
-extern pascal LONGINT DrawThemeFocusRect(const Rect *, Boolean);
 
 static void packageList(int x,int y,int width,int height){
     Rect frame;
     SetRect(&frame,x,y,x+width,y+height);
-    DrawThemeListBoxFrame(&frame,FrontWindow()==LabWindow());
+    DrawThemeListBoxFrame(&frame,FrontWindow()==LabWindow()?kThemeStateActive:kThemeStateInactive);
     boxFill(x,y,width,height,paper);
 }
 static void packageHeading(int x,int y,int width,const char *title){

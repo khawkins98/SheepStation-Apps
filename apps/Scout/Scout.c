@@ -246,7 +246,7 @@ static void searchDesktop(void)
     /* Finder combines several volumes on its desktop. Scout scans one
        catalog at a time. Never create a directory for a search. */
     Folder dest;
-    OSErr e=FindFolder(-32768,kDesktopFolderType,false,&dest.vol,&dest.id);
+    OSErr e=FindFolder(kOnSystemDisk,kDesktopFolderType,false,&dest.vol,&dest.id);
     if (e) {
         sprintf(statusLine,"Desktop unavailable (%d). Folder unchanged.",e);
         repaint(first);

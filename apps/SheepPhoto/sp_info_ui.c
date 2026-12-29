@@ -80,21 +80,12 @@ void sp_info_format_doc(const SpAppState *st, char *out, size_t cap)
 #include "Platinum.h"
 #include "sp_dialog.h"
 
-extern pascal LONGINT CreateNewWindow(UInt32 windowClass, UInt32 attributes,
-                                      const Rect *contentBounds, WindowPtr *outWindow);
-extern pascal LONGINT SetThemeWindowBackground(WindowPtr inWindow, short inBrush,
-                                               Boolean inUpdate);
-extern pascal LONGINT SetThemeBackground(short inBrush, short inDepth,
-                                         Boolean inColorDev);
-extern pascal LONGINT GetThemeBrushAsColor(short inBrush, short inDepth,
-                                           Boolean inColorDev, RGBColor *outColor);
-
 static void theme_bg_apply(void)
 {
     RGBColor tc;
     ForeColor(blackColor);
-    if (SetThemeBackground(1 /* kThemeBrushDialogBackgroundActive */, 32, true) != 0) {
-        if (GetThemeBrushAsColor(1, 32, true, &tc) == 0) {
+    if (SetThemeBackground(kThemeBrushDialogBackgroundActive, 32, true) != 0) {
+        if (GetThemeBrushAsColor(kThemeBrushDialogBackgroundActive, 32, true, &tc) == 0) {
             RGBBackColor(&tc);
         } else {
             tc.red = tc.green = tc.blue = 0xDDDDu;
@@ -193,7 +184,7 @@ int sp_info_ui_create_mac(const SpLayout *layout)
     }
     LabPString(t, "Navigator & Info");
     SetWTitle(s_info_win, t);
-    (void)SetThemeWindowBackground(s_info_win, 1, true);
+    (void)SetThemeWindowBackground(s_info_win, kThemeBrushDialogBackgroundActive, true);
     SetPort(s_info_win);
 
     SetRect(&r, 10, 108, 146, 126);

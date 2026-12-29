@@ -26,10 +26,6 @@ static char ascii_upper(char c)
 
 #if !defined(SHUI_HOST_TEST)
 
-/* Non-Carbon AppearanceLib exports omitted from this Multiversal SDK. */
-extern pascal LONGINT SetThemeWindowBackground(WindowPtr inWindow, short inBrush, Boolean inUpdate);
-extern pascal LONGINT GetThemeBrushAsColor(short inBrush, short inDepth, Boolean inColorDev, RGBColor *outColor);
-
 #define SHUI_COL_INK      0x172139u
 #define SHUI_COL_PLATINUM 0xDDDDDDu
 #define SHUI_COL_ACTIVE   0xB8C7DCu
@@ -470,9 +466,9 @@ void shui_dock_draw_chrome_mac(
     if (win) {
         /* Pass inUpdate=false: this runs inside BeginUpdate/EndUpdate, where
            inUpdate=true re-invalidates the window and starves windows behind it. */
-        (void)SetThemeWindowBackground(win, 1, false); /* ThemeBrush 1 */
+        (void)SetThemeWindowBackground(win, kThemeBrushDialogBackgroundActive, false); /* ThemeBrush 1 */
     }
-    if (GetThemeBrushAsColor(1, 32, true, &tc) == noErr) {
+    if (GetThemeBrushAsColor(kThemeBrushDialogBackgroundActive, 32, true, &tc) == noErr) {
         base_rgb = ((unsigned long)(tc.red >> 8) << 16) |
                    ((unsigned long)(tc.green >> 8) << 8) |
                    (unsigned long)(tc.blue >> 8);
