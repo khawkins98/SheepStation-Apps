@@ -442,6 +442,63 @@ static void test_stroke_collector(void)
     assert(sc.pts[0][0] == 123.0f && sc.pts[0][1] == 456.0f && sc.pts[0][2] == 1.0f);
 }
 
+static void test_stroke_dirty_view_rect(void)
+{
+    int x0 = 0, y0 = 0, x1 = 0, y1 = 0;
+    float single[1][3] = { { 100.0f, 120.0f, 1.0f } };
+    float multi[3][3] = { { 50.0f, 60.0f, 1.0f }, { 80.0f, 90.0f, 1.0f }, { 70.0f, 40.0f, 1.0f } };
+    float outside[1][3] = { { 500.0f, 500.0f, 1.0f } };
+    float neg_frac[1][3] = { { -1.25f, -0.5f, 1.0f } };
+    float bad_nan[1][3] = { { 0.0f / 0.0f, 10.0f, 1.0f } };
+    float huge_pt[1][3] = { { 1e20f, 10.0f, 1.0f } };
+
+    /* 1. Single dab at 100% zoom, no scroll. */
+    assert(sp_stroke_dirty_view_rect(single, 1u, 20, 0, 0, 100, 352, 320,
+                                     &x0, &y0, &x1, &y1) == 1);
+    assert(x0 == 80 && y0 == 100 && x1 == 121 && y1 == 141);
+
+    /* 2. Multi-point stroke with scroll offset and 200% zoom. */
+    assert(sp_stroke_dirty_view_rect(multi, 3u, 10, 40, 20, 200, 352, 320,
+                                     &x0, &y0, &x1, &y1) == 1);
+    assert(x0 == 0 && x1 == 110);
+    assert(y0 == 12 && y1 == 170);
+
+    /* 3. 50% zoom + viewport clamping on right/bottom edge (exact coords). */
+    assert(sp_stroke_dirty_view_rect(single, 1u, 40, 0, 0, 50, 60, 60,
+                                     &x0, &y0, &x1, &y1) == 1);
+    /* pad=28, dx=[72..129], dy=[92..149], 50% => x=[34..60], y=[44..60]. */
+    assert(x0 == 34 && y0 == 44 && x1 == 60 && y1 == 60);
+
+    /* 4. Zoom <= 0 defaults to 100%, negative scroll clamps to 0, brush_size == 0 uses min pad 8. */
+    assert(sp_stroke_dirty_view_rect(single, 1u, 0, -50, -30, 0, 352, 320,
+                                     &x0, &y0, &x1, &y1) == 1);
+    assert(x0 == 90 && y0 == 110 && x1 == 111 && y1 == 131);
+
+    /* 5. Zoom > 3200 clamps to 3200 without overflow; negative fractions floor properly. */
+    assert(sp_stroke_dirty_view_rect(neg_frac, 1u, 4, 0, 0, 9999, 352, 320,
+                                     &x0, &y0, &x1, &y1) == 1);
+    /* dx=[-12..10] -> vx=[0..322], dy=[-11..11] -> vy=[0..320]. */
+    assert(x0 == 0 && y0 == 0 && x1 == 322 && y1 == 320);
+
+    /* 6. Completely off-screen stroke, huge point, and NaN point return 0 cleanly. */
+    assert(sp_stroke_dirty_view_rect(outside, 1u, 10, 0, 0, 100, 352, 320,
+                                     &x0, &y0, &x1, &y1) == 0);
+    assert(sp_stroke_dirty_view_rect(bad_nan, 1u, 10, 0, 0, 100, 352, 320,
+                                     &x0, &y0, &x1, &y1) == 0);
+    assert(sp_stroke_dirty_view_rect(huge_pt, 1u, 10, 0, 0, 100, 352, 320,
+                                     &x0, &y0, &x1, &y1) == 0);
+
+    /* 7. Invalid args and NULL out-pointers are safe. */
+    assert(sp_stroke_dirty_view_rect(NULL, 1u, 10, 0, 0, 100, 352, 320,
+                                     &x0, &y0, &x1, &y1) == 0);
+    assert(sp_stroke_dirty_view_rect(single, 0u, 10, 0, 0, 100, 352, 320,
+                                     &x0, &y0, &x1, &y1) == 0);
+    assert(sp_stroke_dirty_view_rect(single, 1u, 10, 0, 0, 100, 352, 0,
+                                     &x0, &y0, &x1, &y1) == 0);
+    assert(sp_stroke_dirty_view_rect(single, 1u, 10, 0, 0, 100, 352, 320,
+                                     NULL, NULL, NULL, NULL) == 1);
+}
+
 int main(void)
 {
     test_modal_idle_pause();
@@ -452,6 +509,7 @@ int main(void)
     test_caps_inspect_edit_json_and_swizzle();
     test_stream_kind_for_hfs_type();
     test_stroke_collector();
+    test_stroke_dirty_view_rect();
     printf("test_sheepphoto_state: ALL TESTS PASSED\n");
     return 0;
 }

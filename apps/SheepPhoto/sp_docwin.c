@@ -1562,6 +1562,18 @@ static void draw_canvas_overlays(const SpDocWindow *dw, const SpAppState *st)
     }
 }
 
+int sp_docwin_has_overlays_mac(const SpDocWindow *dw)
+{
+    if (!dw) return 0;
+    if (dw->sel_outline.has_selection || dw->crop.active) return 1;
+    if (dw->is_engine_doc && dw->engine_handle != 0u &&
+        ((dw->engine_handle == s_cur_overlay_handle && (s_cur_overlay || s_cur_gesture)) ||
+         (dw->engine_handle == s_cur_bezier_handle && s_cur_bezier && s_cur_bezier->count > 0))) {
+        return 1;
+    }
+    return 0;
+}
+
 void sp_docwin_draw_overlays_mac(const SpDocWindow *dw, const SpAppState *st)
 {
     GrafPtr saved;
