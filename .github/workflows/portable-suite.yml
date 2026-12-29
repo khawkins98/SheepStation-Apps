@@ -7,6 +7,7 @@ on:
 
 permissions:
   contents: read
+  packages: read
 
 # Group new PR runs together. Retrying an old run must leave the current build alone.
 concurrency:
@@ -23,11 +24,49 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Install HFS tools and build the pinned Retro68 fork
+      - name: Install HFS tools and prepare the pinned Retro68 fork
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GHCR_USER: ${{ github.actor }}
+          REPO_OWNER: ${{ github.repository_owner }}
         run: |
+          set -euo pipefail
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends hfsutils libdigest-sha-perl clang lld
-          make toolchain
+
+          PINNED_IMAGE="$(cat tools/retro68.lock)"
+          if [[ ! "$PINNED_IMAGE" =~ ^sheepstation-retro68:([0-9a-f]{40})$ ]]; then
+            echo "Expected pinned Retro68 image tag in tools/retro68.lock, got: $PINNED_IMAGE" >&2
+            exit 1
+          fi
+          REV="${BASH_REMATCH[1]}"
+          SCRIPT_HASH="$(sha256sum tools/retro68.sh | awk '{print substr($1, 1, 12)}')"
+          OWNER="$(printf '%s' "$REPO_OWNER" | LC_ALL=C tr '[:upper:]' '[:lower:]')"
+          GHCR_REF="ghcr.io/${OWNER}/sheepstation-retro68:${REV}-${SCRIPT_HASH}"
+
+          pulled=0
+          if (
+            trap 'docker logout ghcr.io >/dev/null 2>&1 || true' EXIT INT TERM
+            if [[ -n "$GHCR_TOKEN" ]]; then
+              if ! printf '%s\n' "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USER" --password-stdin >/dev/null 2>&1; then
+                echo "Note: GHCR login failed; trying anonymous pull." >&2
+              fi
+            fi
+            docker pull --platform linux/amd64 "$GHCR_REF"
+          ); then
+            docker tag "$GHCR_REF" "$PINNED_IMAGE"
+            if make check-toolchain; then
+              pulled=1
+            else
+              echo "Pulled image $GHCR_REF failed check-toolchain verification; discarding." >&2
+              docker image rm -f "$PINNED_IMAGE" "$GHCR_REF" >/dev/null 2>&1 || true
+            fi
+          fi
+
+          if [[ "$pulled" -eq 0 ]]; then
+            echo "Prebuilt image $GHCR_REF unavailable; building from source via make toolchain"
+            make toolchain
+          fi
           make doctor
       - name: Exercise commit checks
         run: python3 tools/test-hooks.py

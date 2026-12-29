@@ -1,0 +1,71 @@
+name: Retro68 toolchain image
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'tools/retro68.lock'
+      - 'tools/retro68.sh'
+      - '.github/workflows/retro68-toolchain-image.yml'
+  workflow_dispatch:
+    inputs:
+      force:
+        description: Rebuild and overwrite even if the pinned GHCR tag already exists
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: retro68-toolchain-image
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build and publish pinned Retro68 image to GHCR
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GHCR_USER: ${{ github.actor }}
+          REPO_OWNER: ${{ github.repository_owner }}
+          FORCE_REBUILD: ${{ inputs.force || 'false' }}
+        run: |
+          set -euo pipefail
+          PINNED_IMAGE="$(cat tools/retro68.lock)"
+          if [[ ! "$PINNED_IMAGE" =~ ^sheepstation-retro68:([0-9a-f]{40})$ ]]; then
+            echo "Expected pinned Retro68 image tag in tools/retro68.lock, got: $PINNED_IMAGE" >&2
+            exit 1
+          fi
+          REV="${BASH_REMATCH[1]}"
+          SCRIPT_HASH="$(sha256sum tools/retro68.sh | awk '{print substr($1, 1, 12)}')"
+          OWNER="$(printf '%s' "$REPO_OWNER" | LC_ALL=C tr '[:upper:]' '[:lower:]')"
+          GHCR_REF="ghcr.io/${OWNER}/sheepstation-retro68:${REV}-${SCRIPT_HASH}"
+
+          cleanup_docker_auth() {
+            docker logout ghcr.io >/dev/null 2>&1 || true
+          }
+          trap cleanup_docker_auth EXIT INT TERM
+
+          printf '%s\n' "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USER" --password-stdin
+
+          if [[ "$FORCE_REBUILD" != "true" ]]; then
+            if inspect_err="$(docker manifest inspect "$GHCR_REF" 2>&1 >/dev/null)"; then
+              echo "Pinned image already published: $GHCR_REF"
+              exit 0
+            elif ! printf '%s' "$inspect_err" | grep -qiE 'manifest unknown|not found|name unknown'; then
+              echo "Unexpected error inspecting $GHCR_REF: $inspect_err" >&2
+              exit 1
+            fi
+          fi
+
+          make toolchain
+          docker tag "$PINNED_IMAGE" "$GHCR_REF"
+          docker push "$GHCR_REF"
+          echo "Published $GHCR_REF"
