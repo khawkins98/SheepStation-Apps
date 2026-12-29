@@ -12,7 +12,7 @@ static uint16_t kGuestSettingsStub[] = {
     0x7200,         /* moveq  #0,d1 */
     0x7400,         /* moveq  #0,d2 */
     0x7600,         /* moveq  #0,d3 */
-    0xfe67,         /* M68K_EMUL_OP_DEBUG_STR */
+    kGtHostCallOpcode, /* M68K_EMUL_OP_DEBUG_STR */
     0x508f,         /* addq.l #8,sp */
     0x226f, 0x0010, /* movea.l 16(sp),a1    -> out_regs */
     0x22c0,         /* move.l d0,(a1)+ */

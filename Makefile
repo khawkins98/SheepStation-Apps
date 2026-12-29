@@ -29,6 +29,8 @@ test:
 	python3 tests/compiler_pin.py
 	python3 tests/volume_icons.py
 	python3 -B tests/test_guest_report_capacity.py
+	python3 -B tools/guest_contract.py --check
+	python3 -B tests/test_guest_contract.py
 	python3 -B tests/test_guest_tools_bundle.py
 	python3 -B tests/test_fetch_guest.py
 	python3 -B tests/test_disk_guest.py

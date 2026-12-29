@@ -49,3 +49,17 @@ Its date must equal the entry in SheepStation's `make-guest-tools-disc.py`.
 The bundler stops if the toolchain changes or a program links a library that
 [NOTICE.txt](../guest-tools/NOTICE.txt) does not cover. Review the licences
 before updating either.
+
+## Shared headers
+
+SheepStation owns the headers in [kit/GuestTools](../kit/GuestTools). They hold
+the host signature, the host call opcode and the common Toolbox helpers.
+`make test` checks the copies and looks for duplicated values. Never edit the
+copies. Change them in SheepStation, raise the version there, then sync a commit.
+
+```sh
+python3 tools/guest_contract.py --sync /path/to/SheepStation --commit REVISION
+```
+
+[SheepHybrid](../kit/SheepHybrid) is exported as a standalone SDK, so it keeps
+its own opcode literal. The same check compares it with the shared value.
