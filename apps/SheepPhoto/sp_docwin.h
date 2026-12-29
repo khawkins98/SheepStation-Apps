@@ -261,6 +261,7 @@ void sp_docwin_inval_tile_mac(SpDocWindow *dw, const SpTileReq *req);
 void sp_docwin_inval_status_mac(SpDocWindow *dw);
 void sp_docwin_inval_canvas_mac(SpDocWindow *dw);
 void sp_docwin_paint_mac(SpDocWindow *dw, const SpAppState *st, const char *phase_label);
+int  sp_docwin_has_overlays_mac(const SpDocWindow *dw);
 void sp_docwin_draw_overlays_mac(const SpDocWindow *dw, const SpAppState *st);
 void sp_docwin_draw_marching_ants_mac(const SpDocWindow *dw);
 void sp_docwin_xor_rect_mac(const SpDocWindow *dw, int x0, int y0, int x1, int y1);

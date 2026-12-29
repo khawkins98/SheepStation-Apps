@@ -909,6 +909,14 @@ int sp_wire_fmt_select_single_col(char *out, size_t cap, int x, const char *mode
 int sp_wire_fmt_select_quick(char *out, size_t cap, int size, const char *mode,
                              const float (*pts)[2], size_t point_count);
 
+/* Compute clamped viewport dirty rect for a brush stroke chunk (1 if non-empty). */
+int sp_stroke_dirty_view_rect(const float (*pts)[3], size_t point_count,
+                              int brush_size,
+                              int scroll_x, int scroll_y, int zoom_pct,
+                              int canvas_w, int canvas_h,
+                              int *out_x0, int *out_y0,
+                              int *out_x1, int *out_y1);
+
 /* Guides & Grid (4) */
 int sp_wire_fmt_guide_add(char *out, size_t cap, const char *axis, double pos);
 int sp_wire_fmt_guide_remove(char *out, size_t cap, const char *axis,

@@ -171,6 +171,13 @@ static int             s_pending_sel_refresh = 0;
 static int             s_pending_inspect_refresh = 0;
 static int             s_pending_inspect_slot = -1;
 static uint32_t        s_pending_inspect_handle = 0;
+static uint32_t        s_deferred_inspect_tick = 0u;
+static int             s_deferred_inspect_slot = -1;
+static uint32_t        s_deferred_inspect_handle = 0u;
+static int             s_pending_blit_valid = 0;
+static int             s_pending_blit_full = 0;
+static uint32_t        s_pending_blit_handle = 0u;
+static Rect            s_pending_blit_r;
 static int             s_pending_preview_clear = 0;
 static int             s_pending_preview_slot = -1;
 static uint32_t        s_pending_preview_handle = 0;
@@ -406,7 +413,34 @@ static int ensure_doc_surface(SpDocWindow *dw)
     return 1;
 }
 
-static int pump_doc_surface(SpDocWindow *dw)
+static void note_pending_blit(uint32_t handle, const Rect *dirty_canvas_rect)
+{
+    if (!s_pending_blit_valid || s_pending_blit_handle != handle) {
+        s_pending_blit_valid = 1;
+        s_pending_blit_handle = handle;
+        if (dirty_canvas_rect) {
+            s_pending_blit_full = 0;
+            s_pending_blit_r = *dirty_canvas_rect;
+        } else {
+            s_pending_blit_full = 1;
+        }
+        return;
+    }
+    if (!dirty_canvas_rect) {
+        s_pending_blit_full = 1;
+    } else if (!s_pending_blit_full) {
+        if (dirty_canvas_rect->left < s_pending_blit_r.left)
+            s_pending_blit_r.left = dirty_canvas_rect->left;
+        if (dirty_canvas_rect->top < s_pending_blit_r.top)
+            s_pending_blit_r.top = dirty_canvas_rect->top;
+        if (dirty_canvas_rect->right > s_pending_blit_r.right)
+            s_pending_blit_r.right = dirty_canvas_rect->right;
+        if (dirty_canvas_rect->bottom > s_pending_blit_r.bottom)
+            s_pending_blit_r.bottom = dirty_canvas_rect->bottom;
+    }
+}
+
+static int pump_doc_surface_rect(SpDocWindow *dw, const Rect *dirty_canvas_rect)
 {
     const SheepHybridTransport *tr = SheepHybridMacTransport();
     PixMapHandle pm;
@@ -425,6 +459,7 @@ static int pump_doc_surface(SpDocWindow *dw)
         uint32_t sx = (dw->scroll_x > 0) ? (uint32_t)dw->scroll_x : 0u;
         uint32_t sy = (dw->scroll_y > 0) ? (uint32_t)dw->scroll_y : 0u;
         uint32_t zm = (dw->zoom_pct > 0) ? (uint32_t)dw->zoom_pct : 100u;
+        note_pending_blit(dw->engine_handle, dirty_canvas_rect);
         if (!SheepHybridSurfaceRender(&s_hybrid, tr, dw->engine_handle,
                                       dw->surface_gen, sx, sy, zm, &req_id)) {
             char emsg[SP_STATUS_MAX];
@@ -462,32 +497,84 @@ static int pump_doc_surface(SpDocWindow *dw)
         return 0;
     }
     if (updated) {
-        Rect canvas_rect;
+        Rect src_rect, dst_rect;
         GrafPtr saved_port;
         RgnHandle saved_clip;
+        const Rect *use_rect = dirty_canvas_rect;
         int ro = dw->ruler_offset;
         int cw = (int)dw->surface_canvas.width;
         int ch = (int)dw->surface_canvas.height;
+        int x0 = 0, y0 = 0, x1, y1;
         dw->surface_canvas.last_seq = new_seq;
+        /* Union any earlier unblitted dirty rect whose wait expired before seq bumped. */
+        if (s_pending_blit_valid && s_pending_blit_handle == dw->engine_handle) {
+            if (s_pending_blit_full || !dirty_canvas_rect) {
+                use_rect = NULL;
+            } else {
+                note_pending_blit(dw->engine_handle, dirty_canvas_rect);
+                use_rect = &s_pending_blit_r;
+            }
+        }
         if (cw > dw->canvas_w) cw = dw->canvas_w;
         if (ch > dw->canvas_h) ch = dw->canvas_h;
-        SetRect(&canvas_rect, (short)ro, (short)ro, (short)(ro + cw), (short)(ro + ch));
-        GetPort(&saved_port);
-        SetPort(dw->window);
-        saved_clip = NewRgn();
-        if (saved_clip) {
-            GetClip(saved_clip);
-            ClipRect(&canvas_rect);
+        x1 = cw;
+        y1 = ch;
+        if (use_rect) {
+            if (use_rect->left > x0) x0 = use_rect->left;
+            if (use_rect->top > y0) y0 = use_rect->top;
+            if (use_rect->right < x1) x1 = use_rect->right;
+            if (use_rect->bottom < y1) y1 = use_rect->bottom;
         }
-        (void)SheepHybridCanvasBlit(&dw->surface_canvas, (GrafPtr)dw->window, &canvas_rect);
-        if (saved_clip) {
-            SetClip(saved_clip);
-            DisposeRgn(saved_clip);
+        if (x1 > x0 && y1 > y0) {
+            SetRect(&src_rect, (short)x0, (short)y0, (short)x1, (short)y1);
+            SetRect(&dst_rect, (short)(ro + x0), (short)(ro + y0),
+                    (short)(ro + x1), (short)(ro + y1));
+            GetPort(&saved_port);
+            SetPort(dw->window);
+            saved_clip = NewRgn();
+            if (saved_clip) {
+                GetClip(saved_clip);
+                ClipRect(&dst_rect);
+            }
+            if (use_rect) {
+                PixMapHandle bpm = GetGWorldPixMap(dw->surface_canvas.gworld);
+                if (bpm && LockPixels(bpm)) {
+                    RGBColor sfg, sbg;
+                    GetForeColor(&sfg);
+                    GetBackColor(&sbg);
+                    ForeColor(blackColor);
+                    BackColor(whiteColor);
+                    CopyBits(&((GrafPtr)dw->surface_canvas.gworld)->portBits,
+                             &((GrafPtr)dw->window)->portBits,
+                             &src_rect, &dst_rect, srcCopy, NULL);
+                    RGBForeColor(&sfg);
+                    RGBBackColor(&sbg);
+                    UnlockPixels(bpm);
+                }
+            } else {
+                (void)SheepHybridCanvasBlit(&dw->surface_canvas, (GrafPtr)dw->window, &dst_rect);
+            }
+            if (saved_clip) {
+                SetClip(saved_clip);
+                DisposeRgn(saved_clip);
+            }
+            SetPort(saved_port);
         }
-        SetPort(saved_port);
-        sp_docwin_draw_overlays_mac(dw, &s_state);
+        if (s_pending_blit_valid && s_pending_blit_handle == dw->engine_handle) {
+            s_pending_blit_valid = 0;
+            s_pending_blit_full = 0;
+            s_pending_blit_handle = 0u;
+        }
+        if (!use_rect || sp_docwin_has_overlays_mac(dw)) {
+            sp_docwin_draw_overlays_mac(dw, &s_state);
+        }
     }
     return 1;
+}
+
+static int pump_doc_surface(SpDocWindow *dw)
+{
+    return pump_doc_surface_rect(dw, NULL);
 }
 
 /* --- Mac OS 9 File Manager adapter for sp_journal (preserved intact) --- */
@@ -1117,6 +1204,12 @@ static void clear_pending_submit_flags(int close_new_alloc)
     s_pending_inspect_refresh = 0;
     s_pending_inspect_slot = -1;
     s_pending_inspect_handle = 0u;
+    s_deferred_inspect_tick = 0u;
+    s_deferred_inspect_slot = -1;
+    s_deferred_inspect_handle = 0u;
+    s_pending_blit_valid = 0;
+    s_pending_blit_full = 0;
+    s_pending_blit_handle = 0u;
     s_pending_sel_refresh = 0;
     s_pending_preview_clear = 0;
     s_pending_color_sample = 0;
@@ -1214,6 +1307,12 @@ static int submit_op_for_slot(int slot, uint32_t op, const char *req_data, uint3
             if (dw) sp_docwin_inval_status_mac(dw);
         }
         return 0;
+    }
+    if (handle != 0u && s_deferred_inspect_tick != 0u &&
+        s_deferred_inspect_handle == handle) {
+        s_deferred_inspect_tick = 0u;
+        s_deferred_inspect_slot = -1;
+        s_deferred_inspect_handle = 0u;
     }
     if (op != SP_OP_SCHEMA && !(op == SP_OP_EXEC && handle == 0) && handle == 0) return 0;
 
@@ -2559,7 +2658,9 @@ static void open_about_dialog(void)
                 snprintf(line, sizeof(line), "Engine: PhotoCraft %s (wasm32)",
                          (s_caps_ok && s_caps.photocraft_version[0]) ? s_caps.photocraft_version : "0.24.6");
                 label(20, 84, line);
-                snprintf(line, sizeof(line), "Hybrid ABI 1.0  |  %u commands", cmd_count);
+                snprintf(line, sizeof(line), "%s  |  %u commands",
+                         use_shm_surface() ? "Hybrid ABI 1.1 (SHM)" : "Hybrid ABI 1.0 (tiles)",
+                         cmd_count);
                 label(20, 102, line);
                 label(20, 120, "16 MiB SIZE partition (6 MiB GWorld budget)");
                 ForeColor(blackColor);
@@ -2691,8 +2792,9 @@ static void open_capabilities_dialog(void)
     snprintf(b0, sizeof(b0), "Engine: PhotoCraft %s  (variant: %s)",
              (s_caps_ok && s_caps.photocraft_version[0]) ? s_caps.photocraft_version : "0.24.6",
              (s_caps_ok && s_caps.engine_variant[0]) ? s_caps.engine_variant : "offline");
-    snprintf(b1, sizeof(b1), "Schema commands: %u  (Hybrid ABI 1.0)",
-             (unsigned)s_schema.cmd_count);
+    snprintf(b1, sizeof(b1), "Schema commands: %u  (%s)",
+             (unsigned)s_schema.cmd_count,
+             use_shm_surface() ? "Hybrid ABI 1.1 SHM" : "Hybrid ABI 1.0 tiles");
     if (s_ui_ops_ok) {
         snprintf(b2, sizeof(b2), "ui_ops: m=0x%04X x=0x%04X i=0x%04X t=0x%04X o=0x%04X",
                  (unsigned)s_ui_ops.ui_manifest, (unsigned)s_ui_ops.exec,
@@ -4259,19 +4361,31 @@ static int live_paint_stroke_flush(SpDocWindow *dw, const char *ckey, uint64_t l
     {
         uint32_t pre_seq = dw->surface_canvas.last_seq;
         uint32_t poll_start;
+        Rect dirty_r;
+        const Rect *dirty_ptr = NULL;
+        int dx0, dy0, dx1, dy1;
+        if (sp_stroke_dirty_view_rect(pts, point_count, (int)s_state.brush_size,
+                                      (dw->scroll_x > 0) ? dw->scroll_x : 0,
+                                      (dw->scroll_y > 0) ? dw->scroll_y : 0,
+                                      dw->zoom_pct > 0 ? dw->zoom_pct : 100,
+                                      dw->canvas_w, dw->canvas_h,
+                                      &dx0, &dy0, &dx1, &dy1)) {
+            SetRect(&dirty_r, (short)dx0, (short)dy0, (short)dx1, (short)dy1);
+            dirty_ptr = &dirty_r;
+        }
         dw->surface_dirty = 1;
         /* Submits async SURFACE_RENDER and attempts an immediate acquire. */
-        if (!pump_doc_surface(dw) || dw->surface_dirty) {
+        if (!pump_doc_surface_rect(dw, dirty_ptr) || dw->surface_dirty) {
             /* Render or acquire failed; stop without spinning and retry on idle. */
             return 1;
         }
-        /* Wait briefly for the async worker render to bump hdr->seq and blit it. */
+        /* Wait briefly for the async worker render to bump hdr->seq and blit only the dirty patch. */
         poll_start = (uint32_t)TickCount();
         while (dw->surface_canvas.last_seq == pre_seq &&
                s_hybrid_online &&
                !dw->surface_dirty &&
                (uint32_t)((uint32_t)TickCount() - poll_start) < render_wait_ticks) {
-            if (!pump_doc_surface(dw)) {
+            if (!pump_doc_surface_rect(dw, dirty_ptr)) {
                 break;
             }
         }
@@ -4641,11 +4755,14 @@ static void on_canvas_click(void *user, Point local, unsigned modifiers)
             char ckey[24];
             uint64_t layer_id = s_state.layers[s_state.selected_layer].id;
             int is_eraser = (s_state.active_tool == SP_TOOL_ERASER) ? 1 : 0;
-            float live_pts[16][3];
+            float live_pts[48][3];
             size_t live_n = 0u;
             uint32_t last_flush_ticks = (uint32_t)TickCount();
             int live_ok = 1;
             int did_flush = 0;
+
+            /* Cancel any deferred idle inspect so rapid back-to-back strokes stay instant. */
+            s_deferred_inspect_tick = 0u;
 
             snprintf(ckey, sizeof(ckey), "bs%u", (unsigned)(++s_live_stroke_seq));
             live_pts[0][0] = (float)dx;
@@ -4653,7 +4770,7 @@ static void on_canvas_click(void *user, Point local, unsigned modifiers)
             live_pts[0][2] = 1.0f;
             live_n = 1u;
 
-            if (live_paint_stroke_flush(dw, ckey, layer_id, rgba, is_eraser, live_pts, live_n, 15u)) {
+            if (live_paint_stroke_flush(dw, ckey, layer_id, rgba, is_eraser, live_pts, live_n, 4u)) {
                 did_flush = 1;
                 last_flush_ticks = (uint32_t)TickCount();
             } else {
@@ -4668,7 +4785,7 @@ static void on_canvas_click(void *user, Point local, unsigned modifiers)
                 if (cur.h != prev.h || cur.v != prev.v) {
                     int ndx, ndy;
                     sp_docwin_view_to_doc(dw, cur.h, cur.v, &ndx, &ndy);
-                    if (live_n < 16u) {
+                    if (live_n < 48u) {
                         live_pts[live_n][0] = (float)ndx;
                         live_pts[live_n][1] = (float)ndy;
                         live_pts[live_n][2] = 1.0f;
@@ -4676,9 +4793,10 @@ static void on_canvas_click(void *user, Point local, unsigned modifiers)
                     }
                     prev = cur;
                 }
+                /* Frame-pace at ~30 Hz (2 ticks) or batch cap (32 pts) instead of flushing every 3 px. */
                 if (live_n > 1u &&
-                    (live_n >= 4u || (uint32_t)((uint32_t)TickCount() - last_flush_ticks) >= 2u)) {
-                    if (live_paint_stroke_flush(dw, ckey, layer_id, rgba, is_eraser, live_pts, live_n, 8u)) {
+                    (live_n >= 32u || (uint32_t)((uint32_t)TickCount() - last_flush_ticks) >= 2u)) {
+                    if (live_paint_stroke_flush(dw, ckey, layer_id, rgba, is_eraser, live_pts, live_n, 4u)) {
                         did_flush = 1;
                         /* Carry the last flushed point forward so segments join seamlessly. */
                         live_pts[0][0] = live_pts[live_n - 1u][0];
@@ -4700,7 +4818,7 @@ static void on_canvas_click(void *user, Point local, unsigned modifiers)
                 if (cur.h != prev.h || cur.v != prev.v) {
                     int ndx, ndy;
                     sp_docwin_view_to_doc(dw, cur.h, cur.v, &ndx, &ndy);
-                    if (live_n < 16u) {
+                    if (live_n < 48u) {
                         live_pts[live_n][0] = (float)ndx;
                         live_pts[live_n][1] = (float)ndy;
                         live_pts[live_n][2] = 1.0f;
@@ -4711,7 +4829,7 @@ static void on_canvas_click(void *user, Point local, unsigned modifiers)
             }
 
             if (live_ok && live_n > 1u) {
-                if (live_paint_stroke_flush(dw, ckey, layer_id, rgba, is_eraser, live_pts, live_n, 15u)) {
+                if (live_paint_stroke_flush(dw, ckey, layer_id, rgba, is_eraser, live_pts, live_n, 8u)) {
                     did_flush = 1;
                 }
             }
@@ -4719,12 +4837,15 @@ static void on_canvas_click(void *user, Point local, unsigned modifiers)
             if (did_flush) {
                 (void)sp_state_commit_stroke(&s_state);
                 s_state.dirty = 1;
-                if (s_hybrid_online && s_hybrid.open_ok && s_engine_phase == SP_EP_READY) {
-                    (void)submit_op_for_slot(sp_shell_active_doc_idx_mac(),
-                                             SP_OP_INSPECT, NULL, 0u, NULL, 0);
+                sp_docwin_inval_status_mac(dw);
+                /* Defer full SP_OP_INSPECT until ~400 ms idle pause so rapid strokes never hit "Engine busy". */
+                {
+                    uint32_t due = (uint32_t)TickCount() + 25u;
+                    s_deferred_inspect_tick = (due == 0u) ? 1u : due;
+                    s_deferred_inspect_slot = sp_shell_active_doc_idx_mac();
+                    s_deferred_inspect_handle = dw->engine_handle;
                 }
             }
-            sp_shell_refresh_all_mac();
             return;
         }
 
@@ -6624,6 +6745,18 @@ static unsigned step_engine_idle(void *user)
             s_pending_inspect_handle = 0u;
             if (resolve_live_slot(islot, ih, NULL)) {
                 submit_op_for_slot(islot, SP_OP_INSPECT, NULL, 0, NULL, 0);
+                return 1u;
+            }
+        }
+        if (s_deferred_inspect_tick != 0u &&
+            (int32_t)((uint32_t)TickCount() - s_deferred_inspect_tick) >= 0) {
+            int dslot = s_deferred_inspect_slot;
+            uint32_t dh = s_deferred_inspect_handle;
+            s_deferred_inspect_tick = 0u;
+            s_deferred_inspect_slot = -1;
+            s_deferred_inspect_handle = 0u;
+            if (resolve_live_slot(dslot, dh, NULL)) {
+                submit_op_for_slot(dslot, SP_OP_INSPECT, NULL, 0, NULL, 0);
                 return 1u;
             }
         }

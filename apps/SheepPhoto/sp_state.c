@@ -1,5 +1,6 @@
 #include "sp_state.h"
 
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -4082,6 +4083,82 @@ int sp_wire_fmt_guide_clear(char *out, size_t cap)
     }
     n = snprintf(out, cap, "{\"cmd\":\"guide.clear\",\"params\":{}}");
     return (n > 0 && (size_t)n < cap) ? n : -1;
+}
+
+int sp_stroke_dirty_view_rect(const float (*pts)[3], size_t point_count,
+                              int brush_size,
+                              int scroll_x, int scroll_y, int zoom_pct,
+                              int canvas_w, int canvas_h,
+                              int *out_x0, int *out_y0,
+                              int *out_x1, int *out_y1)
+{
+    double min_x = 0.0, max_x = 0.0, min_y = 0.0, max_y = 0.0;
+    int have_pt = 0;
+    int64_t pad, z, sx, sy, dx0, dy0, dx1, dy1, vx0, vy0, vx1, vy1;
+    size_t i;
+
+    if (!pts || point_count == 0u || canvas_w <= 0 || canvas_h <= 0) {
+        return 0;
+    }
+    for (i = 0u; i < point_count; ++i) {
+        double px = (double)pts[i][0];
+        double py = (double)pts[i][1];
+        if (!isfinite(px) || !isfinite(py)) {
+            continue;
+        }
+        /* Clamp huge finite coordinates safely away from int64 overflow. */
+        if (px < -1048576.0) px = -1048576.0;
+        if (px > 1048576.0) px = 1048576.0;
+        if (py < -1048576.0) py = -1048576.0;
+        if (py > 1048576.0) py = 1048576.0;
+        if (!have_pt) {
+            min_x = max_x = px;
+            min_y = max_y = py;
+            have_pt = 1;
+        } else {
+            if (px < min_x) min_x = px;
+            if (px > max_x) max_x = px;
+            if (py < min_y) min_y = py;
+            if (py > max_y) max_y = py;
+        }
+    }
+    if (!have_pt) {
+        return 0;
+    }
+
+    if (brush_size < 0) brush_size = 0;
+    if (brush_size > 5000) brush_size = 5000;
+    pad = ((int64_t)brush_size / 2) + 8;
+    if (pad < 8) pad = 8;
+
+    dx0 = (int64_t)floor(min_x) - pad;
+    dy0 = (int64_t)floor(min_y) - pad;
+    dx1 = (int64_t)ceil(max_x) + pad + 1;
+    dy1 = (int64_t)ceil(max_y) + pad + 1;
+
+    z = (zoom_pct <= 0) ? 100 : (zoom_pct > 3200 ? 3200 : (int64_t)zoom_pct);
+    sx = (scroll_x > 0) ? (int64_t)scroll_x : 0;
+    sy = (scroll_y > 0) ? (int64_t)scroll_y : 0;
+
+    /* Match engine.rs render_surface scaling: vx = (dx - sx) * z / 100. */
+    vx0 = ((dx0 - sx) * z) / 100 - 2;
+    vy0 = ((dy0 - sy) * z) / 100 - 2;
+    vx1 = ((dx1 - sx) * z + 99) / 100 + 2;
+    vy1 = ((dy1 - sy) * z + 99) / 100 + 2;
+
+    if (vx0 < 0) vx0 = 0;
+    if (vy0 < 0) vy0 = 0;
+    if (vx1 > (int64_t)canvas_w) vx1 = (int64_t)canvas_w;
+    if (vy1 > (int64_t)canvas_h) vy1 = (int64_t)canvas_h;
+    if (vx1 <= vx0 || vy1 <= vy0) {
+        return 0;
+    }
+
+    if (out_x0) *out_x0 = (int)vx0;
+    if (out_y0) *out_y0 = (int)vy0;
+    if (out_x1) *out_x1 = (int)vx1;
+    if (out_y1) *out_y1 = (int)vy1;
+    return 1;
 }
 
 int sp_wire_fmt_grid_set(char *out, size_t cap, int enabled,
