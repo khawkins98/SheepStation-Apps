@@ -80,3 +80,11 @@ if(DEFINED PPC_PROBE_ID)
     add_application(Probe tests/Probe.c TYPE APPL CREATOR SkP1)
     target_compile_definitions(Probe PRIVATE RUN_ID="${PPC_PROBE_ID}")
 endif()
+
+option(BUILD_HARBOR_WATCH "Build the standalone Harbor Watch game" OFF)
+if(BUILD_HARBOR_WATCH)
+    add_application(HarborWatch apps/HarborWatch/HarborWatch.c
+                    apps/HarborWatch/Icons.r kit/SheepKit/Standard.r
+                    TYPE APPL CREATOR HbW1)
+    target_link_libraries(HarborWatch LabKit)
+endif()
