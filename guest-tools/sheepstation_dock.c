@@ -757,11 +757,20 @@ static ControlHandle dock_btn(WindowPtr win, short x, short y, short w, ConstStr
     return NewControl(win, &r, title, true, 0, 0, 1, pushButProc, 0);
 }
 
+/* Bottom centre. The margin keeps the buttons above the Control Strip's usual place, yet leaves
+ * room on a 480-line screen for a full menu above them. A short screen keeps the menu bar clear. */
+static Rect dock_bounds(Rect scr)
+{
+    short x = scr.left + (scr.right - scr.left - kDockWidth) / 2;
+    short y = scr.bottom - kDockHeight - 15;
+    if (x < scr.left + 8) x = scr.left + 8;
+    if (y < scr.top + 44) y = scr.top + 44;
+    return (Rect){y, x, y + kDockHeight, x + kDockWidth};
+}
+
 int main(void)
 {
-    const Rect scr = qd.screenBits.bounds;
     DockUI ui;
-    short x, y;
     Rect bounds;
 
     memset(&ui, 0, sizeof ui);
@@ -772,12 +781,8 @@ int main(void)
     setup_menus();
     refresh_install_flags(&ui);
 
-    x = scr.left + (scr.right - scr.left - kDockWidth) / 2;
-    if (x < scr.left + 8) x = scr.left + 8;
-    y = scr.bottom - kDockHeight - 10;
-    if (y < scr.top + 44) y = scr.top + 44;
-    SetRect(&bounds, x, y, x + kDockWidth, y + kDockHeight);
-
+    /* InitGraf fills in screenBits, so read it only after gt_init_toolbox. */
+    bounds = dock_bounds(qd.screenBits.bounds);
     ui.window = NewCWindow(NULL, &bounds, (ConstStr255Param) "\pSheepStation Dock", false,
                            noGrowDocProc, (WindowPtr)-1L, true, 0);
     if (!ui.window) {

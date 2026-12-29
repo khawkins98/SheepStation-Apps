@@ -33,6 +33,7 @@ test:
 	python3 -B tests/test_guest_contract.py
 	python3 -B tests/test_guest_tools_bundle.py
 	python3 -B tests/test_guest_tools_sources.py
+	python3 -B tests/test_guest_tool_fixes.py
 	python3 -B tests/test_fetch_guest.py
 	python3 -B tests/test_disk_guest.py
 	python3 -B tests/test_cue_guest.py
