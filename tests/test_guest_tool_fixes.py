@@ -46,16 +46,30 @@ int main(void) {
 '''
 ZONE = r'''
 typedef struct { Fract latitude, longitude; union { signed char dlsDelta; SInt32 gmtDelta; } u; } MachineLocation;
-typedef struct { SInt32 gmt_offset_seconds; Boolean dst; char tz_name[64]; } HostTimezone;
+typedef struct { SInt32 gmt_offset_seconds; Boolean dst; char tz_name[64];
+    Boolean has_city; SInt32 latitude_seconds, longitude_seconds; } HostTimezone;
+enum { kMaxGmtOffsetSeconds = 86400, kMaxLatitudeSeconds = 324000, kMaxLongitudeSeconds = 648000 };
 static MachineLocation pram; static int keeps, reads;
 static void WriteLocation(const MachineLocation *l) { if (keeps) pram = *l; }
 static void ReadLocation(MachineLocation *l) { if (reads) *l = pram; }
 /*BODY*/
 static Boolean store(SInt32 offset, Boolean dst, int keep, int read) {
-    HostTimezone tz = {offset, dst, "X"};
+    HostTimezone tz = {offset, dst, "X", true, 175920, 8400}; /* Paris */
     pram = (MachineLocation){0x11111111, 0x22222222, {.gmtDelta = 0}}; keeps = keep; reads = read;
     return store_time_zone(pram, &tz);
 }
+static Boolean store_city(Fract lat, Fract lon, Boolean has_city) {
+    HostTimezone tz = {3600, false, "CET", has_city, 189060, 48240}; /* Berlin */
+    pram = (MachineLocation){lat, lon, {.gmtDelta = 0}}; keeps = reads = 1;
+    return store_time_zone(pram, &tz);
+}
+static HostTimezone got;
+static Boolean parse(const char *city) {
+    char text[512];
+    snprintf(text, sizeof text, "SHEEPSTATION-TIMEZONE/1\rGMT_OFFSET_SECONDS=3600\rDST=0\rTZ_NAME=CET\r%s", city);
+    return parse_host_timezone(text, strlen(text), &got);
+}
+static UInt32 fract(SInt32 seconds) { return (UInt32)fract_from_arc_seconds(seconds); }
 int main(void) {
     CHECK(store(37800, true, 1, 1) && (UInt32)pram.u.gmtDelta == 0x800093A8u);
     CHECK(pram.latitude == 0x11111111 && pram.longitude == 0x22222222);
@@ -64,6 +78,33 @@ int main(void) {
     CHECK(!store(0, true, 0, 1));        /* only daylight saving differs */
     CHECK(!store(3600, false, 1, 0));    /* the read returned nothing */
     CHECK(store(0, false, 0, 1));        /* already set: nothing was lost */
+
+    /* Apple's own values for Berlin and Zurich, from Date & Time's city list. */
+    CHECK(fract(189060) == 0x25585E0E && fract(48240) == 0x09876543);
+    CHECK(fract(170580) == 0x21B1DF62 && fract(30780) == 0x06147AE1);
+    CHECK(fract(0) == 0 && fract(1) == 3314 && fract(-1) == (UInt32)-3314);
+    CHECK(fract(324000) == 0x40000000 && fract(-324000) == 0xC0000000);   /* poles */
+    CHECK(fract(-648000) == 0x80000000 && fract(648000) == 0x80000000);   /* one meridian */
+    CHECK(fract(647999) == 0x7FFFF30E && fract(-647999) == 0x80000CF2);
+
+    CHECK(store_city(0, 0, true) && pram.latitude == 0x25585E0E && pram.longitude == 0x09876543);
+    CHECK(store_city(0, 0, false) && pram.latitude == 0 && pram.longitude == 0);
+    CHECK(store_city(5, 0, true) && pram.latitude == 5 && pram.longitude == 0);  /* never replaced */
+    CHECK(store_city(0, 5, true) && pram.latitude == 0 && pram.longitude == 5);
+
+    CHECK(parse("") && !got.has_city);
+    CHECK(parse("LATITUDE_SECONDS=175920\rLONGITUDE_SECONDS=-8400\r") && got.has_city &&
+          got.latitude_seconds == 175920 && got.longitude_seconds == -8400);
+    CHECK(parse("LATITUDE_SECONDS=-324000\rLONGITUDE_SECONDS=648000\r"));
+    CHECK(!parse("LATITUDE_SECONDS=1\r") && !parse("LONGITUDE_SECONDS=1\r"));
+    CHECK(!parse("LATITUDE_SECONDS=1\rLATITUDE_SECONDS=1\rLONGITUDE_SECONDS=1\r"));
+    CHECK(!parse("LATITUDE_SECONDS=1\rLONGITUDE_SECONDS=1\rLONGITUDE_SECONDS=1\r"));
+    CHECK(!parse("LATITUDE_SECONDS=324001\rLONGITUDE_SECONDS=0\r"));
+    CHECK(!parse("LATITUDE_SECONDS=-324001\rLONGITUDE_SECONDS=0\r"));
+    CHECK(!parse("LATITUDE_SECONDS=0\rLONGITUDE_SECONDS=648001\r"));
+    CHECK(!parse("LATITUDE_SECONDS=0\rLONGITUDE_SECONDS=-648001\r"));
+    CHECK(!parse("LATITUDE_SECONDS=99999999999999999999\rLONGITUDE_SECONDS=0\r"));
+    CHECK(!parse("LATITUDE_SECONDS=\rLONGITUDE_SECONDS=0\r") && !parse("LATITUDE_SECONDS=1.5\rLONGITUDE_SECONDS=0\r"));
     return 0;
 }
 '''
@@ -117,7 +158,8 @@ class Fixes(unittest.TestCase):
 
     def test_set_time_zone_reports_only_a_stored_zone(self):
         text = (SOURCE / "set_time_zone.c").read_text()
-        self.run_c(ZONE, function(text, "store_time_zone"))
+        self.run_c(ZONE, "".join(function(text, name) for name in (
+            "parse_signed_int32", "parse_host_timezone", "fract_from_arc_seconds", "store_time_zone")))
         main = text[text.index("\nint main(void)"):]
         failure = main[main.index("if (!store_time_zone("):main.index("gt_emit_guest_tools_installed(")]
         self.assertIn("return 0;", failure)

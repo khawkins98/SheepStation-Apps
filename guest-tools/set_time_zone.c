@@ -3,8 +3,10 @@
  *
  * Reads the host-generated "Host Time Zone" document beside this application, shows the
  * guest's current MachineLocation GMT offset and DST state alongside the host's, and on
- * explicit user confirmation updates only MachineLocation.u.gmtDelta (preserving latitude
- * and longitude) via WriteLocation. Installs no INITs or background software.
+ * explicit user confirmation updates MachineLocation.u.gmtDelta via WriteLocation. If the file
+ * gives the host zone's reference city and this Mac has no location yet, it also stores that
+ * city: Time Synchronizer calls an offset without a known city "not valid" after a restart.
+ * It never replaces a stored location. Installs no INITs or background software.
  */
 #include "guest_tools_common.h"
 
@@ -32,13 +34,18 @@ extern pascal void ReadLocation(MachineLocation *loc);
 extern pascal void WriteLocation(const MachineLocation *loc);
 
 enum {
-    kMaxGmtOffsetSeconds = 86400
+    kMaxGmtOffsetSeconds = 86400,
+    kMaxLatitudeSeconds = 90 * 3600,
+    kMaxLongitudeSeconds = 180 * 3600
 };
 
 typedef struct {
     SInt32 gmt_offset_seconds;
     Boolean dst;
     char tz_name[64];
+    Boolean has_city;
+    SInt32 latitude_seconds;  /* arc seconds, north positive */
+    SInt32 longitude_seconds; /* arc seconds, east positive */
 } HostTimezone;
 
 typedef struct {
@@ -125,7 +132,7 @@ static void sb_append_gmt_offset(StrBuilder *sb, SInt32 offset_seconds)
     }
 }
 
-static Boolean parse_signed_int32(const char *s, SInt32 *out)
+static Boolean parse_signed_int32(const char *s, long limit, SInt32 *out)
 {
     Boolean neg = false;
     long val = 0;
@@ -140,7 +147,7 @@ static Boolean parse_signed_int32(const char *s, SInt32 *out)
     while (*s != '\0') {
         if (*s < '0' || *s > '9') return false;
         val = val * 10L + (long)(*s - '0');
-        if (val > kMaxGmtOffsetSeconds) return false;
+        if (val > limit) return false;
         s++;
     }
     *out = (SInt32)(neg ? -val : val);
@@ -154,6 +161,8 @@ static Boolean parse_host_timezone(char *buf, size_t len, HostTimezone *out)
     Boolean saw_offset = false;
     Boolean saw_dst = false;
     Boolean saw_tz = false;
+    Boolean saw_lat = false;
+    Boolean saw_lon = false;
 
     memset(out, 0, sizeof *out);
     while (pos < len) {
@@ -181,7 +190,8 @@ static Boolean parse_host_timezone(char *buf, size_t len, HostTimezone *out)
         }
 
         if (strncmp(line, "GMT_OFFSET_SECONDS=", 19) == 0) {
-            if (saw_offset || !parse_signed_int32(line + 19, &out->gmt_offset_seconds))
+            if (saw_offset || !parse_signed_int32(line + 19, kMaxGmtOffsetSeconds,
+                                                  &out->gmt_offset_seconds))
                 return false;
             saw_offset = true;
         } else if (strncmp(line, "DST=", 4) == 0) {
@@ -204,19 +214,51 @@ static Boolean parse_host_timezone(char *buf, size_t len, HostTimezone *out)
             memcpy(out->tz_name, v, vlen);
             out->tz_name[vlen] = '\0';
             saw_tz = true;
+        } else if (strncmp(line, "LATITUDE_SECONDS=", 17) == 0) {
+            if (saw_lat || !parse_signed_int32(line + 17, kMaxLatitudeSeconds, &out->latitude_seconds))
+                return false;
+            saw_lat = true;
+        } else if (strncmp(line, "LONGITUDE_SECONDS=", 18) == 0) {
+            if (saw_lon || !parse_signed_int32(line + 18, kMaxLongitudeSeconds, &out->longitude_seconds))
+                return false;
+            saw_lon = true;
         } else {
             return false;
         }
     }
-    return saw_header && saw_offset && saw_dst && saw_tz;
+    out->has_city = saw_lat && saw_lon;
+    return saw_header && saw_offset && saw_dst && saw_tz && saw_lat == saw_lon;
 }
 
-/* Change only gmtDelta's low 24 bits and the dlsDelta byte, so latitude and longitude survive.
+/* MachineLocation counts angles in units of 90 degrees, as a Fract: 2^30 for each 324000 arc
+ * seconds, or 2^25 for each 10125. This long division is exact and rounds to nearest, without
+ * libgcc's 64-bit one. 180 degrees east becomes the same meridian west: a Fract ends before 2. */
+static Fract fract_from_arc_seconds(SInt32 seconds)
+{
+    UInt32 rest = seconds < 0 ? 0 - (UInt32)seconds : (UInt32)seconds;
+    UInt32 units = rest / 10125;
+    int bit;
+
+    rest %= 10125;
+    for (bit = 0; bit < 25; bit++) {
+        rest *= 2;
+        units = units * 2 + rest / 10125;
+        rest %= 10125;
+    }
+    if (rest * 2 > 10125) units++;
+    return (Fract)(seconds < 0 ? 0 - units : units);
+}
+
+/* A location the Mac already has, such as a city chosen in Date & Time, always stays.
  * WriteLocation reports no error, and a Mac that keeps no PRAM settings drops the write. */
 static Boolean store_time_zone(MachineLocation loc, const HostTimezone *tz)
 {
     MachineLocation saved;
 
+    if (tz->has_city && loc.latitude == 0 && loc.longitude == 0) {
+        loc.latitude = fract_from_arc_seconds(tz->latitude_seconds);
+        loc.longitude = fract_from_arc_seconds(tz->longitude_seconds);
+    }
     loc.u.gmtDelta = (SInt32)((tz->dst ? 0x80000000UL : 0x00000000UL) |
                               (((UInt32)tz->gmt_offset_seconds) & 0x00FFFFFFUL));
     WriteLocation(&loc);
