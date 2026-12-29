@@ -225,6 +225,56 @@ pub(crate) struct LivePreview {
     pub(crate) cached_doc: Arc<Document>,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct SurfaceCacheKey {
+    handle: i32,
+    width: i32,
+    height: i32,
+    scroll_x: i32,
+    scroll_y: i32,
+    zoom_pct: i32,
+    doc_w: u32,
+    doc_h: u32,
+    revision: u64,
+    solo_active: bool,
+}
+
+fn layers_have_nonlocal_effects(layers: &[Layer]) -> bool {
+    for l in layers {
+        if (l.effects.enabled && !l.effects.items.is_empty()) || l.vector_mask.is_some() {
+            return true;
+        }
+        match &l.content {
+            LayerContent::Smart(_) => return true,
+            LayerContent::Group(g) => {
+                if g.frame_stroke.is_some() || layers_have_nonlocal_effects(&g.children) {
+                    return true;
+                }
+            }
+            _ => {}
+        }
+    }
+    false
+}
+
+fn doc_has_nonlocal_effects(doc: &Document) -> bool {
+    layers_have_nonlocal_effects(&doc.layers)
+}
+
+fn union_rect(a: Option<Rect>, b: Rect) -> Rect {
+    match a {
+        None => b,
+        Some(prev) if prev.is_empty() => b,
+        Some(prev) if b.is_empty() => prev,
+        Some(prev) => Rect::new(
+            prev.x0.min(b.x0),
+            prev.y0.min(b.y0),
+            prev.x1.max(b.x1),
+            prev.y1.max(b.y1),
+        ),
+    }
+}
+
 pub(crate) struct Session {
     pub(crate) doc: Arc<Document>,
     pub(crate) active_layer: Option<LayerId>,
@@ -237,6 +287,8 @@ pub(crate) struct Session {
     pub(crate) view_scale: (u32, u32), // (num, den)
     pub(crate) preview: Option<LivePreview>,
     pub(crate) m6: crate::m6::SessionM6,
+    surface_dirty_full: bool,
+    surface_dirty_doc: Option<Rect>,
 }
 
 struct UploadStaging {
@@ -251,6 +303,7 @@ pub struct Engine {
     pub(crate) text_engine: Option<TextEngine>,
     pub(crate) m6: crate::m6::EngineM6,
     surface_buf: Vec<u8>,
+    surface_cache: Option<SurfaceCacheKey>,
 }
 
 impl Default for Engine {
@@ -453,14 +506,21 @@ fn make_session(doc: Document, manifest_scan: ManifestScan) -> Session {
         view_scale: (1, 1),
         preview: None,
         m6: crate::m6::SessionM6::default(),
+        surface_dirty_full: true,
+        surface_dirty_doc: None,
     }
 }
 
-pub(crate) fn record_edit(
+/// Record a document edit. When `in_place_when_coalesced` is true and this edit
+/// coalesces onto an existing undo step, `s.doc` is mutated in place via `Arc::get_mut`
+/// (zero full-document clone). Callers passing `true` must ensure `f` cannot return `Err`
+/// after mutating `doc`.
+pub(crate) fn record_edit_ex(
     s: &mut Session,
     label: &str,
     mutates_tiles: bool,
     coalesce: Option<&str>,
+    in_place_when_coalesced: bool,
     f: impl FnOnce(&mut Document, &mut Option<LayerId>) -> Result<(), i32>,
 ) -> Result<(), i32> {
     let next_rev = s.revision.wrapping_add(1);
@@ -483,27 +543,48 @@ pub(crate) fn record_edit(
         s.undo_evictions += evicted;
     }
 
-    let before = s.doc.clone();
-    let mut next_doc = (*before).clone();
     let mut next_active = s.active_layer;
-    f(&mut next_doc, &mut next_active)?;
-
-    let target = LayerTarget {
-        active: next_active,
-        selected: next_active.into_iter().collect(),
-    };
-    if !should_coalesce {
-        s.history.record(label, before, target);
-    } else {
+    if should_coalesce && in_place_when_coalesced && Arc::strong_count(&s.doc) == 1 {
+        let doc_mut = Arc::get_mut(&mut s.doc).expect("unique Arc checked above");
+        f(doc_mut, &mut next_active)?;
+        let target = LayerTarget {
+            active: next_active,
+            selected: next_active.into_iter().collect(),
+        };
         s.history.set_current_layers(target);
+    } else {
+        let before = s.doc.clone();
+        let mut next_doc = (*before).clone();
+        f(&mut next_doc, &mut next_active)?;
+        let target = LayerTarget {
+            active: next_active,
+            selected: next_active.into_iter().collect(),
+        };
+        if !should_coalesce {
+            s.history.record(label, before, target);
+        } else {
+            s.history.set_current_layers(target);
+        }
+        s.doc = Arc::new(next_doc);
     }
-    s.doc = Arc::new(next_doc);
     s.active_layer = next_active;
     s.last_coalesce = coalesce.map(str::to_string);
     s.preview = None;
     s.m6.clear_modal_previews();
+    s.surface_dirty_full = true;
+    s.surface_dirty_doc = None;
     s.revision = next_rev;
     Ok(())
+}
+
+pub(crate) fn record_edit(
+    s: &mut Session,
+    label: &str,
+    mutates_tiles: bool,
+    coalesce: Option<&str>,
+    f: impl FnOnce(&mut Document, &mut Option<LayerId>) -> Result<(), i32>,
+) -> Result<(), i32> {
+    record_edit_ex(s, label, mutates_tiles, coalesce, false, f)
 }
 
 impl Engine {
@@ -515,6 +596,7 @@ impl Engine {
             text_engine: None,
             m6: crate::m6::EngineM6::default(),
             surface_buf: Vec::new(),
+            surface_cache: None,
         }
     }
 
@@ -540,10 +622,14 @@ impl Engine {
 
     pub fn close(&mut self, handle: i32) -> i32 {
         if self.sessions.remove(&handle).is_some() || self.uploads.remove(&handle).is_some() {
+            if self.surface_cache.is_some_and(|c| c.handle == handle) {
+                self.surface_cache = None;
+            }
             if self.sessions.is_empty() {
                 self.m6.clipboard = None;
                 self.surface_buf.clear();
                 self.surface_buf.shrink_to_fit();
+                self.surface_cache = None;
             }
             0
         } else {
@@ -783,27 +869,23 @@ impl Engine {
         } else {
             zoom_pct.clamp(1, 3200) as i64
         };
-        let s = self.sessions.get(&handle).ok_or(ERR_BAD_HANDLE)?;
+        let s = self.sessions.get_mut(&handle).ok_or(ERR_BAD_HANDLE)?;
+        let solo_active = s.m6.solo_channel != crate::m6::SoloChannel::Rgb;
+        let can_cache = s.preview.is_none() && s.m6.active_preview_doc().is_none() && !solo_active;
         let doc_ref: &Document = s.m6.active_preview_doc().unwrap_or_else(|| match &s.preview {
             Some(prev) => &prev.cached_doc,
             None => &s.doc,
         });
 
-        if self.surface_buf.len() < needed {
-            self.surface_buf
-                .try_reserve(needed - self.surface_buf.len())
-                .map_err(|_| ERR_LIMIT)?;
-        }
-        self.surface_buf.resize(needed, 0);
-        let out = &mut self.surface_buf[..needed];
-        let row_stride = (width as usize) * 4;
-
-        let doc_w = (doc_ref.size.width as i64).min(i32::MAX as i64);
-        let doc_h = (doc_ref.size.height as i64).min(i32::MAX as i64);
+        let doc_w_u32 = doc_ref.size.width;
+        let doc_h_u32 = doc_ref.size.height;
+        let doc_w = (doc_w_u32 as i64).min(i32::MAX as i64);
+        let doc_h = (doc_h_u32 as i64).min(i32::MAX as i64);
         let sx = scroll_x as i64;
         let sy = scroll_y as i64;
         let w_i64 = width as i64;
         let h_i64 = height as i64;
+        let row_stride = (width as usize) * 4;
 
         let raw_x0 = sx;
         let raw_y0 = sy;
@@ -814,12 +896,201 @@ impl Engine {
         let clip_x1 = raw_x1.clamp(0, doc_w);
         let clip_y1 = raw_y1.clamp(0, doc_h);
 
+        // Incremental dirty-rect path: only re-composite the damaged doc patch when
+        // viewport geometry, zoom, scroll, and document dimensions are unchanged.
+        if can_cache && !s.surface_dirty_full && self.surface_buf.len() == needed {
+            if let Some(cache) = self.surface_cache {
+                let same_view = cache.handle == handle
+                    && cache.width == width
+                    && cache.height == height
+                    && cache.scroll_x == scroll_x
+                    && cache.scroll_y == scroll_y
+                    && cache.zoom_pct == zoom as i32
+                    && cache.doc_w == doc_w_u32
+                    && cache.doc_h == doc_h_u32
+                    && !cache.solo_active;
+                if same_view {
+                    if s.surface_dirty_doc.is_none() && cache.revision == s.revision {
+                        return Ok((self.surface_buf.as_ptr(), needed));
+                    }
+                    if let Some(drect) = s.surface_dirty_doc {
+                        let rx0 = (drect.x0 as i64).saturating_sub(1).max(clip_x0);
+                        let ry0 = (drect.y0 as i64).saturating_sub(1).max(clip_y0);
+                        let rx1 = (drect.x1 as i64).saturating_add(1).min(clip_x1);
+                        let ry1 = (drect.y1 as i64).saturating_add(1).min(clip_y1);
+                        if rx1 <= rx0 || ry1 <= ry0 {
+                            s.surface_dirty_doc = None;
+                            self.surface_cache = Some(SurfaceCacheKey {
+                                revision: s.revision,
+                                ..cache
+                            });
+                            return Ok((self.surface_buf.as_ptr(), needed));
+                        }
+                        // Compute exact viewport pixel bounds matching `doc = scroll + (v * 100) / zoom`.
+                        let mut vx_range: Option<(usize, usize)> = None;
+                        let mut vy_range: Option<(usize, usize)> = None;
+                        for vx in 0..w_i64 {
+                            let dx = sx.saturating_add((vx * 100) / zoom);
+                            if dx >= rx0 && dx < rx1 {
+                                let u = vx as usize;
+                                vx_range = Some(match vx_range {
+                                    None => (u, u + 1),
+                                    Some((a, _)) => (a, u + 1),
+                                });
+                            }
+                        }
+                        for vy in 0..h_i64 {
+                            let dy = sy.saturating_add((vy * 100) / zoom);
+                            if dy >= ry0 && dy < ry1 {
+                                let u = vy as usize;
+                                vy_range = Some(match vy_range {
+                                    None => (u, u + 1),
+                                    Some((a, _)) => (a, u + 1),
+                                });
+                            }
+                        }
+                        if let (Some((vx_start, vx_end)), Some((vy_start, vy_end))) =
+                            (vx_range, vy_range)
+                        {
+                            let mut vx_dx = Vec::new();
+                            vx_dx.try_reserve(vx_end - vx_start).map_err(|_| ERR_LIMIT)?;
+                            for vx in vx_start..vx_end {
+                                vx_dx.push(sx.saturating_add(((vx as i64) * 100) / zoom));
+                            }
+                            let out = &mut self.surface_buf[..needed];
+                            let sub_w = (rx1 - rx0) as i32;
+                            let sub_h = (ry1 - ry0) as i32;
+                            let max_band_px: i64 = 1_000_000;
+                            let band_h = ((max_band_px / (sub_w.max(1) as i64))
+                                .clamp(1, sub_h as i64)) as i64;
+                            let mut vy = vy_start as i64;
+                            let vy_end_i64 = vy_end as i64;
+                            while vy < vy_end_i64 {
+                                let dy = sy.saturating_add((vy * 100) / zoom);
+                                let band_y0 = dy.max(ry0);
+                                let band_y1 = band_y0.saturating_add(band_h).min(ry1);
+                                let actual_band_h = (band_y1 - band_y0) as i32;
+                                let buf = render(
+                                    doc_ref,
+                                    Rect::new(rx0 as i32, band_y0 as i32, rx1 as i32, band_y1 as i32),
+                                );
+                                let img = buf.to_rgba8();
+                                let src_row_stride =
+                                    (sub_w as usize).checked_mul(4).ok_or(ERR_ENGINE)?;
+                                let expected_band_bytes = (actual_band_h as usize)
+                                    .checked_mul(src_row_stride)
+                                    .ok_or(ERR_ENGINE)?;
+                                if img.pixels.len() != expected_band_bytes {
+                                    return Err(ERR_ENGINE);
+                                }
+                                while vy < vy_end_i64 {
+                                    let row_dy = sy.saturating_add((vy * 100) / zoom);
+                                    if row_dy < band_y0 || row_dy >= band_y1 {
+                                        break;
+                                    }
+                                    let src_y = (row_dy - band_y0) as usize;
+                                    let Some(src_row_off) = src_y.checked_mul(src_row_stride) else {
+                                        return Err(ERR_ENGINE);
+                                    };
+                                    let dst_row_off = (vy as usize) * row_stride;
+                                    let checker_y = (vy as usize) >> 4;
+                                    for (rel_x, &dx) in vx_dx.iter().enumerate() {
+                                        let vx_idx = vx_start + rel_x;
+                                        let src_x = (dx - rx0) as usize;
+                                        let Some(si) = src_x
+                                            .checked_mul(4)
+                                            .and_then(|o| src_row_off.checked_add(o))
+                                        else {
+                                            continue;
+                                        };
+                                        let Some(src_px) =
+                                            si.checked_add(4).and_then(|end| img.pixels.get(si..end))
+                                        else {
+                                            continue;
+                                        };
+                                        let di = dst_row_off + vx_idx * 4;
+                                        let dst_px = &mut out[di..di + 4];
+                                        let sa = src_px[3] as u32;
+                                        if sa == 255 {
+                                            dst_px[0] = src_px[0];
+                                            dst_px[1] = src_px[1];
+                                            dst_px[2] = src_px[2];
+                                            dst_px[3] = 255;
+                                        } else {
+                                            let bg: u32 = if (((vx_idx >> 4) ^ checker_y) & 1) == 0
+                                            {
+                                                255
+                                            } else {
+                                                204
+                                            };
+                                            if sa == 0 {
+                                                let b = bg as u8;
+                                                dst_px[0] = b;
+                                                dst_px[1] = b;
+                                                dst_px[2] = b;
+                                                dst_px[3] = 255;
+                                            } else {
+                                                let inv = 255 - sa;
+                                                dst_px[0] = ((src_px[0] as u32 * sa + bg * inv + 127)
+                                                    / 255)
+                                                    as u8;
+                                                dst_px[1] = ((src_px[1] as u32 * sa + bg * inv + 127)
+                                                    / 255)
+                                                    as u8;
+                                                dst_px[2] = ((src_px[2] as u32 * sa + bg * inv + 127)
+                                                    / 255)
+                                                    as u8;
+                                                dst_px[3] = 255;
+                                            }
+                                        }
+                                    }
+                                    vy += 1;
+                                }
+                            }
+                        }
+                        s.surface_dirty_doc = None;
+                        self.surface_cache = Some(SurfaceCacheKey {
+                            revision: s.revision,
+                            ..cache
+                        });
+                        return Ok((self.surface_buf.as_ptr(), needed));
+                    }
+                }
+            }
+        }
+
+        if self.surface_buf.len() < needed {
+            self.surface_buf
+                .try_reserve(needed - self.surface_buf.len())
+                .map_err(|_| ERR_LIMIT)?;
+        }
+        self.surface_buf.resize(needed, 0);
+        let out = &mut self.surface_buf[..needed];
+
         if doc_w <= 0 || doc_h <= 0 || clip_x1 <= clip_x0 || clip_y1 <= clip_y0 {
             for px in out.chunks_exact_mut(4) {
                 px[0] = 128;
                 px[1] = 128;
                 px[2] = 128;
                 px[3] = 255;
+            }
+            if can_cache {
+                s.surface_dirty_full = false;
+                s.surface_dirty_doc = None;
+                self.surface_cache = Some(SurfaceCacheKey {
+                    handle,
+                    width,
+                    height,
+                    scroll_x,
+                    scroll_y,
+                    zoom_pct: zoom as i32,
+                    doc_w: doc_w_u32,
+                    doc_h: doc_h_u32,
+                    revision: s.revision,
+                    solo_active: false,
+                });
+            } else {
+                self.surface_cache = None;
             }
             return Ok((self.surface_buf.as_ptr(), needed));
         }
@@ -952,6 +1223,24 @@ impl Engine {
             }
         }
 
+        if can_cache {
+            s.surface_dirty_full = false;
+            s.surface_dirty_doc = None;
+            self.surface_cache = Some(SurfaceCacheKey {
+                handle,
+                width,
+                height,
+                scroll_x,
+                scroll_y,
+                zoom_pct: zoom as i32,
+                doc_w: doc_w_u32,
+                doc_h: doc_h_u32,
+                revision: s.revision,
+                solo_active: false,
+            });
+        } else {
+            self.surface_cache = None;
+        }
         Ok((self.surface_buf.as_ptr(), needed))
     }
 
@@ -1497,8 +1786,16 @@ impl Engine {
         )?;
 
         let mut dirty_out = Rect::EMPTY;
+        let prev_dirty = s.surface_dirty_doc;
+        let was_cacheable = !s.surface_dirty_full
+            && s.m6.solo_channel == crate::m6::SoloChannel::Rgb
+            && s.preview.is_none()
+            && s.m6.active_preview_doc().is_none()
+            && !doc_has_nonlocal_effects(&s.doc);
         let label = if eraser { "Eraser" } else { "Brush Stroke" };
-        record_edit(s, label, true, coalesce, |doc, active| {
+        // Target layer was validated above as an existing raster surface, so the
+        // closure cannot return Err after mutating pixels in place.
+        record_edit_ex(s, label, true, coalesce, true, |doc, active| {
             let sel = doc.selection.clone();
             let layer = find_layer_mut(&mut doc.layers, Some(target_id), None).ok_or(ERR_BAD_ARG)?;
             let surface = layer.surface_mut().ok_or(ERR_BAD_ARG)?;
@@ -1515,6 +1812,21 @@ impl Engine {
             *active = Some(target_id);
             Ok(())
         })?;
+        if was_cacheable && !doc_has_nonlocal_effects(&s.doc) {
+            if !dirty_out.is_empty() {
+                let padded = Rect::new(
+                    dirty_out.x0.saturating_sub(2),
+                    dirty_out.y0.saturating_sub(2),
+                    dirty_out.x1.saturating_add(2),
+                    dirty_out.y1.saturating_add(2),
+                );
+                s.surface_dirty_doc = Some(union_rect(prev_dirty, padded));
+                s.surface_dirty_full = false;
+            } else if prev_dirty.is_some() {
+                s.surface_dirty_doc = prev_dirty;
+                s.surface_dirty_full = false;
+            }
+        }
         serialize_bounded(
             &Resp {
                 layer_id: target_id.0,
@@ -1559,6 +1871,8 @@ impl Engine {
         s.last_coalesce = None;
         s.preview = None;
         s.m6.clear_modal_previews();
+        s.surface_dirty_full = true;
+        s.surface_dirty_doc = None;
         s.revision = next_rev;
         Ok(resp)
     }
@@ -1586,6 +1900,8 @@ impl Engine {
         s.last_coalesce = None;
         s.preview = None;
         s.m6.clear_modal_previews();
+        s.surface_dirty_full = true;
+        s.surface_dirty_doc = None;
         s.revision = next_rev;
         Ok(resp)
     }
@@ -3084,6 +3400,8 @@ impl Engine {
         s.last_coalesce = None;
         s.preview = None;
         s.m6.clear_modal_previews();
+        s.surface_dirty_full = true;
+        s.surface_dirty_doc = None;
         s.revision = s.revision.wrapping_add(1);
         serialize_bounded(&inspect_session(handle, s), resp_cap)
     }
@@ -4957,6 +5275,116 @@ mod tests {
         // Closing the final session clears and releases surface_buf.
         assert_eq!(eng.close(h), 0);
         assert_eq!(eng.surface_buf.capacity(), 0);
+        assert!(eng.surface_cache.is_none());
+    }
+
+    #[test]
+    fn coalesced_paint_stroke_preserves_undo_and_incremental_surface_parity() {
+        let view_cases: &[(i32, i32, i32, i32, i32)] = &[
+            (256, 256, 0, 0, 100),
+            (200, 180, 17, 23, 150),
+            (180, 160, 0, 0, 50),
+        ];
+        for &(vw, vh, sx, sy, zoom) in view_cases {
+            let mut eng = Engine::new();
+            let opened: InspectResp = serde_json::from_slice(
+                &eng.dispatch(
+                    0,
+                    OP_EXEC,
+                    br#"{"cmd":"document.new","params":{"w":320,"h":320,"fill":[0.0,0.0,0.0,0.0]}}"#,
+                    65536,
+                )
+                .unwrap(),
+            )
+            .unwrap();
+            let h = opened.handle;
+            eng.dispatch(
+                h,
+                OP_EXEC,
+                br#"{"cmd":"layer.new","params":{"name":"Top","opacity":0.8,"blend_mode":"Normal"}}"#,
+                65536,
+            )
+            .unwrap();
+
+            // Prime full cache and snapshot baseline pixels.
+            let (p0, l0) = eng.render_surface(h, vw, vh, sx, sy, zoom).unwrap();
+            let baseline = unsafe { std::slice::from_raw_parts(p0, l0) }.to_vec();
+
+            // Draw a 6-chunk coalesced circle using incremental surface updates after each chunk.
+            let mut inc_last = Vec::new();
+            for chunk in 0..6 {
+                let mut pts = Vec::new();
+                for j in 0..=4 {
+                    let t = ((chunk * 4 + j) as f64) * std::f64::consts::TAU / 24.0;
+                    let x = 140.0 + 70.0 * t.cos();
+                    let y = 140.0 + 70.0 * t.sin();
+                    pts.push(json!([x, y, 1.0]));
+                }
+                let req = json!({
+                    "cmd": "paint.stroke",
+                    "coalesce": "circle-stroke-1",
+                    "params": {
+                        "color": [0.1, 0.35, 0.85, 1.0],
+                        "size": 14.0,
+                        "hardness": 0.75,
+                        "opacity": 0.9,
+                        "flow": 0.9,
+                        "spacing": 0.15,
+                        "points": pts
+                    }
+                });
+                eng.dispatch(h, OP_EXEC, &serde_json::to_vec(&req).unwrap(), 65536)
+                    .unwrap();
+                assert!(!eng.sessions.get(&h).unwrap().surface_dirty_full);
+                let (pi, li) = eng.render_surface(h, vw, vh, sx, sy, zoom).unwrap();
+                inc_last = unsafe { std::slice::from_raw_parts(pi, li) }.to_vec();
+            }
+
+            // Force a fresh full render and assert exact byte-for-byte parity.
+            eng.surface_cache = None;
+            eng.sessions.get_mut(&h).unwrap().surface_dirty_full = true;
+            let (pf, lf) = eng.render_surface(h, vw, vh, sx, sy, zoom).unwrap();
+            let full_last = unsafe { std::slice::from_raw_parts(pf, lf) }.to_vec();
+            assert_eq!(inc_last, full_last, "incremental mismatch for zoom={zoom}");
+            assert_ne!(inc_last, baseline);
+
+            // Single undo must revert the entire coalesced circle (proving in-place mutation
+            // never corrupted the history snapshot).
+            eng.dispatch(h, OP_UNDO, &[], 65536).unwrap();
+            assert!(eng.sessions.get(&h).unwrap().surface_dirty_full);
+            let (pu, lu) = eng.render_surface(h, vw, vh, sx, sy, zoom).unwrap();
+            let undone = unsafe { std::slice::from_raw_parts(pu, lu) }.to_vec();
+            assert_eq!(undone, baseline, "undo mismatch for zoom={zoom}");
+
+            // Un-rendered paint stroke followed by history.jump must invalidate fully.
+            let jump_stroke = json!({
+                "cmd": "paint.stroke",
+                "params": {
+                    "color": [0.9, 0.1, 0.1, 1.0],
+                    "size": 12.0,
+                    "hardness": 1.0,
+                    "opacity": 1.0,
+                    "flow": 1.0,
+                    "spacing": 0.15,
+                    "points": [[120.0, 120.0, 1.0], [160.0, 120.0, 1.0]]
+                }
+            });
+            eng.dispatch(h, OP_EXEC, &serde_json::to_vec(&jump_stroke).unwrap(), 65536)
+                .unwrap();
+            assert!(!eng.sessions.get(&h).unwrap().surface_dirty_full);
+            eng.dispatch(
+                h,
+                OP_EXEC,
+                br#"{"cmd":"history.jump","params":{"index":1}}"#,
+                65536,
+            )
+            .unwrap();
+            assert!(eng.sessions.get(&h).unwrap().surface_dirty_full);
+            let (pj, lj) = eng.render_surface(h, vw, vh, sx, sy, zoom).unwrap();
+            let jumped = unsafe { std::slice::from_raw_parts(pj, lj) }.to_vec();
+            assert_eq!(jumped, baseline, "history.jump mismatch for zoom={zoom}");
+            assert_eq!(eng.close(h), 0);
+        }
     }
 
     #[test]

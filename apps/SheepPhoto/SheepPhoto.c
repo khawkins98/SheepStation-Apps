@@ -4299,12 +4299,14 @@ static void qd_preview_rect_for_seg(const SpDocWindow *dw,
                                     int brush_size,
                                     int *dst_valid, Rect *dst_r)
 {
-    int pad = (brush_size > 1 ? (brush_size / 2) : 1) + 4;
-    int x0 = (vx0 < vx1 ? vx0 : vx1) - pad;
-    int y0 = (vy0 < vy1 ? vy0 : vy1) - pad;
-    int x1 = (vx0 > vx1 ? vx0 : vx1) + pad + 1;
-    int y1 = (vy0 > vy1 ? vy0 : vy1) + pad + 1;
+    int vsz, pad, x0, y0, x1, y1;
     if (!dw || !dst_valid || !dst_r) return;
+    vsz = sp_docwin_preview_view_diameter(brush_size, dw->zoom_pct);
+    pad = (vsz / 2) + 6;
+    x0 = (vx0 < vx1 ? vx0 : vx1) - pad;
+    y0 = (vy0 < vy1 ? vy0 : vy1) - pad;
+    x1 = (vx0 > vx1 ? vx0 : vx1) + pad + 1;
+    y1 = (vy0 > vy1 ? vy0 : vy1) + pad + 1;
     if (x0 < 0) x0 = 0;
     if (y0 < 0) y0 = 0;
     if (x1 > dw->canvas_w) x1 = dw->canvas_w;
@@ -4887,6 +4889,12 @@ static void on_canvas_click(void *user, Point local, unsigned modifiers)
                         } else if (ctx.done || ctx.session_closed) {
                             if (!handle_live_stroke_exec_done(dw, &ctx)) {
                                 live_ok = 0;
+                                pipe_state = SP_PIPE_IDLE;
+                            } else if (allow_preview) {
+                                /* Keep round QuickDraw dabs uninterrupted during StillDown() so
+                                 * rectangular SHM CopyBits never wipes newer arcs mid-circle;
+                                 * mouse-up swaps in the exact anti-aliased SHM render once. */
+                                inflight_dirty_valid = 0;
                                 pipe_state = SP_PIPE_IDLE;
                             } else if (ensure_doc_surface(dw) && dw->use_surface &&
                                        dw->surface_gen != 0u && dw->surface_canvas.gworld) {

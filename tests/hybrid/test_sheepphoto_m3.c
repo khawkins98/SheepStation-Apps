@@ -783,6 +783,14 @@ static void test_live_paint_queue_and_preview_gate(void)
     assert(sp_live_paint_allow_qd_preview(0, 84, 100) == 0);
     assert(sp_live_paint_allow_qd_preview(0, 100, 84) == 0);
     assert(sp_live_paint_allow_qd_preview(1, 100, 100) == 0);
+
+    /* 6. Zoomed round-dab preview diameter scaling and bounds clamping. */
+    assert(sp_docwin_preview_view_diameter(12, 100) == 12);
+    assert(sp_docwin_preview_view_diameter(12, 0) == 12);
+    assert(sp_docwin_preview_view_diameter(12, 200) == 24);
+    assert(sp_docwin_preview_view_diameter(12, 50) == 6);
+    assert(sp_docwin_preview_view_diameter(1, 25) == 1);
+    assert(sp_docwin_preview_view_diameter(200, 800) == 512);
     printf("  [PASS] test_live_paint_queue_and_preview_gate\n");
 }
 

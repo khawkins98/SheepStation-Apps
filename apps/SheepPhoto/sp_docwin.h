@@ -250,6 +250,7 @@ void   sp_live_q_push(SpLivePaintQueue *q, float x, float y);
 size_t sp_live_q_take_chunk(SpLivePaintQueue *q, float (*out_pts)[3],
                             size_t max_pts, size_t *out_n);
 int    sp_live_paint_allow_qd_preview(int is_eraser, int opacity, int flow);
+int    sp_docwin_preview_view_diameter(int brush_size, int zoom_pct);
 
 #if !defined(SP_HOST_TEST)
 /* Classic Mac OS 9 zoomDocProc canvas window management. */
