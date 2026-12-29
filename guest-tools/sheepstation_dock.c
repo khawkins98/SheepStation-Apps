@@ -368,7 +368,14 @@ static void launch_settings_app(void)
 
 static void append_literal_menu_item(MenuHandle menu, ConstStr255Param title)
 {
+    Str255 text;
     short count;
+    if (title[0] != 0 && title[0] < 255 && title[1] == '-') { /* would draw a divider */
+        text[0] = title[0] + 1;
+        text[1] = ' ';
+        memcpy(text + 2, title + 1, title[0]);
+        title = text;
+    }
     AppendMenu(menu, (ConstStr255Param) "\px");
     count = CountMItems(menu);
     if (count > 0) SetMenuItemText(menu, count, title);

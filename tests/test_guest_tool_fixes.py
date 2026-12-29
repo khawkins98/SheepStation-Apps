@@ -220,8 +220,9 @@ int main(void) {
     CHECK(resolved == 0);           /* listing must not mount, prompt or wait */
     CHECK(menu.count == 6);         /* two fixed items, three Desktop applications, SimpleText */
     CHECK(item("Mail") && item("Gone") && !item("Notes") && !item("Papers") && !item("Letter"));
+    CHECK(item(" -Dash") && !item("-Dash"));   /* a leading hyphen draws a divider */
     pick("Mail");       CHECK(!strcmp(launched, "Real Mail") && !opened[0]);
-    pick("-Dash");      CHECK(!strcmp(launched, "-Dash") && !opened[0]);
+    pick(" -Dash");     CHECK(!strcmp(launched, "-Dash") && !opened[0]);
     pick("SimpleText"); CHECK(!strcmp(launched, "SimpleText") && !opened[0]);
     opened[0] = launched[0] = 0;
     choose_folder_item(&f, 2); choose_folder_item(&f, 7); choose_folder_item(&f, 0);
