@@ -83,6 +83,17 @@ class Fixes(unittest.TestCase):
         # A menu opened after TrackControl, on mouse-up, closes by itself.
         self.assertLess(main.index("!open_button_menu(&ui, ctrl)"), main.index("TrackControl(ctrl"))
 
+    def test_dock_quits_when_the_finder_asks(self):
+        text = (SOURCE / "sheepstation_dock.c").read_text()
+        # Each event loop must pass on the Quit event, or Shut Down and Restart wait for ever.
+        loops = text.split("WaitNextEvent(everyEvent")[1:]
+        self.assertEqual(len(loops), 2)
+        for loop in loops:
+            self.assertRegex(loop, r"case kHighLevelEvent:\s+AEProcessAppleEvent\(&ev\);")
+        self.assertIn("while (!done && !ui->done)", text)
+        self.assertRegex(text, r"AEInstallEventHandler\(kCoreEventClass, kAEQuitApplication, "
+                               r"quit_handler, \(long\)&ui\.done, false\)")
+
     def test_set_time_zone_reports_only_a_stored_zone(self):
         text = (SOURCE / "set_time_zone.c").read_text()
         self.run_c(ZONE, function(text, "store_time_zone"))

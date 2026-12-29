@@ -574,11 +574,14 @@ static void open_install_dialog(DockUI *ui)
     ShowWindow(dlg);
     SelectWindow(dlg);
 
-    while (!done) {
+    while (!done && !ui->done) {
         EventRecord ev;
         ControlHandle hit = NULL;
         if (!WaitNextEvent(everyEvent, &ev, 30, NULL)) continue;
         switch (ev.what) {
+            case kHighLevelEvent:
+                AEProcessAppleEvent(&ev);
+                break;
             case mouseDown: {
                 WindowPtr hit_win = NULL;
                 short part = FindWindow(ev.where, &hit_win);
@@ -779,6 +782,15 @@ static ControlHandle dock_btn(WindowPtr win, short x, short y, short w, ConstStr
     return NewControl(win, &r, title, true, 0, 0, 1, pushButProc, 0);
 }
 
+/* The Finder asks every application to quit before it shuts down or restarts, and waits. */
+static pascal OSErr handle_quit_ae(const AppleEvent *event, AppleEvent *reply, long done)
+{
+    (void)event;
+    (void)reply;
+    *(Boolean *)done = true;
+    return noErr;
+}
+
 /* Bottom centre. The margin keeps the buttons above the Control Strip's usual place, yet leaves
  * room on a 480-line screen for a full menu above them. A short screen keeps the menu bar clear. */
 static Rect dock_bounds(Rect scr)
@@ -793,6 +805,7 @@ static Rect dock_bounds(Rect scr)
 int main(void)
 {
     DockUI ui;
+    AEEventHandlerUPP quit_handler;
     Rect bounds;
 
     memset(&ui, 0, sizeof ui);
@@ -800,6 +813,9 @@ int main(void)
 
     gt_init_toolbox();
     RegisterAppearanceClient();
+    quit_handler = NewAEEventHandlerUPP(handle_quit_ae);
+    if (quit_handler != NULL)
+        AEInstallEventHandler(kCoreEventClass, kAEQuitApplication, quit_handler, (long)&ui.done, false);
     setup_menus();
     refresh_install_flags(&ui);
 
@@ -839,6 +855,9 @@ int main(void)
         ControlHandle pressed = NULL;
         if (!WaitNextEvent(everyEvent, &ev, 30, NULL)) continue;
         switch (ev.what) {
+            case kHighLevelEvent:
+                AEProcessAppleEvent(&ev);
+                break;
             case mouseDown: {
                 WindowPtr hit_win = NULL;
                 short part = FindWindow(ev.where, &hit_win);
