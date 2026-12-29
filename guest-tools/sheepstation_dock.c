@@ -715,7 +715,9 @@ static Boolean setup_menus(DockUI *ui)
     MenuHandle file_menu = NewMenu(kFileMenuID, (ConstStr255Param) "\pFile");
     MenuHandle dock_menu = NewMenu(kDockMenuID, (ConstStr255Param) "\pDock");
     if (file_menu != NULL) {
-        AppendMenu(file_menu, (ConstStr255Param) "\pInstall / Startup...;Refresh;(-;Quit/Q");
+        AppendMenu(file_menu, (ConstStr255Param) "\pInstall;Refresh;(-;Quit/Q");
+        /* AppendMenu would read the slash as a keyboard shortcut. */
+        SetMenuItemText(file_menu, kFileInstallItem, (ConstStr255Param) "\pInstall / Startup...");
         InsertMenu(file_menu, 0);
     }
     if (dock_menu != NULL) {
