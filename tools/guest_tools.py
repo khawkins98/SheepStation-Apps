@@ -27,6 +27,8 @@ PROGRAMS = {
     "guest-system-report": ("GuestSystemReport", "guest_system_report", 3880448111),
     "network-check": ("NetworkCheck", "network_check", 3880448107),
     "set-time-zone": ("SetTimeZone", "set_time_zone", 3880448106),
+    "shared-folder-helper": ("SharedFolderHelper", "shared_folder_helper", 3880448109),
+    "open-start-page": ("OpenStartPage", "open_start_page", 3880448115),
 }
 # Libraries whose licence notices NOTICE.txt carries.
 NOTICED = {"libretrocrt.a", "libgcc.a", "libc.a", "libInterfaceLib.a", "libAppearanceLib.a"}

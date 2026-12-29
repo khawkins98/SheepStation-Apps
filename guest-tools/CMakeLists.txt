@@ -45,3 +45,11 @@ add_guest_tool(NetworkCheck
 add_guest_tool(SetTimeZone
     set_time_zone.c
     set_time_zone.r)
+
+add_guest_tool(SharedFolderHelper
+    shared_folder_helper.c
+    shared_folder_helper.r)
+
+add_guest_tool(OpenStartPage
+    open_start_page.c
+    open_start_page.r)
