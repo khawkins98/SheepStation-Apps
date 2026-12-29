@@ -7,6 +7,7 @@ Tools disc:
 - Set Time Zone
 - Shared Folder Helper
 - Open Start Page
+- System Preset
 
 Their source is guest-tools/ and kit/GuestTools/ in
 https://github.com/khawkins98/SheepStation-Apps, under the GNU General Public

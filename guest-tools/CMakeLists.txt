@@ -53,3 +53,7 @@ add_guest_tool(SharedFolderHelper
 add_guest_tool(OpenStartPage
     open_start_page.c
     open_start_page.r)
+
+add_guest_tool(SystemPreset
+    system_preset.c
+    system_preset.r)

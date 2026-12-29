@@ -29,6 +29,7 @@ PROGRAMS = {
     "set-time-zone": ("SetTimeZone", "set_time_zone", 3880448106),
     "shared-folder-helper": ("SharedFolderHelper", "shared_folder_helper", 3880448109),
     "open-start-page": ("OpenStartPage", "open_start_page", 3880448115),
+    "system-preset": ("SystemPreset", "system_preset", 3880448120),
 }
 # Libraries whose licence notices NOTICE.txt carries.
 NOTICED = {"libretrocrt.a", "libgcc.a", "libc.a", "libInterfaceLib.a", "libAppearanceLib.a"}
