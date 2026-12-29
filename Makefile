@@ -15,6 +15,10 @@ package: build
 verify:
 	python3 tools/verify.py out
 test:
+	@mkdir -p build
+	cc -std=c11 -O2 -Wall -Wextra -Werror tests/harbor_watch.c -o build/harbor_watch
+	build/harbor_watch
+	python3 apps/HarborWatch/icon.py --check
 	python3 tests/volume_icons.py
 	python3 -B tests/test_fetch_guest.py
 	python3 -B tests/test_disk_guest.py
@@ -263,3 +267,21 @@ test-sheepphoto:
 	build/sheepphoto-tests/test_sheepphoto_m10
 	python3 -B -m unittest -v tests/hybrid/test_sheepphoto_wire.py
 	python3 -B -m unittest -v tests/hybrid/test_sheephybridui_contract.py
+
+.PHONY: harbor-watch
+harbor-watch: doctor
+	@mkdir -p build/harbor-watch
+	docker run --rm --pull=never --platform linux/amd64 --network=none \
+		-v "$(CURDIR):/src:ro" -v "$(CURDIR)/build/harbor-watch:/src/build" \
+		-w /src "$(IMAGE)" sh -ec 'cmake -S . -B build -DBUILD_HARBOR_WATCH=ON \
+		-DCMAKE_TOOLCHAIN_FILE=/Retro68-build/toolchain/powerpc-apple-macos/cmake/retroppc.toolchain.cmake \
+		-DCMAKE_BUILD_TYPE=Release && cmake --build build --parallel 2 --target HarborWatch_APPL'
+	python3 -B tools/first_app.py --harbor-watch
+
+# Optional offline browser playtest. Requires clang with a WebAssembly backend and wasm-ld.
+WASM_CC ?= clang
+.PHONY: harbor-browser
+harbor-browser:
+	@mkdir -p build/harbor-watch out/harbor-watch
+	$(WASM_CC) --target=wasm32 -O2 -fno-builtin -nostdlib -Wl,--no-entry,--export-dynamic,--allow-undefined -o build/harbor-watch/watch.wasm apps/HarborWatch/Browser.c
+	python3 -B -c 'from pathlib import Path; import base64; Path("out/harbor-watch/HarborWatch.html").write_text(Path("apps/HarborWatch/Browser.html").read_text().replace("HARBOR_WASM", base64.b64encode(Path("build/harbor-watch/watch.wasm").read_bytes()).decode()))'

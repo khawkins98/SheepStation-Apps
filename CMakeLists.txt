@@ -80,3 +80,13 @@ if(DEFINED PPC_PROBE_ID)
     add_application(Probe tests/Probe.c TYPE APPL CREATOR SkP1)
     target_compile_definitions(Probe PRIVATE RUN_ID="${PPC_PROBE_ID}")
 endif()
+
+option(BUILD_HARBOR_WATCH "Build the standalone Harbor Watch game" OFF)
+if(BUILD_HARBOR_WATCH)
+    configure_file(kit/SheepKit/Standard.r HarborWatchSize.r COPYONLY)
+    configure_file(apps/HarborWatch/Icons.r HarborWatchIcons.r COPYONLY)
+    add_application(HarborWatch apps/HarborWatch/HarborWatch.c
+                    "${CMAKE_CURRENT_BINARY_DIR}/HarborWatchIcons.r"
+                    "${CMAKE_CURRENT_BINARY_DIR}/HarborWatchSize.r" TYPE APPL CREATOR HbW1)
+    target_link_libraries(HarborWatch LabKit)
+endif()
