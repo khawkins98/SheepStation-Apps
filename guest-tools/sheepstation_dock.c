@@ -45,6 +45,7 @@ enum {
     kSmSystemScript = -1,
     kTeJustLeft = 0,
 
+    kButtonPart = 10,
     kDockWidth = 564,
     kDockHeight = 44,
     kMaxMenuEntries = 24,
@@ -418,6 +419,13 @@ static int scan_folder_items(OSType folder_type, Boolean apps_only,
     return count;
 }
 
+/* Below the button if the menu fits there, otherwise above it. */
+static short popup_top(short button_top, short button_bottom, short height, short screen_bottom)
+{
+    if (button_bottom + 2 + height <= screen_bottom - 4) return button_bottom + 2;
+    return button_top - 2 - height;
+}
+
 static void show_folder_popup(WindowPtr win, ControlHandle anchor,
                               OSType folder_type, ConstStr255Param open_label,
                               ConstStr255Param empty_label, Boolean apps_only,
@@ -427,7 +435,8 @@ static void show_folder_popup(WindowPtr win, ControlHandle anchor,
     FSSpec folder_spec = {0};
     int count = 0;
     MenuHandle menu;
-    Point pt = {0, 0};
+    Point pt;
+    Rect r;
     long choice;
     short chosen;
 
@@ -453,18 +462,18 @@ static void show_folder_popup(WindowPtr win, ControlHandle anchor,
         DisableItem(menu, 3);
     }
 
-    if (anchor != NULL) {
-        Rect r = (*anchor)->contrlRect;
-        pt.h = r.left;
-        pt.v = r.bottom + 2;
-    } else {
-        pt.h = 16;
-        pt.v = 36;
-    }
+    r = (*anchor)->contrlRect;
+    pt.h = r.left;
+    pt.v = r.bottom;
     SetPort(win);
     LocalToGlobal(&pt);
     InsertMenu(menu, kHierMenu);
+    CalcMenuSize(menu);
+    pt.v = popup_top(pt.v - (r.bottom - r.top), pt.v, (*menu)->menuHeight,
+                     qd.screenBits.bounds.bottom);
+    HiliteControl(anchor, kButtonPart);
     choice = PopUpMenuSelect(menu, pt.v, pt.h, 1);
+    HiliteControl(anchor, 0);
     DeleteMenu(kPopupMenuBaseID);
     DisposeMenu(menu);
 
@@ -715,6 +724,25 @@ static void setup_menus(void)
     DrawMenuBar();
 }
 
+/* Open the menu of a menu button; false for an ordinary button. */
+static Boolean open_button_menu(DockUI *ui, ControlHandle button)
+{
+    if (button == ui->btn_cpanels)
+        show_folder_popup(ui->window, button, kControlPanelFolderType,
+                          (ConstStr255Param) "\pOpen Control Panels Folder", (ConstStr255Param) "\p(No Control Panels found)",
+                          false, 0);
+    else if (button == ui->btn_apple)
+        show_folder_popup(ui->window, button, kAppleMenuFolderType,
+                          (ConstStr255Param) "\pOpen Apple Menu Items", (ConstStr255Param) "\p(No Apple Menu items found)",
+                          false, 0);
+    else if (button == ui->btn_apps)
+        show_folder_popup(ui->window, button, kDesktopFolderType,
+                          (ConstStr255Param) "\pOpen Desktop Folder", (ConstStr255Param) "\p(No Desktop apps found)",
+                          true, kApplicationsFolderType);
+    else return false;
+    return true;
+}
+
 static void handle_menu_choice(DockUI *ui, long choice)
 {
     short menu_id = (short)(((unsigned long)choice >> 16) & 0xFFFFUL);
@@ -735,18 +763,12 @@ static void handle_menu_choice(DockUI *ui, long choice)
     } else if (menu_id == kDockMenuID) {
         if (item == kDockFinderItem) launch_finder();
         else if (item == kDockControlPanelsItem)
-            show_folder_popup(ui->window, ui->btn_cpanels, kControlPanelFolderType,
-                              (ConstStr255Param) "\pOpen Control Panels Folder", (ConstStr255Param) "\p(No Control Panels found)",
-                              false, 0);
+            (void)open_button_menu(ui, ui->btn_cpanels);
         else if (item == kDockAppleMenuItem)
-            show_folder_popup(ui->window, ui->btn_apple, kAppleMenuFolderType,
-                              (ConstStr255Param) "\pOpen Apple Menu Items", (ConstStr255Param) "\p(No Apple Menu items found)",
-                              false, 0);
+            (void)open_button_menu(ui, ui->btn_apple);
         else if (item == kDockSettingsItem) launch_settings_app();
         else if (item == kDockAppsItem)
-            show_folder_popup(ui->window, ui->btn_apps, kDesktopFolderType,
-                              (ConstStr255Param) "\pOpen Desktop Folder", (ConstStr255Param) "\p(No Desktop apps found)",
-                              true, kApplicationsFolderType);
+            (void)open_button_menu(ui, ui->btn_apps);
     }
     HiliteMenu(0);
 }
@@ -835,7 +857,10 @@ int main(void)
                     SetPort(ui.window);
                     GlobalToLocal(&pt);
                     cpart = FindControl(pt, ui.window, &ctrl);
-                    if (ctrl && cpart && TrackControl(ctrl, pt, NULL)) pressed = ctrl;
+                    /* Menus open on mouse-down: after mouse-up, PopUpMenuSelect closes a still
+                     * pointer's menu within half a second. */
+                    if (ctrl && cpart && !open_button_menu(&ui, ctrl) &&
+                        TrackControl(ctrl, pt, NULL)) pressed = ctrl;
                 }
                 break;
             }
@@ -878,20 +903,8 @@ int main(void)
 
         if (pressed == ui.btn_finder) {
             launch_finder();
-        } else if (pressed == ui.btn_cpanels) {
-            show_folder_popup(ui.window, ui.btn_cpanels, kControlPanelFolderType,
-                              (ConstStr255Param) "\pOpen Control Panels Folder", (ConstStr255Param) "\p(No Control Panels found)",
-                              false, 0);
-        } else if (pressed == ui.btn_apple) {
-            show_folder_popup(ui.window, ui.btn_apple, kAppleMenuFolderType,
-                              (ConstStr255Param) "\pOpen Apple Menu Items", (ConstStr255Param) "\p(No Apple Menu items found)",
-                              false, 0);
         } else if (pressed == ui.btn_settings) {
             launch_settings_app();
-        } else if (pressed == ui.btn_apps) {
-            show_folder_popup(ui.window, ui.btn_apps, kDesktopFolderType,
-                              (ConstStr255Param) "\pOpen Desktop Folder", (ConstStr255Param) "\p(No Desktop apps found)",
-                              true, kApplicationsFolderType);
         } else if (pressed == ui.btn_install) {
             open_install_dialog(&ui);
         }
