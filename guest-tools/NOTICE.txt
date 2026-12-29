@@ -35,8 +35,8 @@ The programs link these runtime libraries and import stubs:
 - newlib libc, under the notices reproduced below.
 - Import stubs for InterfaceLib and AppearanceLib, and ObjectSupportLib in
   Desktop Setup, generated from the Multiversal Interfaces in the same Retro68
-  revision. These contain no code;
-  the functions are Mac OS's own, in the guest's ROM and System Folder.
+  revision. These contain no code; the functions are Mac OS's own, in the
+  guest's ROM and System Folder.
 
 The GCC Runtime Library Exception lets a program compiled with GCC carry the
 Retro68 and GCC runtime pieces under the program's own licence terms. The full

@@ -3,7 +3,17 @@
 [guest-tools/](../guest-tools) holds programs that ship on SheepStation's Guest
 Tools disc. They are separate from the application suite. SheepStation keeps
 the setup wizard, the disc builder and the list of approved fork hashes.
-Guest System Report is the first program here.
+
+| Program | Source |
+| --- | --- |
+| Guest System Report | [guest_system_report.c](../guest-tools/guest_system_report.c) |
+| Network Check | [network_check.c](../guest-tools/network_check.c) |
+| Set Time Zone | [set_time_zone.c](../guest-tools/set_time_zone.c) |
+| Shared Folder Helper | [shared_folder_helper.c](../guest-tools/shared_folder_helper.c) |
+| Open Start Page | [open_start_page.c](../guest-tools/open_start_page.c) |
+| System Preset | [system_preset.c](../guest-tools/system_preset.c) |
+| Desktop Setup | [desktop_setup.c](../guest-tools/desktop_setup.c) |
+| SheepStation Dock | [sheepstation_dock.c](../guest-tools/sheepstation_dock.c) |
 
 ```sh
 make guest-tools
@@ -44,7 +54,8 @@ keep the same pin.
    `content_sha256` and commit. Record the guest checks separately.
 
 To add a program, extend [CMake](../guest-tools/CMakeLists.txt) and
-`PROGRAMS` in [guest_tools.py](../tools/guest_tools.py), and raise `VERSION`.
+`PROGRAMS` in [guest_tools.py](../tools/guest_tools.py). Raise `VERSION` there
+once SheepStation has shipped the current one.
 Its date must equal the entry in SheepStation's `make-guest-tools-disc.py`.
 The bundler stops if the toolchain changes or a program links a library that
 [NOTICE.txt](../guest-tools/NOTICE.txt) does not cover. Review the licences
@@ -63,3 +74,7 @@ python3 tools/guest_contract.py --sync /path/to/SheepStation --commit REVISION
 
 [SheepHybrid](../kit/SheepHybrid) is exported as a standalone SDK, so it keeps
 its own opcode literal. The same check compares it with the shared value.
+
+[restart_request.h](../guest-tools/restart_request.h) is a plain copy of the
+SheepStation file of that name and has no automatic check yet. The setup wizard
+answers its event, so change both together.

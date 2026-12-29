@@ -64,6 +64,8 @@ def main():
         if fork_hashes(build) != original:
             raise SystemExit("Reverting the icons did not restore the original programs")
     print(f"Guest tools build checks passed, content_sha256 {bundles[0]['content_sha256']}")
+    for key, entry in sorted(bundles[0]["artifacts"].items()):
+        print(f"- {key}: data {entry['data_sha256']} resource {entry['resource_sha256']}")
 
 
 if __name__ == "__main__":
