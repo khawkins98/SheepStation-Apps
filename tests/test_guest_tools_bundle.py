@@ -1,7 +1,9 @@
 """Check the guest tools bundle rules on a synthetic program, without the compiler."""
 import binascii
 import json
+import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -35,7 +37,7 @@ class Bundle(unittest.TestCase):
         self.repo, self.build = Path(temp.name) / "repo", Path(temp.name) / "build"
         self.out = Path(temp.name) / "out"
         self.build.mkdir()
-        for name in ("tools/retro68.lock", "kit/GuestTools/shared-headers.json", "guest-tools"):
+        for name in ("tools/retro68.lock", "kit/GuestTools", "guest-tools"):
             target = self.repo / name
             target.parent.mkdir(parents=True, exist_ok=True)
             (shutil.copytree if (ROOT / name).is_dir() else shutil.copy)(ROOT / name, target)
@@ -47,15 +49,18 @@ class Bundle(unittest.TestCase):
         self.addCleanup(setattr, guest_tools, "ROOT", original)
         guest_tools.ROOT = self.repo
         self.compile(1)
-        self.manifest = guest_tools.bundle(self.build, self.out)
+        self.manifest = guest_tools.bundle(self.build, self.out, guest_tools.source_state())
 
     def git(self, *args):
         subprocess.run(["git", *args], cwd=self.repo, check=True)
 
-    def compile(self, date, libraries=("libc.a", "libretrocrt.a")):
-        for name, _, _ in guest_tools.PROGRAMS.values():
+    def compile(self, date, *extra):
+        lib = "/Retro68-build/toolchain/powerpc-apple-macos/lib/"
+        for name, source, _ in guest_tools.PROGRAMS.values():
             (self.build / f"{name}.bin").write_bytes(program(name, date))
-            (self.build / f"{name}.map").write_text("".join(f"LOAD /lib/{lib}\n" for lib in libraries))
+            loaded = [f"CMakeFiles/{name}.dir/{source}.c.obj", lib + "libc.a", lib + "libretrocrt.a",
+                      "linker stubs", *extra]
+            (self.build / f"{name}.map").write_text("".join(f"LOAD {path}\n" for path in loaded))
 
     def rewrite(self, change, rehash=True):
         manifest = json.loads((self.out / "bundle.json").read_text())
@@ -72,7 +77,7 @@ class Bundle(unittest.TestCase):
         self.assertFalse(self.manifest["provenance"]["dirty"])
         self.compile(2)
         (self.repo / "untracked").write_text("x")
-        again = guest_tools.bundle(self.build, self.out)
+        again = guest_tools.bundle(self.build, self.out, guest_tools.source_state())
         self.assertTrue(again["provenance"]["dirty"])
         self.assertEqual(again["content_sha256"], self.manifest["content_sha256"])
         self.assertEqual(verify(self.out, self.manifest["content_sha256"]), again)
@@ -81,14 +86,85 @@ class Bundle(unittest.TestCase):
         self.assertEqual(self.manifest["artifacts"][key]["file"], f"{name}.bin")
 
     def test_unreviewed_toolchain_or_library_stops_the_bundle(self):
-        self.compile(1, ("libc.a", "libNavigationLib.a"))
-        with self.assertRaisesRegex(ValueError, "does not cover libNavigationLib.a"):
-            guest_tools.bundle(self.build, self.out)
+        lib = "/Retro68-build/toolchain/lib/"
+        for extra in (lib + "libNavigationLib.a", lib + "libstdc++.a", lib + "libfoo-bar.a",
+                      lib + "libfoo.a", lib + "vendor.o", "/build/vendor.o", "vendor.o", "/other/libc.a",
+                      "CMakeFiles/Other.dir/other.c.obj"):
+            with self.subTest(extra=extra):
+                self.compile(1, extra)
+                with self.assertRaisesRegex(ValueError, "does not cover " + re.escape(extra)):
+                    guest_tools.bundle(self.build, self.out, guest_tools.source_state())
         self.compile(1)
         (self.repo / "tools/retro68.lock").write_text("sheepstation-retro68:" + "0" * 40 + "\n")
         with self.assertRaisesRegex(ValueError, "names another toolchain"):
-            guest_tools.bundle(self.build, self.out)
+            guest_tools.bundle(self.build, self.out, guest_tools.source_state())
         self.assertEqual(verify(self.out), self.manifest, "a failed bundle must keep the last one")
+
+    def test_provenance_describes_the_tree_that_was_built(self):
+        source = guest_tools.source_state()
+        (self.repo / "guest-tools/network_check.c").write_text("changed while building")
+        with self.assertRaisesRegex(ValueError, "changed during the build"):
+            guest_tools.bundle(self.build, self.out, source)
+        self.assertEqual(verify(self.out), self.manifest)
+
+        # Another repository named by the environment must not vouch for this one.
+        os.environ["GIT_DIR"] = str(ROOT / ".git")
+        self.addCleanup(os.environ.pop, "GIT_DIR", None)
+        self.assertEqual(guest_tools.source_state()[0], source[0])
+        self.assertTrue(guest_tools.source_state()[1])
+        os.environ.pop("GIT_DIR")
+        guest_tools.ROOT = self.repo / "guest-tools"
+        with self.assertRaisesRegex(ValueError, "not the top of a Git checkout"):
+            guest_tools.source_state()
+
+    def test_make_settings_cannot_redirect_the_build(self):
+        env = {key: value for key, value in os.environ.items()
+               if key not in ("MAKEFLAGS", "MAKEOVERRIDES", "MFLAGS")}
+        settings = {f"GUEST_TOOLS_{name}": "/redirected" for name in ("SRC", "BUILD", "OUT")}
+        for args, extra in (([], settings), ([f"{k}={v}" for k, v in settings.items()], {})):
+            shown = subprocess.run(["make", "-n", "guest-tools-compile", "guest-tools", *args], cwd=ROOT,
+                                   env={**env, **extra}, capture_output=True, text=True, check=True).stdout
+            self.assertIn("tools/guest_tools.py", shown)
+            self.assertNotIn("/redirected", shown)
+
+    def test_only_an_earlier_bundle_is_replaced(self):
+        def bundle():
+            return guest_tools.bundle(self.build, self.out, guest_tools.source_state())
+
+        def refused(message):
+            before = {path: path.read_bytes() for path in self.out.rglob("*") if path.is_file()}
+            with self.assertRaisesRegex(ValueError, message):
+                bundle()
+            self.assertEqual(before, {p: p.read_bytes() for p in self.out.rglob("*") if p.is_file()})
+
+        (self.out / "my notes.txt").write_text("keep")
+        refused("my notes.txt")
+        (self.out / "my notes.txt").unlink()
+        self.rewrite(lambda m: m.update(shared_headers=1), rehash=False)
+        self.assertEqual(bundle(), self.manifest, "an older or damaged bundle can be replaced")
+        (self.out / "bundle.json").unlink()
+        refused("not an earlier bundle")
+        shutil.rmtree(self.out)
+        self.out.mkdir()
+        self.assertEqual(bundle(), self.manifest)
+        shutil.move(self.out, self.build / "real")
+        self.out.symlink_to(self.build / "real")
+        refused("not a folder")
+        verify(self.build / "real")
+
+    def test_shared_header_hashes_come_from_the_checked_copies(self):
+        record = json.loads((self.repo / "kit/GuestTools/shared-headers.json").read_text())
+        self.assertEqual(self.manifest["shared_headers"],
+                         {"version": record["version"], "files": record["files"]})
+        with (self.repo / "kit/GuestTools/gt_host_guard.h").open("a") as header:
+            header.write("\n")
+        with self.assertRaisesRegex(ValueError, "does not match the headers"):
+            guest_tools.bundle(self.build, self.out, guest_tools.source_state())
+
+    def test_notice_covers_newlib_files_without_their_own_notice(self):
+        notice = (ROOT / "guest-tools/NOTICE.txt").read_text()
+        self.assertIn("Copyright (c) 1994-2009  Red Hat, Inc. All rights reserved.", notice)
+        self.assertIn("Copyright (c) 1981-2000 The Regents of the University of California.", notice)
 
     def test_missing_extra_and_linked_files(self):
         (self.out / "Extra.bin").write_bytes(b"x")
@@ -101,10 +177,18 @@ class Bundle(unittest.TestCase):
         elsewhere = self.build / "icon.r"
         elsewhere.write_bytes(saved)
         icon.symlink_to(elsewhere)
-        self.rejects("symbolic link")
+        self.rejects("not a regular file")
         icon.unlink()
         icon.write_bytes(saved)
         verify(self.out)
+        for folder in ("empty", "icons/empty"):
+            (self.out / folder).mkdir()
+            self.rejects("unexpected folder")
+            (self.out / folder).rmdir()
+        link = self.build / "link"
+        link.symlink_to(self.out)
+        with self.assertRaisesRegex(ValueError, "not a real directory"):
+            verify(link)
         (self.out / "bundle.json").unlink()
         self.rejects("missing bundle.json")
 
@@ -154,14 +238,22 @@ class Bundle(unittest.TestCase):
         good = (self.out / "bundle.json").read_bytes()
         key = next(iter(self.manifest["artifacts"]))
         for change, message in (
-                (lambda m: m.update(toolchain="other"), "content_sha256 mismatch"),
+                (lambda m: m.update(version=9), "content_sha256 mismatch"),
+                (lambda m: m.update(toolchain="other"), "bad toolchain"),
                 (lambda m: m.update(note="x"), "unexpected keys"),
                 (lambda m: m.pop("provenance"), "unexpected keys"),
                 (lambda m: m.update(schema="sheepstation-guest-apps/2"), "unsupported schema"),
                 (lambda m: m.update(version=True), "bad version"),
-                (lambda m: m.update(shared_headers="1"), "bad shared_headers"),
+                (lambda m: m.update(shared_headers=1), "bad shared_headers"),
+                (lambda m: m["shared_headers"].update(version=0), "bad shared_headers"),
+                (lambda m: m["shared_headers"]["files"].update({"a.h": "0"}), "bad shared_headers"),
+                (lambda m: m["shared_headers"]["files"].update({"gt_host_guard.h": "0" * 64}),
+                 "content_sha256 mismatch"),
                 (lambda m: m["provenance"].update(dirty=0), "bad provenance"),
                 (lambda m: m["provenance"].update(commit="main"), "bad provenance"),
+                (lambda m: m["provenance"].update(commit="0" * 40), "bad provenance"),
+                (lambda m: m["provenance"].update(repository="http://github.com/a/b"), "bad provenance"),
+                (lambda m: m["provenance"].update(repository="https://github.com/a/b\n"), "bad provenance"),
                 (lambda m: m["files"].update({"../escape": "0" * 64}), "unexpected file"),
                 (lambda m: m["files"].pop("NOTICE.txt"), "no NOTICE"),
                 (lambda m: m["artifacts"][key].update(file="../Other.bin"), "bad file name"),
@@ -176,6 +268,24 @@ class Bundle(unittest.TestCase):
         self.rejects("duplicate key")
         (self.out / "bundle.json").write_bytes(b"{")
         self.rejects("")
+        (self.out / "bundle.json").write_bytes(b"[" * 200000)
+        self.rejects("nested too deeply")
+
+    def test_command_reports_what_was_and_was_not_proved(self):
+        def run(*args):
+            return subprocess.run([sys.executable, "-I", ROOT / "tools/guest_tools_verify.py", self.out, *args],
+                                  capture_output=True, text=True)
+
+        self.assertIn("NOT compared with a pin", run().stdout)
+        pinned = run("--content-sha256", self.manifest["content_sha256"])
+        self.assertIn("matches the pin", pinned.stdout)
+        self.assertIn("Claimed source, unauthenticated: " + guest_tools.REPOSITORY, pinned.stdout)
+        (self.out / "bad\x1b[2J").write_text("")
+        failed = run()
+        self.assertEqual(failed.returncode, 1)
+        self.assertIn("inventory mismatch", failed.stderr)
+        self.assertNotIn("\x1b", failed.stderr)
+        self.assertNotIn("Traceback", failed.stderr)
 
 
 if __name__ == "__main__":

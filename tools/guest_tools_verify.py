@@ -2,8 +2,9 @@
 
     python3 -I tools/guest_tools_verify.py out/guest-tools [--content-sha256 PIN]
 
-Without a pin this proves the bundle is complete and self-consistent. Only a pin
-from a trusted source proves it is the bundle that was reviewed.
+Without a pin this proves only that the bundle agrees with itself. A pin from a
+trusted source proves that it is complete and is the bundle that was reviewed.
+No check authenticates provenance: it is what the builder claimed.
 """
 import argparse
 import binascii
@@ -11,6 +12,7 @@ import hashlib
 import json
 from pathlib import Path
 import re
+import stat
 
 SCHEMA = "sheepstation-guest-apps/1"
 CONTENT_KEYS = ("schema", "version", "toolchain", "shared_headers", "artifacts", "files")
@@ -53,6 +55,10 @@ def forks(data, name, ftype, creator):
     return data[128:128 + size], data[start:start + resource_size]
 
 
+def is_digest(value):
+    return isinstance(value, str) and HEX64.fullmatch(value) is not None
+
+
 def no_duplicates(pairs):
     result = dict(pairs)
     require(len(result) == len(pairs), "bundle.json: duplicate key")
@@ -62,24 +68,37 @@ def no_duplicates(pairs):
 def verify(root, pin=None):
     """Return the manifest of an exact bundle, or raise ValueError."""
     root = Path(root)
-    entries = sorted(root.rglob("*"))
-    require(not any(path.is_symlink() for path in entries), "symbolic link in the bundle")
-    present = {path.relative_to(root).as_posix() for path in entries if not path.is_dir()}
+    require(stat.S_ISDIR(root.lstat().st_mode), "the bundle is not a real directory")
+    present, folders = set(), set()
+    for path in root.rglob("*"):
+        name, mode = path.relative_to(root).as_posix(), path.lstat().st_mode
+        require(stat.S_ISREG(mode) or stat.S_ISDIR(mode), f"{name} is not a regular file or folder")
+        (folders if stat.S_ISDIR(mode) else present).add(name)
     require("bundle.json" in present, "missing bundle.json")
-    manifest = json.loads((root / "bundle.json").read_bytes(), object_pairs_hook=no_duplicates)
+    try:
+        manifest = json.loads((root / "bundle.json").read_bytes(), object_pairs_hook=no_duplicates)
+    except RecursionError:
+        raise ValueError("bundle.json: nested too deeply") from None
     require(isinstance(manifest, dict)
             and set(manifest) == {*CONTENT_KEYS, "content_sha256", "provenance"},
             "bundle.json: unexpected keys")
     require(manifest["schema"] == SCHEMA, "bundle.json: unsupported schema")
-    for key in ("version", "shared_headers"):
-        require(type(manifest[key]) is int and manifest[key] > 0, f"bundle.json: bad {key}")
-    require(isinstance(manifest["toolchain"], str) and manifest["toolchain"],
+    require(type(manifest["version"]) is int and manifest["version"] > 0, "bundle.json: bad version")
+    require(isinstance(manifest["toolchain"], str)
+            and re.fullmatch(r"sheepstation-retro68:[0-9a-f]{40}", manifest["toolchain"]),
             "bundle.json: bad toolchain")
+    headers = manifest["shared_headers"]
+    require(isinstance(headers, dict) and set(headers) == {"version", "files"}
+            and type(headers["version"]) is int and headers["version"] > 0
+            and isinstance(headers["files"], dict) and headers["files"]
+            and all(re.fullmatch(r"[a-z_]+\.h", name) and is_digest(digest)
+                    for name, digest in headers["files"].items()), "bundle.json: bad shared_headers")
     provenance = manifest["provenance"]
     require(isinstance(provenance, dict) and set(provenance) == {"repository", "commit", "dirty"}
             and isinstance(provenance["repository"], str)
+            and re.fullmatch(r"https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", provenance["repository"])
             and isinstance(provenance["commit"], str)
-            and re.fullmatch(r"[0-9a-f]{40}", provenance["commit"])
+            and re.fullmatch(r"[0-9a-f]{40}", provenance["commit"]) and provenance["commit"] != "0" * 40
             and type(provenance["dirty"]) is bool, "bundle.json: bad provenance")
 
     artifacts, files = manifest["artifacts"], manifest["files"]
@@ -98,8 +117,10 @@ def verify(root, pin=None):
     for name, digest in files.items():
         require(name == "NOTICE.txt" or re.fullmatch(r"icons/[a-z_]+_icon\.r", name),
                 f"bundle.json: unexpected file {name}")
-        require(isinstance(digest, str) and HEX64.fullmatch(digest), f"bundle.json: bad digest for {name}")
+        require(is_digest(digest), f"bundle.json: bad digest for {name}")
     require(present == expected, "inventory mismatch: " + ", ".join(sorted(present ^ expected)))
+    require(folders == {name.rsplit("/", 1)[0] for name in expected if "/" in name},
+            "unexpected folder in the bundle")
 
     require(manifest["content_sha256"] == content_sha256(manifest), "content_sha256 mismatch")
     require(pin is None or manifest["content_sha256"] == pin, "bundle does not match the pin")
@@ -125,10 +146,15 @@ def main():
     try:
         manifest = verify(args.directory, args.content_sha256)
     except (OSError, ValueError) as error:
-        raise SystemExit(f"Invalid guest tools bundle: {error}")
-    dirty = " from a DIRTY tree" if manifest["provenance"]["dirty"] else ""
-    print(f"Verified {len(manifest['artifacts'])} guest tool(s), content_sha256 "
-          f"{manifest['content_sha256']}, commit {manifest['provenance']['commit']}{dirty}")
+        # File names come from the bundle, so keep control characters off the terminal.
+        text = "".join(c if c.isprintable() else "?" for c in str(error))
+        raise SystemExit(f"Invalid guest tools bundle: {text}")
+    checked = "matches the pin" if args.content_sha256 else "agrees with itself, NOT compared with a pin"
+    print(f"Verified {len(manifest['artifacts'])} guest tool(s): {checked}")
+    print(f"content_sha256 {manifest['content_sha256']}")
+    source = manifest["provenance"]
+    print(f"Claimed source, unauthenticated: {source['repository']} {source['commit']}"
+          + (" with UNCOMMITTED changes" if source["dirty"] else ""))
 
 
 if __name__ == "__main__":

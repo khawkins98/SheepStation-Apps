@@ -1,9 +1,8 @@
 """Bundle the built guest tools for SheepStation's Guest Tools disc.
 
-`make guest-tools` compiles them first. The bundle layout and hash rules are in
+`make guest-tools` runs this, which compiles them first. The bundle layout and hash rules are in
 docs/guest-tools.md; tools/guest_tools_verify.py checks the result.
 """
-import argparse
 import binascii
 import json
 import os
@@ -13,6 +12,7 @@ import shutil
 import subprocess
 import tempfile
 
+from guest_contract import HEADERS, check_record
 from guest_tools_verify import SCHEMA, content_sha256, forks, sha, verify
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -33,7 +33,8 @@ PROGRAMS = {
     "desktop-setup": ("DesktopSetup", "desktop_setup", 3880448122),
     "sheepstation-dock": ("SheepStationDock", "sheepstation_dock", 3880448150),
 }
-# Libraries whose licence notices NOTICE.txt carries.
+# Libraries whose licence notices NOTICE.txt carries, and where they come from.
+TOOLCHAIN = "/Retro68-build/toolchain/"
 NOTICED = {"libretrocrt.a", "libgcc.a", "libc.a", "libInterfaceLib.a", "libAppearanceLib.a",
            "libObjectSupportLib.a"}
 
@@ -50,21 +51,59 @@ def check_notice(notice, toolchain, build):
     """A new compiler or library needs a licence review, not a stale notice."""
     if f"revision {toolchain.split(':')[1]}\n" not in notice:
         raise ValueError("NOTICE.txt names another toolchain. Review its licences, then update it.")
-    for program, _, _ in PROGRAMS.values():
-        linked = set(re.findall(r"^LOAD .*/(lib\w+\.a)$", (build / f"{program}.map").read_text(), re.M))
-        if not linked:
-            raise ValueError(f"No linked libraries listed in {program}.map")
-        if linked - NOTICED:
-            raise ValueError(f"NOTICE.txt does not cover {', '.join(sorted(linked - NOTICED))}")
+    for program, stem, _ in PROGRAMS.values():
+        own = {f"CMakeFiles/{program}.dir/{stem}.c.obj", "linker stubs"}
+        loaded = set(re.findall(r"^LOAD (.+)$", (build / f"{program}.map").read_text(), re.M))
+        if not own <= loaded:
+            raise ValueError(f"{program}.map does not list the program's own object")
+        # Everything else must be a reviewed library from the pinned toolchain.
+        unknown = sorted(path for path in loaded - own
+                         if not path.startswith(TOOLCHAIN) or Path(path).name not in NOTICED)
+        if unknown:
+            raise ValueError(f"NOTICE.txt does not cover {', '.join(unknown)}")
 
 
-def git(*args):
-    return subprocess.check_output(["git", *args], cwd=ROOT, text=True).strip()
+def source_state():
+    """Return the commit and uncommitted changes of exactly this checkout."""
+    # Ignore GIT_DIR and similar settings, which could describe another tree.
+    env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
+
+    def git(*args):
+        return subprocess.check_output(["git", *args], cwd=ROOT, env=env, text=True).strip()
+
+    if Path(git("rev-parse", "--show-toplevel")).resolve() != ROOT.resolve():
+        raise ValueError(f"{ROOT} is not the top of a Git checkout")
+    return git("rev-parse", "HEAD"), git("status", "--porcelain", "--untracked-files=all")
 
 
-def bundle(build, out):
+def check_replaceable(out):
+    """Never delete anything but an earlier bundle, which may be damaged or older."""
+    if not os.path.lexists(out):
+        return
+    if out.is_symlink() or not out.is_dir():
+        raise ValueError(f"{out} is not a folder. Move it away first.")
+    names = {path.relative_to(out).as_posix() for path in out.rglob("*")}
+    if not names:
+        return
+    try:
+        known = json.loads((out / "bundle.json").read_bytes())["schema"] == SCHEMA
+    except (OSError, ValueError, KeyError, TypeError, RecursionError):
+        known = False
+    other = sorted(name for name in names if not re.fullmatch(
+        r"bundle\.json|NOTICE\.txt|icons|icons/[a-z_]+_icon\.r|[A-Za-z]+\.bin", name))
+    if not known or other:
+        raise ValueError(f"{out} is not an earlier bundle"
+                         + (f" (found {', '.join(other)})" if other else "") + ". Move it away first.")
+
+
+def bundle(build, out, source):
+    """Write the bundle for programs compiled while the checkout was in state `source`."""
+    check_replaceable(out)
     toolchain = (ROOT / "tools/retro68.lock").read_text().strip()
-    headers = json.loads((ROOT / "kit/GuestTools/shared-headers.json").read_text())
+    shared = ROOT / "kit/GuestTools"
+    record = (shared / "shared-headers.json").read_bytes()
+    check_record(record, {name: (shared / name).read_bytes() for name in HEADERS})
+    headers = {key: json.loads(record)[key] for key in ("version", "files")}
     notice = (ROOT / "guest-tools/NOTICE.txt").read_bytes()
     check_notice(notice.decode("ascii"), toolchain, build)
     out.parent.mkdir(parents=True, exist_ok=True)
@@ -73,23 +112,24 @@ def bundle(build, out):
         (stage / "icons").mkdir(parents=True)
         artifacts, files = {}, {"NOTICE.txt": sha(notice)}
         (stage / "NOTICE.txt").write_bytes(notice)
-        for key, (program, source, epoch) in PROGRAMS.items():
+        for key, (program, stem, epoch) in PROGRAMS.items():
             data = normalized((build / f"{program}.bin").read_bytes(), epoch)
             data_fork, resource_fork = forks(data, program, "APPL", "NSGT")
             (stage / f"{program}.bin").write_bytes(data)
             artifacts[key] = dict(file=f"{program}.bin", type="APPL", creator="NSGT",
                                   data_sha256=sha(data_fork), resource_sha256=sha(resource_fork),
                                   file_sha256=sha(data))
-            icon = f"icons/{source}_icon.r"
+            icon = f"icons/{stem}_icon.r"
             shutil.copyfile(ROOT / "guest-tools" / icon, stage / icon)
             files[icon] = sha((stage / icon).read_bytes())
         manifest = dict(schema=SCHEMA, version=VERSION, toolchain=toolchain,
-                        shared_headers=headers["version"], artifacts=artifacts, files=files)
+                        shared_headers=headers, artifacts=artifacts, files=files)
         manifest["content_sha256"] = content_sha256(manifest)
-        manifest["provenance"] = dict(repository=REPOSITORY, commit=git("rev-parse", "HEAD"),
-                                      dirty=bool(git("status", "--porcelain")))
+        manifest["provenance"] = dict(repository=REPOSITORY, commit=source[0], dirty=bool(source[1]))
         (stage / "bundle.json").write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n")
         verify(stage)
+        if source_state() != source:
+            raise ValueError("The checkout changed during the build. Run it again.")
         if out.exists():
             os.replace(out, Path(temp) / "previous")
         os.replace(stage, out)
@@ -97,14 +137,21 @@ def bundle(build, out):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("build", type=Path)
-    parser.add_argument("out", type=Path)
-    args = parser.parse_args()
-    manifest = bundle(args.build.resolve(), args.out.resolve())
+    # Both folders are fixed: a setting that moved them could delete or describe something else.
+    build, out = ROOT / "build/guest-tools", ROOT / "out/guest-tools"
+    try:
+        check_replaceable(out)
+        source = source_state()
+        # Start clean, so no earlier object or icon can reach the bundle.
+        if build.exists():
+            shutil.rmtree(build)
+        subprocess.run(["make", "--no-print-directory", "guest-tools-compile"], cwd=ROOT, check=True)
+        manifest = bundle(build, out, source)
+    except (OSError, ValueError, subprocess.CalledProcessError) as error:
+        raise SystemExit(f"No guest tools bundle written: {error}")
     if manifest["provenance"]["dirty"]:
         print("WARNING: uncommitted changes. This bundle cannot be traced to its commit.")
-    print(f"Bundled {args.out} content_sha256 {manifest['content_sha256']}")
+    print(f"Bundled {out}")
 
 
 if __name__ == "__main__":
