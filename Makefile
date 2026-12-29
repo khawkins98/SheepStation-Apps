@@ -1,20 +1,26 @@
 .DEFAULT_GOAL := build
-IMAGE := $(shell cat tools/retro68.lock)
-.PHONY: build doctor package verify test toolchain
+override PINNED_IMAGE := $(shell cat tools/retro68.lock)
+IMAGE := $(PINNED_IMAGE)
+.PHONY: build doctor package verify test toolchain check-toolchain
 toolchain:
 	bash tools/retro68.sh --build
 build: doctor
 	@mkdir -p build
 	docker run --rm --pull=never $(DOCKER_USER) --platform linux/amd64 --network=none -v "$(CURDIR):/src:ro" -v "$(CURDIR)/build:/src/build" -w /src "$(IMAGE)" sh -ec 'cmake -S . -B build -DCMAKE_TOOLCHAIN_FILE=/Retro68-build/toolchain/powerpc-apple-macos/cmake/retroppc.toolchain.cmake -DCMAKE_BUILD_TYPE=Release && cmake --build build --parallel 2'
-doctor:
+check-toolchain:
+	@bash tools/retro68.sh
+ifneq ($(IMAGE),$(PINNED_IMAGE))
+	@echo "IMAGE must match tools/retro68.lock" >&2; exit 1
+endif
+doctor: check-toolchain
 	@for t in git docker python3 cc shasum hformat hmkdir hcopy hattrib humount; do command -v $$t || { echo "Missing command $$t"; exit 1; }; done
 	@python3 -c 'import sys; sys.exit(0 if sys.version_info >= (3,10) else "Python 3.10 or later is required")'
-	@bash tools/retro68.sh
 package: build
 	python3 tools/package.py
 verify:
 	python3 tools/verify.py out
 test:
+	python3 tests/compiler_pin.py
 	python3 tests/volume_icons.py
 	python3 -B tests/test_fetch_guest.py
 	python3 -B tests/test_disk_guest.py
@@ -125,7 +131,7 @@ setup-extended: doctor-extended package pressview
 doctor-extended: doctor
 	@command -v swift || { echo "Install Swift for PressView"; exit 1; }
 	@test -n "$(CLASSIC_SDK)" && git -C "$(CLASSIC_SDK)" cat-file -e "$$(cat tools/classic-sdk.lock)^{commit}" || { echo 'Set CLASSIC_SDK to a checkout containing the pinned revision in tools/classic-sdk.lock'; exit 1; }
-setup-binary:
+setup-binary: check-toolchain
 	docker run --rm --pull=never $(DOCKER_USER) --platform linux/amd64 --network=none -v "$(CURDIR):/src:ro" -v "$(CURDIR)/build:/src/build" -w /src "$(IMAGE)" sh -ec 'cmake -S . -B build/setup -DBUILD_SUITE_SETUP=ON -DCMAKE_TOOLCHAIN_FILE=/Retro68-build/toolchain/powerpc-apple-macos/cmake/retroppc.toolchain.cmake -DCMAKE_BUILD_TYPE=Release && cmake --build build/setup --parallel 2 --target SheepSetup_APPL'
 
 .PHONY: profile-tools
@@ -146,7 +152,7 @@ workshop workshop-extended: doctor
 	python3 tools/system_profile.py "$$ORIGINALS" "$$PRIVATE_DISC" --with-apps $(if $(filter workshop-extended,$@),extended,standard)
 
 .PHONY: update-disc
-update-disc:
+update-disc: check-toolchain
 	@mkdir -p build/update-trial/updates
 	python3 -B updates/illustrations.py build/update-trial/updates/Scenes.h
 	@if [ -n "$(CLASSIC_SDK)" ]; then $(MAKE) pressview; elif [ ! -f build/PressView.bin ]; then echo "Set CLASSIC_SDK for the pinned PressView build"; exit 1; fi
