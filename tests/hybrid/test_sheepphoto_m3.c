@@ -734,6 +734,58 @@ static void test_m3_polish_fixes(void)
     printf("  [PASS] test_m3_polish_fixes\n");
 }
 
+static void test_live_paint_queue_and_preview_gate(void)
+{
+    SpLivePaintQueue q;
+    float out[48][3];
+    size_t n = 0u;
+    int i;
+
+    /* 1. Init and duplicate suppression. */
+    sp_live_q_init(&q, 10.0f, 20.0f);
+    assert(q.count == 1u);
+    sp_live_q_push(&q, 10.0f, 20.0f);
+    assert(q.count == 1u);
+    sp_live_q_push(&q, 12.0f, 22.0f);
+    assert(q.count == 2u);
+    sp_live_q_push(&q, 12.0f, 22.0f);
+    assert(q.count == 2u);
+
+    /* 2. Take chunk carries last flushed point forward as anchor. */
+    assert(sp_live_q_take_chunk(&q, out, 48u, &n) == 2u && n == 2u);
+    assert(out[0][0] == 10.0f && out[0][1] == 20.0f);
+    assert(out[1][0] == 12.0f && out[1][1] == 22.0f);
+    assert(q.count == 1u && q.pts[0][0] == 12.0f && q.pts[0][1] == 22.0f);
+    assert(sp_live_q_take_chunk(&q, out, 48u, &n) == 0u && n == 0u);
+
+    /* 3. Decimation at capacity preserves first anchor and always keeps latest endpoint. */
+    sp_live_q_init(&q, 0.0f, 0.0f);
+    for (i = 1; i <= 150; ++i) {
+        sp_live_q_push(&q, (float)i, (float)(i * 2));
+    }
+    assert(q.count >= 2u && q.count <= SP_LIVE_Q_CAP);
+    assert(q.pts[0][0] == 0.0f && q.pts[0][1] == 0.0f);
+    assert(q.pts[q.count - 1u][0] == 150.0f && q.pts[q.count - 1u][1] == 300.0f);
+
+    /* 4. Taking a capped chunk preserves remaining points with seamless overlap. */
+    sp_live_q_init(&q, 0.0f, 0.0f);
+    for (i = 1; i <= 55; ++i) {
+        sp_live_q_push(&q, (float)i, 0.0f);
+    }
+    assert(q.count == 56u);
+    assert(sp_live_q_take_chunk(&q, out, 48u, &n) == 48u && n == 48u);
+    assert(out[0][0] == 0.0f && out[47][0] == 47.0f);
+    assert(q.count == 9u && q.pts[0][0] == 47.0f && q.pts[8][0] == 55.0f);
+
+    /* 5. QuickDraw local preview gating: opaque solid brush only. */
+    assert(sp_live_paint_allow_qd_preview(0, 100, 100) == 1);
+    assert(sp_live_paint_allow_qd_preview(0, 85, 85) == 1);
+    assert(sp_live_paint_allow_qd_preview(0, 84, 100) == 0);
+    assert(sp_live_paint_allow_qd_preview(0, 100, 84) == 0);
+    assert(sp_live_paint_allow_qd_preview(1, 100, 100) == 0);
+    printf("  [PASS] test_live_paint_queue_and_preview_gate\n");
+}
+
 int main(void)
 {
     printf("Running SheepPhoto M3 Rich UI tests...\n");
@@ -745,6 +797,7 @@ int main(void)
     test_m2_live_fixes();
     test_m3_live_qa_fixes();
     test_m3_polish_fixes();
+    test_live_paint_queue_and_preview_gate();
     printf("ALL SheepPhoto M3 Rich UI tests PASSED!\n");
     return 0;
 }

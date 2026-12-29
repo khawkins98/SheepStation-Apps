@@ -792,14 +792,14 @@ void sp_tools_ui_dispose_mac(void)
 void sp_tools_ui_show_tools_mac(int visible)
 {
     if (!s_tools_win) return;
-    if (visible) { ShowWindow(s_tools_win); BringToFront(s_tools_win); }
+    if (visible) ShowWindow(s_tools_win);
     else HideWindow(s_tools_win);
 }
 
 void sp_tools_ui_show_options_mac(int visible)
 {
     if (!s_opts_win) return;
-    if (visible) { ShowWindow(s_opts_win); BringToFront(s_opts_win); }
+    if (visible) ShowWindow(s_opts_win);
     else HideWindow(s_opts_win);
 }
 

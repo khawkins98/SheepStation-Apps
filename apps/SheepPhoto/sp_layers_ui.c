@@ -509,7 +509,7 @@ void sp_layers_ui_dispose_mac(void)
 void sp_layers_ui_show_layers_mac(int visible)
 {
     if (!s_layers_win) return;
-    if (visible) { ShowWindow(s_layers_win); BringToFront(s_layers_win); }
+    if (visible) ShowWindow(s_layers_win);
     else {
         if (s_rename_te) {
             sp_layers_ui_cancel_rename_mac(s_live_st);
@@ -521,14 +521,14 @@ void sp_layers_ui_show_layers_mac(int visible)
 void sp_layers_ui_show_history_mac(int visible)
 {
     if (!s_hist_win) return;
-    if (visible) { ShowWindow(s_hist_win); BringToFront(s_hist_win); }
+    if (visible) ShowWindow(s_hist_win);
     else HideWindow(s_hist_win);
 }
 
 void sp_props_ui_show_mac(int visible)
 {
     if (!s_props_win) return;
-    if (visible) { ShowWindow(s_props_win); BringToFront(s_props_win); }
+    if (visible) ShowWindow(s_props_win);
     else HideWindow(s_props_win);
 }
 

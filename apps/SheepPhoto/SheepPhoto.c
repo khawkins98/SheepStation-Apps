@@ -2697,6 +2697,7 @@ static void open_about_dialog(void)
     KillControls(win);
     DisposeWindow(win);
     SetPort(saved);
+    sp_shell_ensure_doc_hilite_mac();
 }
 
 static void open_info_dialog(const char *title, const char *const *lines, int line_count)
@@ -2783,6 +2784,7 @@ static void open_info_dialog(const char *title, const char *const *lines, int li
     KillControls(win);
     DisposeWindow(win);
     SetPort(saved);
+    sp_shell_ensure_doc_hilite_mac();
 }
 
 static void open_capabilities_dialog(void)
@@ -4216,6 +4218,14 @@ static void submit_polygon_lasso(SpDocWindow *dw)
     sp_tools_ui_refresh_mac(&s_state);
 }
 
+typedef struct {
+    unsigned delay;
+    int      saw_event;
+    int      session_closed;
+} SpPumpCtx;
+
+static int pump_events(SpPumpCtx *pctx);
+
 /* --- Live coalesced brush streaming over Hybrid 1.1 HostShmSurface --- */
 
 typedef struct {
@@ -4263,18 +4273,55 @@ static void live_stroke_on_session_closed(void *user, uint16_t err_code)
     ctx->err_code = err_code;
 }
 
-static int live_paint_stroke_flush(SpDocWindow *dw, const char *ckey, uint64_t layer_id,
+static void union_view_rect(int *dst_valid, Rect *dst_r,
+                            int x0, int y0, int x1, int y1)
+{
+    if (!dst_valid || !dst_r || x1 <= x0 || y1 <= y0) return;
+    if (!*dst_valid) {
+        SetRect(dst_r, (short)x0, (short)y0, (short)x1, (short)y1);
+        *dst_valid = 1;
+    } else {
+        if (x0 < dst_r->left) dst_r->left = (short)x0;
+        if (y0 < dst_r->top) dst_r->top = (short)y0;
+        if (x1 > dst_r->right) dst_r->right = (short)x1;
+        if (y1 > dst_r->bottom) dst_r->bottom = (short)y1;
+    }
+}
+
+static void union_rect_ptr(int *dst_valid, Rect *dst_r, const Rect *src_r)
+{
+    if (!src_r) return;
+    union_view_rect(dst_valid, dst_r, src_r->left, src_r->top, src_r->right, src_r->bottom);
+}
+
+static void qd_preview_rect_for_seg(const SpDocWindow *dw,
+                                    int vx0, int vy0, int vx1, int vy1,
+                                    int brush_size,
+                                    int *dst_valid, Rect *dst_r)
+{
+    int pad = (brush_size > 1 ? (brush_size / 2) : 1) + 4;
+    int x0 = (vx0 < vx1 ? vx0 : vx1) - pad;
+    int y0 = (vy0 < vy1 ? vy0 : vy1) - pad;
+    int x1 = (vx0 > vx1 ? vx0 : vx1) + pad + 1;
+    int y1 = (vy0 > vy1 ? vy0 : vy1) + pad + 1;
+    if (!dw || !dst_valid || !dst_r) return;
+    if (x0 < 0) x0 = 0;
+    if (y0 < 0) y0 = 0;
+    if (x1 > dw->canvas_w) x1 = dw->canvas_w;
+    if (y1 > dw->canvas_h) y1 = dw->canvas_h;
+    union_view_rect(dst_valid, dst_r, x0, y0, x1, y1);
+}
+
+static int submit_live_paint_chunk(SpDocWindow *dw, const char *ckey, uint64_t layer_id,
                                    const uint8_t rgba[4], int is_eraser,
                                    const float (*pts)[3], size_t point_count,
-                                   uint32_t render_wait_ticks)
+                                   SpLiveStrokePumpCtx *out_ctx)
 {
     const SheepHybridTransport *tr = SheepHybridMacTransport();
-    SheepHybridEventHandlers handlers;
-    SpLiveStrokePumpCtx ctx;
-    uint32_t req_id = 0u, start_ticks, handled = 0u;
+    uint32_t req_id = 0u;
     int len;
 
-    if (!dw || !dw->is_engine_doc || !use_shm_surface() ||
+    if (!dw || !out_ctx || !dw->is_engine_doc || !use_shm_surface() ||
         !s_hybrid_online || !s_hybrid.open_ok || s_engine_phase != SP_EP_READY) {
         return 0;
     }
@@ -4297,56 +4344,44 @@ static int live_paint_stroke_flush(SpDocWindow *dw, const char *ckey, uint64_t l
         return 0;
     }
 
-    memset(&ctx, 0, sizeof(ctx));
-    ctx.target_req_id = req_id;
-    ctx.doc_handle = dw->engine_handle;
-    ctx.dw = dw;
-    memset(&handlers, 0, sizeof(handlers));
-    handlers.on_job_reply = live_stroke_on_job_reply;
-    handlers.on_job_error = live_stroke_on_job_error;
-    handlers.on_session_closed = live_stroke_on_session_closed;
-    handlers.user_ctx = &ctx;
+    memset(out_ctx, 0, sizeof(*out_ctx));
+    out_ctx->target_req_id = req_id;
+    out_ctx->doc_handle = dw->engine_handle;
+    out_ctx->dw = dw;
+    return 1;
+}
 
-    start_ticks = (uint32_t)TickCount();
-    while (!ctx.done && !ctx.session_closed &&
-           (uint32_t)((uint32_t)TickCount() - start_ticks) < 120u) {
-        if (SheepHybridPump(&s_hybrid, tr, s_tile_buf, (uint32_t)sizeof(s_tile_buf),
-                            &handlers, &handled) != 0) {
-            if (!ctx.done) {
-                ctx.ok = 0;
-                ctx.err_code = s_hybrid.last_err_code;
-            }
-            break;
-        }
-    }
-
-    if (ctx.session_closed) {
+static int handle_live_stroke_exec_done(SpDocWindow *dw, const SpLiveStrokePumpCtx *ctx)
+{
+    const SheepHybridTransport *tr = SheepHybridMacTransport();
+    if (!dw || !ctx) return 0;
+    if (ctx->session_closed) {
         (void)invalidate_all_engine_handles();
         s_hybrid_online = 0;
         s_engine_phase = SP_EP_OFFLINE;
         sp_state_set_status(&s_state, "Engine error (SESSION_CLOSED); edits preserved.");
         return 0;
     }
-    if (!ctx.done || !ctx.ok) {
+    if (!ctx->done || !ctx->ok) {
         char emsg[SP_STATUS_MAX];
-        if (!ctx.done) {
-            (void)SheepHybridCancel(&s_hybrid, tr, req_id, NULL);
+        if (!ctx->done) {
+            (void)SheepHybridCancel(&s_hybrid, tr, ctx->target_req_id, NULL);
         }
         format_hybrid_err(emsg, sizeof(emsg),
-                          ctx.done ? "Live stroke error" : "Live stroke timed out",
-                          ctx.err_code);
+                          ctx->done ? "Live stroke error" : "Live stroke timed out",
+                          ctx->err_code);
         sp_state_set_status(&s_state, emsg);
-        if (!ctx.done || ctx.err_code == SH_ERR_STALE_REV) {
+        if (!ctx->done || ctx->err_code == SH_ERR_STALE_REV) {
             int slot = sp_shell_active_doc_idx_mac();
             if (slot >= 0 && dw->engine_handle != 0u &&
-                (ctx.err_code != SH_ERR_STALE_REV || s_stale_rev_retries < 2)) {
-                if (ctx.err_code == SH_ERR_STALE_REV) {
+                (ctx->err_code != SH_ERR_STALE_REV || s_stale_rev_retries < 2)) {
+                if (ctx->err_code == SH_ERR_STALE_REV) {
                     s_stale_rev_retries++;
                 }
                 s_pending_inspect_refresh = 1;
                 s_pending_inspect_slot = slot;
                 s_pending_inspect_handle = dw->engine_handle;
-            } else if (ctx.err_code == SH_ERR_STALE_REV) {
+            } else if (ctx->err_code == SH_ERR_STALE_REV) {
                 sp_state_set_status(&s_state,
                                     "Revision desync persisted; please reopen document.");
             }
@@ -4354,42 +4389,6 @@ static int live_paint_stroke_flush(SpDocWindow *dw, const char *ckey, uint64_t l
         return 0;
     }
     s_stale_rev_retries = 0;
-    if (!ensure_doc_surface(dw) || !dw->use_surface ||
-        dw->surface_gen == 0u || !dw->surface_canvas.gworld) {
-        return 1;
-    }
-    {
-        uint32_t pre_seq = dw->surface_canvas.last_seq;
-        uint32_t poll_start;
-        Rect dirty_r;
-        const Rect *dirty_ptr = NULL;
-        int dx0, dy0, dx1, dy1;
-        if (sp_stroke_dirty_view_rect(pts, point_count, (int)s_state.brush_size,
-                                      (dw->scroll_x > 0) ? dw->scroll_x : 0,
-                                      (dw->scroll_y > 0) ? dw->scroll_y : 0,
-                                      dw->zoom_pct > 0 ? dw->zoom_pct : 100,
-                                      dw->canvas_w, dw->canvas_h,
-                                      &dx0, &dy0, &dx1, &dy1)) {
-            SetRect(&dirty_r, (short)dx0, (short)dy0, (short)dx1, (short)dy1);
-            dirty_ptr = &dirty_r;
-        }
-        dw->surface_dirty = 1;
-        /* Submits async SURFACE_RENDER and attempts an immediate acquire. */
-        if (!pump_doc_surface_rect(dw, dirty_ptr) || dw->surface_dirty) {
-            /* Render or acquire failed; stop without spinning and retry on idle. */
-            return 1;
-        }
-        /* Wait briefly for the async worker render to bump hdr->seq and blit only the dirty patch. */
-        poll_start = (uint32_t)TickCount();
-        while (dw->surface_canvas.last_seq == pre_seq &&
-               s_hybrid_online &&
-               !dw->surface_dirty &&
-               (uint32_t)((uint32_t)TickCount() - poll_start) < render_wait_ticks) {
-            if (!pump_doc_surface_rect(dw, dirty_ptr)) {
-                break;
-            }
-        }
-    }
     return 1;
 }
 
@@ -4398,7 +4397,25 @@ static void on_canvas_click(void *user, Point local, unsigned modifiers)
     SpDocWindow *dw = sp_shell_active_doc_mac();
     int dx, dy;
     (void)user;
-    if (!dw || !s_state.doc_loaded || s_state.in_modal || s_state.pending_op != SP_PEND_NONE) return;
+    if (!dw || !s_state.doc_loaded || s_state.in_modal) return;
+    /* Do not silently drop a user click while a deferred background inspect is in flight. */
+    if (s_engine_phase == SP_EP_SUBMIT_WAIT && s_active_edit_op == SP_OP_INSPECT &&
+        s_hybrid_online && s_hybrid.open_ok) {
+        uint32_t wait_start = (uint32_t)TickCount();
+        uint32_t last_tick = wait_start - 1u;
+        SpPumpCtx pctx;
+        memset(&pctx, 0, sizeof(pctx));
+        while (s_engine_phase == SP_EP_SUBMIT_WAIT && s_active_edit_op == SP_OP_INSPECT &&
+               s_hybrid_online && (uint32_t)((uint32_t)TickCount() - wait_start) < 15u) {
+            uint32_t now_t = (uint32_t)TickCount();
+            if (now_t == last_tick) continue;
+            last_tick = now_t;
+            if (pump_events(&pctx) != 0) break;
+        }
+        dw = sp_shell_active_doc_mac();
+        if (!dw || !s_state.doc_loaded || s_state.in_modal) return;
+    }
+    if (s_state.pending_op != SP_PEND_NONE) return;
     if (local.h < 0 || local.v < 0 || local.h >= dw->canvas_w || local.v >= dw->canvas_h) return;
 
     sp_docwin_view_to_doc(dw, local.h, local.v, &dx, &dy);
@@ -4750,29 +4767,84 @@ static void on_canvas_click(void *user, Point local, unsigned modifiers)
 
         if (dw->is_engine_doc && use_shm_surface() && s_hybrid_online &&
             s_hybrid.open_ok && s_engine_phase == SP_EP_READY) {
-            /* Stream real anti-aliased PhotoCraft brush dabs live over HostShmSurface. */
+            /* Non-blocking 3-state pipelined live brush streaming over HostShmSurface.
+             * GetMouse() is sampled on every StillDown() iteration without waiting on IPC,
+             * and broker/SHM polling is tick-paced (<= 60 Hz) to avoid lock contention. */
+            enum { SP_PIPE_IDLE = 0, SP_PIPE_WAIT_EXEC = 1, SP_PIPE_WAIT_RENDER = 2 };
             static uint32_t s_live_stroke_seq = 0u;
+            const SheepHybridTransport *tr = SheepHybridMacTransport();
+            SheepHybridEventHandlers handlers;
+            SpLiveStrokePumpCtx ctx;
+            SpLivePaintQueue q;
             char ckey[24];
             uint64_t layer_id = s_state.layers[s_state.selected_layer].id;
             int is_eraser = (s_state.active_tool == SP_TOOL_ERASER) ? 1 : 0;
-            float live_pts[48][3];
-            size_t live_n = 0u;
-            uint32_t last_flush_ticks = (uint32_t)TickCount();
+            int allow_preview = sp_live_paint_allow_qd_preview(
+                is_eraser, s_state.brush_opacity, s_state.brush_flow);
+            float chunk_pts[48][3];
+            size_t chunk_n = 0u;
+            int pipe_state = SP_PIPE_IDLE;
             int live_ok = 1;
-            int did_flush = 0;
+            int did_submit = 0;
+            int preview_dirty_valid = 0;
+            int inflight_dirty_valid = 0;
+            int render_dirty_valid = 0;
+            int final_dirty_valid = 0;
+            Rect preview_dirty_r, inflight_dirty_r, render_dirty_r, final_dirty_r;
+            uint32_t pre_seq = 0u;
+            uint32_t now_t = (uint32_t)TickCount();
+            uint32_t exec_start_tick = now_t;
+            uint32_t render_start_tick = now_t;
+            uint32_t last_submit_tick = now_t;
+            uint32_t last_poll_tick = now_t;
+            uint32_t handled = 0u;
+            int rx0, ry0, rx1, ry1;
+
+            memset(&preview_dirty_r, 0, sizeof(preview_dirty_r));
+            memset(&inflight_dirty_r, 0, sizeof(inflight_dirty_r));
+            memset(&render_dirty_r, 0, sizeof(render_dirty_r));
+            memset(&final_dirty_r, 0, sizeof(final_dirty_r));
+            memset(&ctx, 0, sizeof(ctx));
+            memset(&handlers, 0, sizeof(handlers));
+            handlers.on_job_reply = live_stroke_on_job_reply;
+            handlers.on_job_error = live_stroke_on_job_error;
+            handlers.on_session_closed = live_stroke_on_session_closed;
+            handlers.user_ctx = &ctx;
 
             /* Cancel any deferred idle inspect so rapid back-to-back strokes stay instant. */
             s_deferred_inspect_tick = 0u;
 
             snprintf(ckey, sizeof(ckey), "bs%u", (unsigned)(++s_live_stroke_seq));
-            live_pts[0][0] = (float)dx;
-            live_pts[0][1] = (float)dy;
-            live_pts[0][2] = 1.0f;
-            live_n = 1u;
+            sp_live_q_init(&q, (float)dx, (float)dy);
 
-            if (live_paint_stroke_flush(dw, ckey, layer_id, rgba, is_eraser, live_pts, live_n, 4u)) {
-                did_flush = 1;
-                last_flush_ticks = (uint32_t)TickCount();
+            chunk_pts[0][0] = (float)dx;
+            chunk_pts[0][1] = (float)dy;
+            chunk_pts[0][2] = 1.0f;
+            chunk_n = 1u;
+            if (sp_stroke_dirty_view_rect(chunk_pts, chunk_n, (int)s_state.brush_size,
+                                          (dw->scroll_x > 0) ? dw->scroll_x : 0,
+                                          (dw->scroll_y > 0) ? dw->scroll_y : 0,
+                                          dw->zoom_pct > 0 ? dw->zoom_pct : 100,
+                                          dw->canvas_w, dw->canvas_h,
+                                          &rx0, &ry0, &rx1, &ry1)) {
+                union_view_rect(&inflight_dirty_valid, &inflight_dirty_r, rx0, ry0, rx1, ry1);
+                union_view_rect(&final_dirty_valid, &final_dirty_r, rx0, ry0, rx1, ry1);
+            }
+            if (submit_live_paint_chunk(dw, ckey, layer_id, rgba, is_eraser,
+                                        chunk_pts, chunk_n, &ctx)) {
+                did_submit = 1;
+                pipe_state = SP_PIPE_WAIT_EXEC;
+                exec_start_tick = last_submit_tick = last_poll_tick = (uint32_t)TickCount();
+                /* Draw local QD preview only after initial submit succeeds so a failed
+                 * submit never leaves an orphaned dot on the canvas. */
+                if (allow_preview) {
+                    sp_docwin_draw_drag_dot_mac(dw, local.h, local.v, s_state.brush_size, rgba);
+                    qd_preview_rect_for_seg(dw, local.h, local.v, local.h, local.v,
+                                            s_state.brush_size, &preview_dirty_valid, &preview_dirty_r);
+                    union_rect_ptr(&inflight_dirty_valid, &inflight_dirty_r, &preview_dirty_r);
+                    union_rect_ptr(&final_dirty_valid, &final_dirty_r, &preview_dirty_r);
+                    preview_dirty_valid = 0;
+                }
             } else {
                 live_ok = 0;
             }
@@ -4784,32 +4856,123 @@ static void on_canvas_click(void *user, Point local, unsigned modifiers)
                 cur.v = (short)(cur.v - dw->ruler_offset);
                 if (cur.h != prev.h || cur.v != prev.v) {
                     int ndx, ndy;
-                    sp_docwin_view_to_doc(dw, cur.h, cur.v, &ndx, &ndy);
-                    if (live_n < 48u) {
-                        live_pts[live_n][0] = (float)ndx;
-                        live_pts[live_n][1] = (float)ndy;
-                        live_pts[live_n][2] = 1.0f;
-                        live_n++;
+                    if (allow_preview) {
+                        sp_docwin_draw_drag_seg_mac(dw, prev.h, prev.v, cur.h, cur.v,
+                                                    s_state.brush_size, rgba);
+                        qd_preview_rect_for_seg(dw, prev.h, prev.v, cur.h, cur.v,
+                                                s_state.brush_size,
+                                                &preview_dirty_valid, &preview_dirty_r);
+                        union_rect_ptr(&final_dirty_valid, &final_dirty_r, &preview_dirty_r);
                     }
+                    sp_docwin_view_to_doc(dw, cur.h, cur.v, &ndx, &ndy);
+                    sp_live_q_push(&q, (float)ndx, (float)ndy);
                     prev = cur;
                 }
-                /* Frame-pace at ~30 Hz (2 ticks) or batch cap (32 pts) instead of flushing every 3 px. */
-                if (live_n > 1u &&
-                    (live_n >= 32u || (uint32_t)((uint32_t)TickCount() - last_flush_ticks) >= 2u)) {
-                    if (live_paint_stroke_flush(dw, ckey, layer_id, rgba, is_eraser, live_pts, live_n, 4u)) {
-                        did_flush = 1;
-                        /* Carry the last flushed point forward so segments join seamlessly. */
-                        live_pts[0][0] = live_pts[live_n - 1u][0];
-                        live_pts[0][1] = live_pts[live_n - 1u][1];
-                        live_pts[0][2] = live_pts[live_n - 1u][2];
-                        live_n = 1u;
-                        last_flush_ticks = (uint32_t)TickCount();
-                    } else {
-                        live_ok = 0;
+
+                now_t = (uint32_t)TickCount();
+                if (pipe_state == SP_PIPE_WAIT_EXEC) {
+                    if (now_t != last_poll_tick) {
+                        last_poll_tick = now_t;
+                        if (SheepHybridPump(&s_hybrid, tr, s_tile_buf, (uint32_t)sizeof(s_tile_buf),
+                                            &handlers, &handled) != 0) {
+                            if (!ctx.done) {
+                                ctx.ok = 0;
+                                ctx.err_code = s_hybrid.last_err_code;
+                            } else if (ctx.ok && inflight_dirty_valid) {
+                                note_pending_blit(dw->engine_handle, &inflight_dirty_r);
+                            }
+                            live_ok = handle_live_stroke_exec_done(dw, &ctx);
+                            inflight_dirty_valid = 0;
+                            pipe_state = SP_PIPE_IDLE;
+                        } else if (ctx.done || ctx.session_closed) {
+                            if (!handle_live_stroke_exec_done(dw, &ctx)) {
+                                live_ok = 0;
+                                pipe_state = SP_PIPE_IDLE;
+                            } else if (ensure_doc_surface(dw) && dw->use_surface &&
+                                       dw->surface_gen != 0u && dw->surface_canvas.gworld) {
+                                const Rect *rptr = NULL;
+                                render_dirty_valid = inflight_dirty_valid;
+                                render_dirty_r = inflight_dirty_r;
+                                rptr = render_dirty_valid ? &render_dirty_r : NULL;
+                                pre_seq = dw->surface_canvas.last_seq;
+                                dw->surface_dirty = 1;
+                                if (!pump_doc_surface_rect(dw, rptr) || dw->surface_dirty) {
+                                    inflight_dirty_valid = 0;
+                                    render_dirty_valid = 0;
+                                    pipe_state = SP_PIPE_IDLE;
+                                } else if (dw->surface_canvas.last_seq != pre_seq) {
+                                    inflight_dirty_valid = 0;
+                                    render_dirty_valid = 0;
+                                    pipe_state = SP_PIPE_IDLE;
+                                } else {
+                                    render_start_tick = now_t;
+                                    pipe_state = SP_PIPE_WAIT_RENDER;
+                                }
+                            } else {
+                                inflight_dirty_valid = 0;
+                                pipe_state = SP_PIPE_IDLE;
+                            }
+                        } else if ((uint32_t)(now_t - exec_start_tick) >= 120u) {
+                            (void)handle_live_stroke_exec_done(dw, &ctx);
+                            live_ok = 0;
+                            pipe_state = SP_PIPE_IDLE;
+                        }
+                    }
+                } else if (pipe_state == SP_PIPE_WAIT_RENDER) {
+                    if (now_t != last_poll_tick) {
+                        const Rect *rptr = render_dirty_valid ? &render_dirty_r : NULL;
+                        last_poll_tick = now_t;
+                        if (!pump_doc_surface_rect(dw, rptr) || dw->surface_dirty) {
+                            inflight_dirty_valid = 0;
+                            render_dirty_valid = 0;
+                            pipe_state = SP_PIPE_IDLE;
+                        } else if (dw->surface_canvas.last_seq != pre_seq) {
+                            inflight_dirty_valid = 0;
+                            render_dirty_valid = 0;
+                            pipe_state = SP_PIPE_IDLE;
+                        } else if ((uint32_t)(now_t - render_start_tick) >= 6u && q.count > 1u) {
+                            /* Worker render lagged >100ms under load; stash dirty rect and keep
+                             * streaming points so input never stalls. */
+                            note_pending_blit(dw->engine_handle, rptr);
+                            inflight_dirty_valid = 0;
+                            render_dirty_valid = 0;
+                            pipe_state = SP_PIPE_IDLE;
+                        }
+                    }
+                } else if (q.count > 1u &&
+                           (q.count >= 24u || (uint32_t)(now_t - last_submit_tick) >= 2u)) {
+                    if (sp_live_q_take_chunk(&q, chunk_pts, 48u, &chunk_n) > 1u) {
+                        if (sp_stroke_dirty_view_rect(chunk_pts, chunk_n, (int)s_state.brush_size,
+                                                      (dw->scroll_x > 0) ? dw->scroll_x : 0,
+                                                      (dw->scroll_y > 0) ? dw->scroll_y : 0,
+                                                      dw->zoom_pct > 0 ? dw->zoom_pct : 100,
+                                                      dw->canvas_w, dw->canvas_h,
+                                                      &rx0, &ry0, &rx1, &ry1)) {
+                            union_view_rect(&inflight_dirty_valid, &inflight_dirty_r,
+                                            rx0, ry0, rx1, ry1);
+                            union_view_rect(&final_dirty_valid, &final_dirty_r,
+                                            rx0, ry0, rx1, ry1);
+                        }
+                        if (preview_dirty_valid) {
+                            union_rect_ptr(&inflight_dirty_valid, &inflight_dirty_r,
+                                           &preview_dirty_r);
+                            union_rect_ptr(&final_dirty_valid, &final_dirty_r,
+                                           &preview_dirty_r);
+                            preview_dirty_valid = 0;
+                        }
+                        if (submit_live_paint_chunk(dw, ckey, layer_id, rgba, is_eraser,
+                                                    chunk_pts, chunk_n, &ctx)) {
+                            did_submit = 1;
+                            pipe_state = SP_PIPE_WAIT_EXEC;
+                            exec_start_tick = last_submit_tick = last_poll_tick = now_t;
+                        } else {
+                            live_ok = 0;
+                        }
                     }
                 }
             }
 
+            /* Capture final pointer location on mouse-up. */
             if (live_ok) {
                 Point cur;
                 GetMouse(&cur);
@@ -4817,30 +4980,143 @@ static void on_canvas_click(void *user, Point local, unsigned modifiers)
                 cur.v = (short)(cur.v - dw->ruler_offset);
                 if (cur.h != prev.h || cur.v != prev.v) {
                     int ndx, ndy;
-                    sp_docwin_view_to_doc(dw, cur.h, cur.v, &ndx, &ndy);
-                    if (live_n < 48u) {
-                        live_pts[live_n][0] = (float)ndx;
-                        live_pts[live_n][1] = (float)ndy;
-                        live_pts[live_n][2] = 1.0f;
-                        live_n++;
+                    if (allow_preview) {
+                        sp_docwin_draw_drag_seg_mac(dw, prev.h, prev.v, cur.h, cur.v,
+                                                    s_state.brush_size, rgba);
+                        qd_preview_rect_for_seg(dw, prev.h, prev.v, cur.h, cur.v,
+                                                s_state.brush_size,
+                                                &preview_dirty_valid, &preview_dirty_r);
+                        union_rect_ptr(&final_dirty_valid, &final_dirty_r, &preview_dirty_r);
                     }
+                    sp_docwin_view_to_doc(dw, cur.h, cur.v, &ndx, &ndy);
+                    sp_live_q_push(&q, (float)ndx, (float)ndy);
                     prev = cur;
                 }
             }
 
-            if (live_ok && live_n > 1u) {
-                if (live_paint_stroke_flush(dw, ckey, layer_id, rgba, is_eraser, live_pts, live_n, 8u)) {
-                    did_flush = 1;
+            /* Finish any in-flight OP_EXEC tick-paced. */
+            if (pipe_state == SP_PIPE_WAIT_EXEC) {
+                while (!ctx.done && !ctx.session_closed &&
+                       (uint32_t)((uint32_t)TickCount() - exec_start_tick) < 120u) {
+                    now_t = (uint32_t)TickCount();
+                    if (now_t == last_poll_tick) continue;
+                    last_poll_tick = now_t;
+                    if (SheepHybridPump(&s_hybrid, tr, s_tile_buf, (uint32_t)sizeof(s_tile_buf),
+                                        &handlers, &handled) != 0) {
+                        if (!ctx.done) {
+                            ctx.ok = 0;
+                            ctx.err_code = s_hybrid.last_err_code;
+                        }
+                        break;
+                    }
+                }
+                if (!handle_live_stroke_exec_done(dw, &ctx)) {
+                    live_ok = 0;
+                }
+                pipe_state = SP_PIPE_IDLE;
+            }
+
+            /* Flush any remaining queued points in chunks (handles >48 pts after lag). */
+            while (live_ok && q.count > 1u &&
+                   sp_live_q_take_chunk(&q, chunk_pts, 48u, &chunk_n) > 1u) {
+                if (sp_stroke_dirty_view_rect(chunk_pts, chunk_n, (int)s_state.brush_size,
+                                              (dw->scroll_x > 0) ? dw->scroll_x : 0,
+                                              (dw->scroll_y > 0) ? dw->scroll_y : 0,
+                                              dw->zoom_pct > 0 ? dw->zoom_pct : 100,
+                                              dw->canvas_w, dw->canvas_h,
+                                              &rx0, &ry0, &rx1, &ry1)) {
+                    union_view_rect(&final_dirty_valid, &final_dirty_r, rx0, ry0, rx1, ry1);
+                }
+                if (preview_dirty_valid) {
+                    union_rect_ptr(&final_dirty_valid, &final_dirty_r, &preview_dirty_r);
+                    preview_dirty_valid = 0;
+                }
+                if (!submit_live_paint_chunk(dw, ckey, layer_id, rgba, is_eraser,
+                                             chunk_pts, chunk_n, &ctx)) {
+                    live_ok = 0;
+                    break;
+                }
+                did_submit = 1;
+                exec_start_tick = (uint32_t)TickCount();
+                last_poll_tick = exec_start_tick - 1u;
+                while (!ctx.done && !ctx.session_closed &&
+                       (uint32_t)((uint32_t)TickCount() - exec_start_tick) < 120u) {
+                    now_t = (uint32_t)TickCount();
+                    if (now_t == last_poll_tick) continue;
+                    last_poll_tick = now_t;
+                    if (SheepHybridPump(&s_hybrid, tr, s_tile_buf, (uint32_t)sizeof(s_tile_buf),
+                                        &handlers, &handled) != 0) {
+                        if (!ctx.done) {
+                            ctx.ok = 0;
+                            ctx.err_code = s_hybrid.last_err_code;
+                        }
+                        break;
+                    }
+                }
+                if (!handle_live_stroke_exec_done(dw, &ctx)) {
+                    live_ok = 0;
+                    break;
                 }
             }
 
-            if (did_flush) {
+            /* Final SHM render covering the union of all dirty + preview rects so 100%
+             * of any local QuickDraw preview is replaced by anti-aliased PhotoCraft pixels
+             * even if a later chunk errored. If offline/render fails, invalidate the window
+             * rect so the cached GWorld wipes any orphaned QuickDraw preview. */
+            if (preview_dirty_valid) {
+                union_rect_ptr(&final_dirty_valid, &final_dirty_r, &preview_dirty_r);
+                preview_dirty_valid = 0;
+            }
+            {
+                int repainted = 0;
+                if (did_submit && s_hybrid_online && s_engine_phase == SP_EP_READY &&
+                    ensure_doc_surface(dw) && dw->use_surface &&
+                    dw->surface_gen != 0u && dw->surface_canvas.gworld) {
+                    const Rect *fptr = final_dirty_valid ? &final_dirty_r : NULL;
+                    uint32_t wait_start;
+                    pre_seq = dw->surface_canvas.last_seq;
+                    dw->surface_dirty = 1;
+                    if (pump_doc_surface_rect(dw, fptr) && !dw->surface_dirty) {
+                        if (dw->surface_canvas.last_seq != pre_seq) {
+                            repainted = 1;
+                        } else {
+                            wait_start = (uint32_t)TickCount();
+                            last_poll_tick = wait_start;
+                            while (dw->surface_canvas.last_seq == pre_seq &&
+                                   s_hybrid_online && !dw->surface_dirty &&
+                                   (uint32_t)((uint32_t)TickCount() - wait_start) < 12u) {
+                                now_t = (uint32_t)TickCount();
+                                if (now_t == last_poll_tick) continue;
+                                last_poll_tick = now_t;
+                                if (!pump_doc_surface_rect(dw, fptr)) break;
+                            }
+                            if (dw->surface_canvas.last_seq != pre_seq) repainted = 1;
+                        }
+                    }
+                }
+                if (!repainted && allow_preview && final_dirty_valid && dw->window) {
+                    Rect inval_r;
+                    GrafPtr saved_p;
+                    int ro = dw->ruler_offset;
+                    SetRect(&inval_r,
+                            (short)(ro + final_dirty_r.left),
+                            (short)(ro + final_dirty_r.top),
+                            (short)(ro + final_dirty_r.right),
+                            (short)(ro + final_dirty_r.bottom));
+                    GetPort(&saved_p);
+                    SetPort(dw->window);
+                    InvalRect(&inval_r);
+                    SetPort(saved_p);
+                }
+            }
+
+            if (did_submit && s_hybrid_online) {
                 (void)sp_state_commit_stroke(&s_state);
                 s_state.dirty = 1;
                 sp_docwin_inval_status_mac(dw);
-                /* Defer full SP_OP_INSPECT until ~400 ms idle pause so rapid strokes never hit "Engine busy". */
+                /* Defer full SP_OP_INSPECT until ~750 ms idle pause so rapid strokes never contend. */
                 {
-                    uint32_t due = (uint32_t)TickCount() + 25u;
+                    uint32_t due = (uint32_t)TickCount() + 45u;
                     s_deferred_inspect_tick = (due == 0u) ? 1u : due;
                     s_deferred_inspect_slot = sp_shell_active_doc_idx_mac();
                     s_deferred_inspect_handle = dw->engine_handle;
@@ -5475,12 +5751,6 @@ static void on_key(void *user, int ch, unsigned modifiers)
 }
 
 /* --- Centralized SheepHybridPump() event demultiplexer --- */
-
-typedef struct {
-    unsigned delay;
-    int      saw_event;
-    int      session_closed;
-} SpPumpCtx;
 
 static void pump_on_tile_frame(void *user, uint32_t viewport_gen, uint32_t tile_seq,
                                const uint8_t *pixels, uint32_t byte_len)
