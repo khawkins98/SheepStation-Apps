@@ -161,26 +161,33 @@ void sw_clamp_viewport_dims(int req_w, int req_h, int *out_w, int *out_h)
     if (out_h) *out_h = (int)h;
 }
 
+void sw_throbber_rect(const SwLayout *l, SwRect *out)
+{
+    if (!out) return;
+    memset(out, 0, sizeof(*out));
+    if (!l) return;
+    out->x = l->win_w - 22;
+    out->y = 10;
+    out->w = 16;
+    out->h = 16;
+}
+
 void sw_toolbar_button_rect(const SwLayout *l, int btn_idx, SwRect *out)
 {
-    static const int kWidths[SW_TBTN_COUNT] = { 24, 24, 24, 24, 72 };
-    int x = 6;
-    int i;
+    enum { kBtnW = 26, kBtnH = 24, kBtnGap = 3 };
     if (!out) return;
     memset(out, 0, sizeof(*out));
     if (btn_idx < 0 || btn_idx >= SW_TBTN_COUNT) return;
-    for (i = 0; i < btn_idx; ++i) {
-        x += kWidths[i] + 3;
-    }
     if (btn_idx == SW_TBTN_MUTE) {
-        /* Right-align Mute button cleanly beside URL bar. */
-        out->x = l ? (l->win_w - 8 - kWidths[SW_TBTN_MUTE]) : x;
+        SwRect th;
+        sw_throbber_rect(l, &th);
+        out->x = l ? (th.x - 6 - kBtnW) : (6 + btn_idx * (kBtnW + kBtnGap));
     } else {
-        out->x = x;
+        out->x = 6 + btn_idx * (kBtnW + kBtnGap);
     }
     out->y = 6;
-    out->w = kWidths[btn_idx];
-    out->h = 22;
+    out->w = kBtnW;
+    out->h = kBtnH;
 }
 
 void sw_url_bar_rect(const SwLayout *l, SwRect *out)
@@ -194,7 +201,7 @@ void sw_url_bar_rect(const SwLayout *l, SwRect *out)
     out->y = 7;
     out->w = mute_r.x - 8 - out->x;
     if (out->w < 80) out->w = 80;
-    out->h = 20;
+    out->h = 22;
 }
 
 void sw_scroll_button_rect(const SwLayout *l, int btn_idx, SwRect *out)
@@ -271,7 +278,57 @@ void sw_new_tab_rect(const SwLayout *l, size_t count, SwRect *out)
     }
     out->y = l->tabstrip.y + 2;
     out->w = 20;
-    out->h = l->tabstrip.h - 3;
+    out->h = 18;
+}
+
+static uint32_t sw_blend_rgb(uint32_t a, uint32_t b, int num, int den)
+{
+    int ar = (int)((a >> 16) & 0xFFu);
+    int ag = (int)((a >> 8) & 0xFFu);
+    int ab = (int)(a & 0xFFu);
+    int br = (int)((b >> 16) & 0xFFu);
+    int bg = (int)((b >> 8) & 0xFFu);
+    int bb = (int)(b & 0xFFu);
+    int r = ar + ((br - ar) * num) / den;
+    int g = ag + ((bg - ag) * num) / den;
+    int bl = ab + ((bb - ab) * num) / den;
+    if (r < 0) r = 0;
+    if (r > 255) r = 255;
+    if (g < 0) g = 0;
+    if (g > 255) g = 255;
+    if (bl < 0) bl = 0;
+    if (bl > 255) bl = 255;
+    return ((uint32_t)r << 16) | ((uint32_t)g << 8) | (uint32_t)bl;
+}
+
+void sw_derive_theme_palette(uint32_t surface_rgb, uint32_t text_rgb,
+                             int active, SwThemePalette *out)
+{
+    int sr = (int)((surface_rgb >> 16) & 0xFFu);
+    int sg = (int)((surface_rgb >> 8) & 0xFFu);
+    int sb = (int)(surface_rgb & 0xFFu);
+    int lum = (sr * 299 + sg * 587 + sb * 114) / 1000;
+    int is_light = (lum >= 128);
+    if (!out) return;
+
+    out->tab_active = surface_rgb & 0xFFFFFFu;
+    if (is_light) {
+        out->trough = sw_blend_rgb(surface_rgb, 0x000000u, 14, 100);
+        out->tab_inactive = sw_blend_rgb(surface_rgb, 0x000000u, 7, 100);
+        out->hi_edge = sw_blend_rgb(surface_rgb, 0xFFFFFFu, active ? 85 : 50, 100);
+        out->lo_edge = sw_blend_rgb(surface_rgb, 0x000000u, active ? 35 : 22, 100);
+        out->separator = sw_blend_rgb(surface_rgb, 0x000000u, active ? 46 : 28, 100);
+    } else {
+        out->trough = sw_blend_rgb(surface_rgb, 0x000000u, 36, 100);
+        out->tab_inactive = sw_blend_rgb(surface_rgb, 0x000000u, 18, 100);
+        out->hi_edge = sw_blend_rgb(surface_rgb, 0xFFFFFFu, active ? 24 : 14, 100);
+        out->lo_edge = sw_blend_rgb(surface_rgb, 0x000000u, active ? 62 : 45, 100);
+        out->separator = sw_blend_rgb(surface_rgb, 0x000000u, active ? 72 : 52, 100);
+    }
+    out->text_active = text_rgb & 0xFFFFFFu;
+    out->text_inactive = sw_blend_rgb(text_rgb, surface_rgb, active ? 38 : 52, 100);
+    out->close_glyph = active ? sw_blend_rgb(text_rgb, surface_rgb, 28, 100)
+                              : out->text_inactive;
 }
 
 int sw_rect_contains(const SwRect *r, int x, int y)
