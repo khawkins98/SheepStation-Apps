@@ -1,7 +1,9 @@
 # Building hybrid applications in SheepStation-Apps
 
-**Proposed contributor workflow.** Hybrid targets and the runtime are still in development.
-Use [the existing build choices](start-here.md#2-choose-one-delivery-path) for working software.
+**Status:** Hybrid `1.0` and `1.1` (double-buffered `HostShmSurface` surfaces and sanitized
+diagnostics) and the `SHEEP-WEBVIEW v1.0` Host Service are merged on `main` across
+`SheepStation` and `SheepStation-Apps` as opt-in targets. Ordinary suite builds remain on
+[the existing build choices](start-here.md#2-choose-one-delivery-path).
 
 A hybrid app is one classic Finder application. It contains a PowerPC interface and a portable
 engine that SheepStation runs on the host. **Both halves belong to the same application team
@@ -12,17 +14,34 @@ application's classic `SIZE` memory partition, edits, undoes, saves an editable 
 reopens it in the upstream modern editor without installing application-specific software on
 the host.
 
+## Two lanes: Hybrid Applications vs Host Services
+
+SheepStation routes opt-in host-backed features through one shared `0xfe67`
+`HostServiceRegistry`, while keeping two trust lanes strictly separate (see
+`docs/planning/HOST-SERVICE-ARCHITECTURE.md` in SheepStation). Both lanes are also distinct
+from *SheepStation Native Services*, which accelerate classic OS traps and drivers such as
+Hosted OpenGL and QuickDraw 2D.
+
+| Lane | Service and contract | Code origin | Trust model and policy store |
+| --- | --- | --- | --- |
+| **Lane A: Hybrid Applications** | `HybridHostService` (`Hybrid 1.0` / `1.1`) | Untrusted, guest-bundled portable WebAssembly compute carried inside a classic Finder `APPL` icon (`apps/SheepPhoto/`, `examples/BounceRust/`, `examples/ToneCheck/`, `examples/TypeCheck/`) | Seatbelt-sandboxed worker with zero host file, clipboard, or network access; gated by explicit per-digest or publisher host approval (`hybrid-approvals.json`) |
+| **Lane B: Host Services (Host Capabilities)** | `WebViewHostService` (`SHEEP-WEBVIEW v1.0`) | Host-trusted native macOS helper processes owned by SheepStation rather than bundled in the guest app (`apps/SheepWeb/` over macOS `WKWebView`) | Isolated helper process over a Unix domain socket with peer-PID verification; opt-in by host user setting (`host-services.json`) |
+
+Shared low-level plumbing (prefix dispatch, guest page validation, SHM surface scatter, and
+bounded helper reaping) must never merge these two trust boundaries.
+
 ## Where changes go
 
-The following paths are proposed. Keep the first apps outside the standard suite while the
-package format and runtime are experimental.
+Hybrid and host-service apps stay opt-in outside the default suite.
 
 | Work | Home in SheepStation-Apps |
 | --- | --- |
+| Flagship hybrid editor | `apps/SheepPhoto/` (Hybrid `1.1` `HostShmSurface` photo editor, headless PhotoCraft `wasm32` engine, and internal `apps/SheepPhoto/ui/` shell) |
+| Host-service browser | `apps/SheepWeb/` (Lane B `SHEEP-WEBVIEW v1.0` client driving macOS `WKWebView` via SheepStation's web helper) |
 | Color filter, text utility, and Rust surface starter | `examples/ToneCheck/`, `examples/TypeCheck/`, and `examples/BounceRust/` (`#![no_std]` zero-crate Rust `wasm32-unknown-unknown` Hybrid `1.1` starter), each with its own PowerPC source, portable code, Rez resources and manifest |
 | Shared guest API | `kit/SheepHybrid/` for cooperative discovery and session startup, central `SheepHybridPump()` event demultiplexing, streamed package and document transfers, bounded byte and optional tile replies, additive `1.1` surface and diagnostics helpers, cancellation, close, `SheepHybridMac.{h,c}` Classic Mac OS 9 transport adapter, and standalone `SheepHybridCanvas.{h,c}` 32-bit `GWorld` helper |
 | Packaging | `tools/hybrid/` for manifest validation, `cfrg` 0 bounding, dynamic HFS disc sizing, package construction, optional `SHSG` v1 signing, module inspection and verification of the finished application |
-| Verification | `tests/hybrid/` for shared `1.0` package, wire and module ABI conformance cases and a simulated host. Keep app-specific format checks and deterministic document generators with their app. |
+| Verification | `tests/hybrid/` for pinned `1.0` package, wire and module ABI conformance cases (`contracts_v1_0/`), a simulated host, and `1.0`/`1.1` app tests (`test_bouncerust.py`, `test_sheepphoto_*`). Keep app-specific format checks and deterministic document generators with their app. |
 
 See [`SDK-QUICKSTART.md`](SDK-QUICKSTART.md) for the standalone SDK packaging, signing and
 verification workflow. Keep each app's source, build lockfiles and third-party notices in
@@ -90,6 +109,40 @@ filters, project parsers, icons and example applications here. Use
    ignored build and output directories. Never commit disks, binaries or signing keys.
 5. Keep example disks separate from [suite packaging](../tools/suite.py). Adding an editor
    to the suite, installer or update catalog needs a separate reviewed distribution decision.
+
+## Runtime lessons for host-backed apps
+
+### Modal `StillDown()` loops with Hybrid `1.1` `HostShmSurface`
+
+Classic Mac pointer drags run inside modal `while (StillDown())` loops where `WaitNextEvent`
+idle turns do not execute. Interactive Hybrid `1.1` apps backed by `HostShmSurface` should
+not fall back to blocky QuickDraw `PenSize` previews or rely solely on idle-time
+`SURFACE_ACQUIRE` polling.
+
+- Stream coalesced incremental edits tagged with one per-drag undo key so Undo reverts the
+  whole gesture.
+- Submit `SURFACE_RENDER` and wait within a bounded tick budget for `SURFACE_ACQUIRE` to
+  advance `last_seq` so each frame blits in step rather than lagging one frame behind.
+- Call `SheepHybridCancel` if a mid-drag `OP_EXEC` (`SheepHybridPump`) wait times out (and
+  reschedule a document inspect if revision sync may have drifted). `SURFACE_ACQUIRE` has no
+  cancel call; break out immediately on acquire failure and fall back to idle retry.
+- Sample the final `GetMouse` coordinate after `StillDown()` exits so the release endpoint
+  is never lost.
+
+### Forwarding Classic Mac OS 9 input to modern host engines
+
+Mac OS 9 has no native mouse-wheel event (SDL3 emulates wheel ticks as synthetic ADB
+`PageUp`/`PageDown` or arrow keys) and `WaitNextEvent` masks `keyUp` events by default.
+Host-backed apps in either lane that forward input should:
+
+- Route emulated scroll keys strictly through one path rather than double-firing both key
+  forwarding and explicit scroll calls.
+- Drain and coalesce bursty queued scroll keys with a bounded cap, stopping immediately on
+  modifier keys (such as `cmdKey`) or mismatched key codes so shortcuts and direction
+  reversals are never dropped.
+- Throttle rapid synthetic `autoKey` wheel repeats so scrolling stops when the user stops.
+- Send a paired synthetic key-up right after forwarded key presses or menu-shortcut keys so
+  the host engine never sticks on a held key.
 
 ## Keep the two repositories compatible
 

@@ -308,6 +308,38 @@ windows. Wrap custom Control Manager calls with `LabThemeBackground` and
 `LabRestoreBackground` from [LabKit](../kit/SheepKit/LabKit.h). LabKit
 already wraps its own control operations and `LabPaletteHit`.
 
+### Handle zero-document lifecycles and auxiliary chrome
+
+Multi-document classic Mac applications stay running after the user closes the
+last document window (`active_doc == NULL`). Make sure `File > New` and
+`File > Open` allocate a fresh document slot even when no document window
+exists, and keep `Window` palette toggles enabled with zero documents open.
+
+Order auxiliary `plainDBox` chrome bars (such as document tab strips and
+contextual task bars) behind the active document window, and hide them whenever
+the open document count reaches zero. Leaving an orphaned borderless utility
+bar visible with no documents causes focus bounce with Finder and breaks menu
+commands.
+
+For single-window tabbed utilities (such as a browser), define an explicit
+last-tab `Command-W` behavior: closing the last tab should close the window (or
+quit a single-window app) rather than silently respawning a home tab.
+
+### Prefer native Platinum controls and keep core palettes visible at 640 × 480
+
+With the pinned Retro68 fork and Multiversal interfaces on `main`, build
+toolbars and scrollbars with real Control Manager controls
+(`kControlPushButtonProc`, and `kControlScrollBarLiveProc` with
+`SetControlViewSize` and a live `ControlActionUPP`) instead of hand-drawn
+QuickDraw boxes. Wrap custom Control Manager draw, track, title, value, and
+hilite calls with `LabThemeBackground` and `LabRestoreBackground` as described
+above, and never call `SetThemeWindowBackground(..., true)` inside an update
+handler (it invalidates the window and loops repaints).
+
+Keep primary workspace palettes (such as Tools and Layers in a document editor)
+visible by default even on 640 × 480 desktops with non-overlapping initial
+bounds, rather than hiding them behind menus on small screens.
+
 ## Checks worth doing by hand
 
 ### A button should let you change your mind

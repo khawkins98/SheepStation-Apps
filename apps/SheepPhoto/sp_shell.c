@@ -20,6 +20,8 @@ static int           s_palette_vis[7] = {1, 1, 1, 0, 0, 0, 0};
 static int           s_saved_vis[7] = {0, 0, 0, 0, 0, 0, 0};
 static WindowPtr     s_doctab_win = NULL;
 static WindowPtr     s_taskbar_win = NULL;
+static int           s_doctab_shown = 0;
+static int           s_taskbar_shown = 0;
 static int           s_doctab_w = 400;
 static int           s_doctab_h = 20;
 static int           s_taskbar_w = 380;
@@ -114,37 +116,50 @@ static void draw_taskbar_mac(void)
 
 static void sync_chrome_bars_vis(void)
 {
+    int has_docs = (count_open_docs() >= 1 && s_active_doc && s_active_doc->window);
     int show_tabs = (!s_suspended && s_cfg.state && s_cfg.state->doc_tabs_visible &&
-                     count_open_docs() >= 1);
+                     has_docs);
     int show_tb = (!s_suspended && s_cfg.state && s_cfg.state->task_bar_visible &&
-                   s_cfg.state->doc_loaded);
+                   has_docs && s_cfg.state->doc_loaded);
     if (s_doctab_win) {
         if (show_tabs) {
             Rect r;
             GrafPtr saved;
             sync_doctab_strip();
-            ShowWindow(s_doctab_win);
+            if (!s_doctab_shown) {
+                /* Keep plainDBox chrome behind the active doc so Window Manager never
+                   promotes an empty title='' bar to FrontWindow(). */
+                SendBehind(s_doctab_win, s_active_doc->window);
+                ShowWindow(s_doctab_win);
+                s_doctab_shown = 1;
+            }
             GetPort(&saved);
             SetPort(s_doctab_win);
             SetRect(&r, 0, 0, (short)s_doctab_w, (short)s_doctab_h);
             InvalRect(&r);
             SetPort(saved);
-        } else {
+        } else if (s_doctab_shown) {
             HideWindow(s_doctab_win);
+            s_doctab_shown = 0;
         }
     }
     if (s_taskbar_win) {
         if (show_tb) {
             Rect r;
             GrafPtr saved;
-            ShowWindow(s_taskbar_win);
+            if (!s_taskbar_shown) {
+                SendBehind(s_taskbar_win, s_active_doc->window);
+                ShowWindow(s_taskbar_win);
+                s_taskbar_shown = 1;
+            }
             GetPort(&saved);
             SetPort(s_taskbar_win);
             SetRect(&r, 0, 0, (short)s_taskbar_w, (short)s_taskbar_h);
             InvalRect(&r);
             SetPort(saved);
-        } else {
+        } else if (s_taskbar_shown) {
             HideWindow(s_taskbar_win);
+            s_taskbar_shown = 0;
         }
     }
 }
@@ -291,6 +306,18 @@ void sp_shell_close_doc_slot_mac(uint32_t idx)
     if (s_cfg.state && s_cfg.state->rename_active) {
         sp_layers_ui_cancel_rename_mac(s_cfg.state);
     }
+    /* Hide chrome bars before disposing the last document window so Mac OS never
+       activates an empty plainDBox bar (title='') and bounces focus with Finder. */
+    if (count_open_docs() <= 1) {
+        if (s_doctab_win && s_doctab_shown) {
+            HideWindow(s_doctab_win);
+            s_doctab_shown = 0;
+        }
+        if (s_taskbar_win && s_taskbar_shown) {
+            HideWindow(s_taskbar_win);
+            s_taskbar_shown = 0;
+        }
+    }
     sp_docwin_dispose_mac(&s_docs[idx]);
     for (i = 0; i < SP_DOCWIN_MAX_DOCS; ++i) {
         if (s_docs[i].active && (next < 0 || s_docs[i].last_active_seq > best_seq)) {
@@ -303,6 +330,7 @@ void sp_shell_close_doc_slot_mac(uint32_t idx)
     } else {
         s_active_idx = -1;
         s_active_doc = NULL;
+        sync_chrome_bars_vis();
         sp_shell_sync_menus_mac();
         sp_layers_ui_sync_mac(s_cfg.state);
         sp_layers_ui_refresh_mac();
@@ -599,20 +627,22 @@ int sp_shell_init_mac(const SpShellConfig *cfg, const SpLayout *layout,
                 (short)(layout->doc_tab_x + s_doctab_w),
                 (short)(layout->doc_tab_y + s_doctab_h));
         s_doctab_win = NewCWindow(NULL, &br, (ConstStr255Param)"\000", false,
-                                  2 /* plainDBox */, (WindowPtr)-1L, false, 0);
+                                  2 /* plainDBox */, s_active_doc->window, false, 0);
         if (s_doctab_win) {
             (void)SetThemeWindowBackground(s_doctab_win, kThemeBrushDialogBackgroundActive, true);
         }
+        s_doctab_shown = 0;
         s_taskbar_w = layout->task_bar_w > 0 ? layout->task_bar_w : 380;
         s_taskbar_h = layout->task_bar_h > 0 ? layout->task_bar_h : 24;
         SetRect(&br, (short)layout->task_bar_x, (short)layout->task_bar_y,
                 (short)(layout->task_bar_x + s_taskbar_w),
                 (short)(layout->task_bar_y + s_taskbar_h));
         s_taskbar_win = NewCWindow(NULL, &br, (ConstStr255Param)"\000", false,
-                                   2 /* plainDBox */, (WindowPtr)-1L, false, 0);
+                                   2 /* plainDBox */, s_active_doc->window, false, 0);
         if (s_taskbar_win) {
             (void)SetThemeWindowBackground(s_taskbar_win, kThemeBrushDialogBackgroundActive, true);
         }
+        s_taskbar_shown = 0;
     }
     ShowWindow(s_active_doc->window);
     SelectWindow(s_active_doc->window);
@@ -1092,8 +1122,8 @@ void sp_shell_run_mac(void)
         s_ae_handler = NULL;
     }
     if (s_cfg.on_dispose) s_cfg.on_dispose(s_cfg.user);
-    if (s_doctab_win) { DisposeWindow(s_doctab_win); s_doctab_win = NULL; }
-    if (s_taskbar_win) { DisposeWindow(s_taskbar_win); s_taskbar_win = NULL; }
+    if (s_doctab_win) { DisposeWindow(s_doctab_win); s_doctab_win = NULL; s_doctab_shown = 0; }
+    if (s_taskbar_win) { DisposeWindow(s_taskbar_win); s_taskbar_win = NULL; s_taskbar_shown = 0; }
     sp_info_ui_dispose_mac();
     sp_color_ui_dispose_mac();
     sp_layers_ui_dispose_mac();

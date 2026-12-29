@@ -9,6 +9,15 @@
 #include <string.h>
 
 extern pascal Boolean IsWindowCollapsed(WindowPtr window);
+/* Proportional scrollbar API omitted from Multiversal headers; exported by ControlsLib. */
+extern pascal void SetControlViewSize(ControlHandle theControl, LONGINT viewSize);
+
+/* Appearance Manager live scrollbar CDEF 24 variant 2 (omitted from Multiverse.h). */
+enum {
+    kControlScrollBarLiveProc = 386,
+    kCtrlRefToolbarBase       = 100,
+    kCtrlRefVScroll           = 200
+};
 
 /* Menu IDs. */
 enum {
@@ -74,10 +83,16 @@ enum {
     kAEEventGURL = 0x4755524Cu  /* 'GURL' */
 };
 
-/* Classic Mac scroll wheel/button deltas (logical pixels). */
+/* Classic Mac scroll wheel/button deltas (logical pixels) and scrollbar range. */
 enum {
-    SW_SCROLL_LINE_PX = 48,
-    SW_SCROLL_PAGE_PX = 280
+    SW_SCROLL_LINE_PX         = 48,
+    SW_SCROLL_PAGE_PX         = 160,
+    SW_SCROLL_THUMB_STEP_PX   = 6,
+    SW_SCROLL_WHEEL_MIN_TICKS = 2u,
+    SW_SCROLL_BAR_MIN         = 0,
+    SW_SCROLL_BAR_MAX         = 1000,
+    SW_SCROLL_BAR_MID         = 500,
+    SW_SCROLL_BAR_VIEW_SIZE   = 200
 };
 
 /* 68k MixedMode stub matching kit/SheepKit/StationNative.h (0xfe67).
@@ -178,13 +193,27 @@ static unsigned long     s_last_hover_tick = 0u;
 static unsigned long     s_last_click_tick = 0u;
 static Point             s_last_click_pt = { 0, 0 };
 static unsigned long     s_last_frame_tick = 0u;
-static int               s_active_btn = -1;
-static int               s_active_sbtn = -1;
+static unsigned long     s_last_wheel_tick = 0u;
+static int               s_has_wheel_tick = 0;
+static uint16_t          s_last_wheel_char = 0u;
+static unsigned long     s_last_scroll_act_tick = 0u;
+static int               s_has_scroll_act_tick = 0;
+static int               s_scroll_prev_val = SW_SCROLL_BAR_MID;
+
+static ControlHandle     s_tbtn[SW_TBTN_COUNT];
+static int               s_tbtn_enabled[SW_TBTN_COUNT];
+static int               s_tbtn_loading = -1;
+static int               s_tbtn_muted = -1;
+static ControlHandle     s_vscroll = NULL;
+static int               s_vscroll_enabled = -1;
+static ControlActionUPP  s_scroll_upp = NULL;
 
 /* Forward declarations. */
 static void inval_chrome(void);
 static void inval_viewport(void);
 static void draw_window(void);
+static void sync_controls(void);
+static void layout_controls(void);
 static void sync_window_title(void);
 static void sync_window_menu(void);
 static void sync_url_bar_from_tab(void);
@@ -445,6 +474,8 @@ static void wv_scroll(uint16_t host_tab_id, int x, int y, int16_t dx, int16_t dy
     if (!s_host_enabled || host_tab_id == 0u) return;
     if (x < 0) x = 0;
     if (y < 0) y = 0;
+    if (x > 65535) x = 65535;
+    if (y > 65535) y = 65535;
     sw_encode_scroll(env, s_boot_epoch, host_tab_id, (uint16_t)x, (uint16_t)y, dx, dy);
     (void)wv_call(env, r);
 }
@@ -508,10 +539,12 @@ static void poll_active_state(void)
     if (strcmp(prev_title, tab->title) != 0) {
         sync_window_title();
         sync_window_menu();
+        sync_controls();
         inval_chrome();
     } else if (prev_loading != tab->loading || prev_back != tab->can_back ||
                prev_fwd != tab->can_fwd || prev_muted != tab->muted ||
                prev_prog != tab->progress || strcmp(prev_hover, tab->hover) != 0) {
+        sync_controls();
         inval_chrome();
     }
 }
@@ -875,44 +908,196 @@ static void inval_viewport(void)
     InvalRect(&r);
 }
 
-static void draw_toolbar_btn(int idx, const char *lbl, int enabled, int pressed)
+/* ---- Native Platinum controls ---- */
+
+static void scrollbar_ctrl_rect(Rect *out)
 {
-    SwRect br;
-    unsigned long bg = LabSurface();
-    unsigned long fg = enabled ? LabText() : shade;
-    unsigned long body = pressed ? 0xC8CCD4u : (enabled ? 0xE6E8ECu : bg);
-    int tw;
-    sw_toolbar_button_rect(&s_layout, idx, &br);
-    bevel((short)br.x, (short)br.y, (short)br.w, (short)br.h, body, pressed);
-    /* Always restore font/color AFTER boxFill/bevel. */
-    font(9, bold, fg);
-    tw = TextWidth((Ptr)lbl, 0, (short)strlen(lbl));
-    label(br.x + (br.w - tw) / 2 + (pressed ? 1 : 0),
-          br.y + (br.h / 2) + 3 + (pressed ? 1 : 0), lbl);
+    SetRect(out,
+            (short)s_layout.scrollbar.x,
+            (short)(s_layout.scrollbar.y - 1),
+            (short)(s_layout.scrollbar.x + s_layout.scrollbar.w),
+            (short)(s_layout.scrollbar.y + s_layout.scrollbar.h + 1));
+}
+
+static pascal void scroll_action_proc(ControlHandle ctrl, short part)
+{
+    SwTab *tab = sw_state_active(&s_state);
+    int cx = s_layout.viewport.w / 2;
+    int cy = s_layout.viewport.h / 2;
+    if (!ctrl || ctrl != s_vscroll) return;
+    if (!s_host_enabled || !tab || tab->host_tab_id == 0u) return;
+
+    /* Host passes dy to CGEventCreateScrollWheelEvent: dy < 0 scrolls DOWN, dy > 0 scrolls UP. */
+    if (part == inThumb) {
+        int cur = (int)GetControlValue(ctrl);
+        int delta = cur - s_scroll_prev_val;
+        if (delta != 0) {
+            int32_t dy = -(int32_t)delta * SW_SCROLL_THUMB_STEP_PX;
+            if (dy > 1600) dy = 1600;
+            if (dy < -1600) dy = -1600;
+            wv_scroll(tab->host_tab_id, cx, cy, 0, (int16_t)dy);
+            s_scroll_prev_val = cur;
+            pump_active_frame();
+        }
+        return;
+    }
+
+    {
+        unsigned long now = (unsigned long)TickCount();
+        if (s_has_scroll_act_tick && (now - s_last_scroll_act_tick) < 2u) return;
+        s_has_scroll_act_tick = 1;
+        s_last_scroll_act_tick = now;
+    }
+    switch (part) {
+    case inUpButton:
+        wv_scroll(tab->host_tab_id, cx, cy, 0, SW_SCROLL_LINE_PX);
+        pump_active_frame();
+        break;
+    case inDownButton:
+        wv_scroll(tab->host_tab_id, cx, cy, 0, -SW_SCROLL_LINE_PX);
+        pump_active_frame();
+        break;
+    case inPageUp:
+        wv_scroll(tab->host_tab_id, cx, cy, 0, SW_SCROLL_PAGE_PX);
+        pump_active_frame();
+        break;
+    case inPageDown:
+        wv_scroll(tab->host_tab_id, cx, cy, 0, -SW_SCROLL_PAGE_PX);
+        pump_active_frame();
+        break;
+    default:
+        break;
+    }
+}
+
+static void create_controls(void)
+{
+    static const char *kInitLabels[SW_TBTN_COUNT] = { "<", ">", "R", "H", "Mute" };
+    RGBColor saved_bg;
+    Rect sr;
+    int i;
+
+    if (!s_win) return;
+    SetPort(s_win);
+    LabThemeBackground(&saved_bg);
+
+    for (i = 0; i < SW_TBTN_COUNT; ++i) {
+        SwRect br;
+        Rect cr;
+        Str255 title;
+        sw_toolbar_button_rect(&s_layout, i, &br);
+        SetRect(&cr, (short)br.x, (short)br.y,
+                (short)(br.x + br.w), (short)(br.y + br.h));
+        make_pstr(title, kInitLabels[i]);
+        s_tbtn[i] = NewControl(s_win, &cr, title, true, 0, 0, 1,
+                               kControlPushButtonProc,
+                               (LONGINT)(kCtrlRefToolbarBase + i));
+        s_tbtn_enabled[i] = -1;
+    }
+    s_tbtn_loading = -1;
+    s_tbtn_muted = -1;
+
+    scrollbar_ctrl_rect(&sr);
+    s_vscroll = NewControl(s_win, &sr, (ConstStr255Param)"\000", true,
+                           SW_SCROLL_BAR_MID, SW_SCROLL_BAR_MIN, SW_SCROLL_BAR_MAX,
+                           kControlScrollBarLiveProc, (LONGINT)kCtrlRefVScroll);
+    if (!s_vscroll) {
+        s_vscroll = NewControl(s_win, &sr, (ConstStr255Param)"\000", true,
+                               SW_SCROLL_BAR_MID, SW_SCROLL_BAR_MIN, SW_SCROLL_BAR_MAX,
+                               scrollBarProc, (LONGINT)kCtrlRefVScroll);
+    }
+    if (s_vscroll) {
+        SetControlViewSize(s_vscroll, (LONGINT)SW_SCROLL_BAR_VIEW_SIZE);
+    }
+    s_vscroll_enabled = -1;
+    s_scroll_prev_val = SW_SCROLL_BAR_MID;
+    if (!s_scroll_upp) {
+        s_scroll_upp = NewControlActionUPP(scroll_action_proc);
+    }
+
+    LabRestoreBackground(&saved_bg);
+}
+
+static void layout_controls(void)
+{
+    RGBColor saved_bg;
+    int i;
+    if (!s_win) return;
+    SetPort(s_win);
+    LabThemeBackground(&saved_bg);
+    for (i = 0; i < SW_TBTN_COUNT; ++i) {
+        SwRect br;
+        if (!s_tbtn[i]) continue;
+        sw_toolbar_button_rect(&s_layout, i, &br);
+        MoveControl(s_tbtn[i], (short)br.x, (short)br.y);
+        SizeControl(s_tbtn[i], (short)br.w, (short)br.h);
+    }
+    if (s_vscroll) {
+        Rect sr;
+        scrollbar_ctrl_rect(&sr);
+        MoveControl(s_vscroll, sr.left, sr.top);
+        SizeControl(s_vscroll, (short)(sr.right - sr.left), (short)(sr.bottom - sr.top));
+    }
+    LabRestoreBackground(&saved_bg);
+}
+
+static void sync_controls(void)
+{
+    const SwTab *tab = sw_state_active_const(&s_state);
+    int loading = (s_host_enabled && tab && tab->loading) ? 1 : 0;
+    int muted = (s_host_enabled && tab && tab->muted) ? 1 : 0;
+    int scroll_en = (s_win_active && s_host_enabled && tab && tab->host_tab_id != 0u) ? 1 : 0;
+    int dirty = 0;
+    int i;
+    RGBColor saved_bg;
+
+    if (!s_win) return;
+    for (i = 0; i < SW_TBTN_COUNT; ++i) {
+        int want_en = (s_win_active && toolbar_button_enabled(i)) ? 1 : 0;
+        if (s_tbtn[i] && s_tbtn_enabled[i] != want_en) dirty = 1;
+    }
+    if (s_tbtn[SW_TBTN_RELOAD] && s_tbtn_loading != loading) dirty = 1;
+    if (s_tbtn[SW_TBTN_MUTE] && s_tbtn_muted != muted) dirty = 1;
+    if (s_vscroll && s_vscroll_enabled != scroll_en) dirty = 1;
+    if (!dirty) return;
+
+    SetPort(s_win);
+    LabThemeBackground(&saved_bg);
+    for (i = 0; i < SW_TBTN_COUNT; ++i) {
+        int want_en = (s_win_active && toolbar_button_enabled(i)) ? 1 : 0;
+        if (!s_tbtn[i]) continue;
+        if (i == SW_TBTN_RELOAD && s_tbtn_loading != loading) {
+            Str255 title;
+            make_pstr(title, loading ? "X" : "R");
+            SetControlTitle(s_tbtn[i], title);
+            s_tbtn_loading = loading;
+        } else if (i == SW_TBTN_MUTE && s_tbtn_muted != muted) {
+            Str255 title;
+            make_pstr(title, muted ? "Unmute" : "Mute");
+            SetControlTitle(s_tbtn[i], title);
+            s_tbtn_muted = muted;
+        }
+        if (s_tbtn_enabled[i] != want_en) {
+            HiliteControl(s_tbtn[i], want_en ? 0 : 255);
+            s_tbtn_enabled[i] = want_en;
+        }
+    }
+    if (s_vscroll && s_vscroll_enabled != scroll_en) {
+        HiliteControl(s_vscroll, scroll_en ? 0 : 255);
+        s_vscroll_enabled = scroll_en;
+    }
+    LabRestoreBackground(&saved_bg);
 }
 
 static void draw_toolbar(void)
 {
-    const SwTab *tab = sw_state_active_const(&s_state);
     unsigned long bg = LabSurface();
     unsigned long fg = LabText();
     SwRect ur;
     Rect fr;
-    int can_back = (s_host_enabled && tab && tab->can_back);
-    int can_fwd = (s_host_enabled && tab && tab->can_fwd);
-    int loading = (s_host_enabled && tab && tab->loading);
-    int muted = (s_host_enabled && tab && tab->muted);
 
     boxFill(0, 0, (short)s_layout.win_w, (short)SW_TOOLBAR_H, bg);
     boxFill(0, (short)(SW_TOOLBAR_H - 1), (short)s_layout.win_w, 1, shade);
-
-    draw_toolbar_btn(SW_TBTN_BACK, "<", can_back, s_active_btn == SW_TBTN_BACK);
-    draw_toolbar_btn(SW_TBTN_FWD, ">", can_fwd, s_active_btn == SW_TBTN_FWD);
-    draw_toolbar_btn(SW_TBTN_RELOAD, loading ? "X" : "R", s_host_enabled,
-                     s_active_btn == SW_TBTN_RELOAD);
-    draw_toolbar_btn(SW_TBTN_HOME, "H", s_host_enabled, s_active_btn == SW_TBTN_HOME);
-    draw_toolbar_btn(SW_TBTN_MUTE, muted ? "Unmt" : "Mute", s_host_enabled,
-                     muted || s_active_btn == SW_TBTN_MUTE);
 
     /* Classic OS 9 sunken URL bar + optional focus ring. */
     sw_url_bar_rect(&s_layout, &ur);
@@ -982,50 +1167,6 @@ static void draw_tabstrip(void)
         bevel((short)nr.x, (short)nr.y, (short)nr.w, (short)nr.h, bg, 0);
         font(10, bold, fg);
         label(nr.x + 6, nr.y + 14, "+");
-    }
-}
-
-static void draw_scroll_arrow(int cx, int cy, int dir, int dbl, unsigned long fg)
-{
-    color(fg);
-    if (dbl) {
-        int off;
-        for (off = -2; off <= 2; off += 4) {
-            MoveTo((short)(cx - 3), (short)(cy + off - dir));
-            LineTo((short)cx, (short)(cy + off + dir * 2));
-            LineTo((short)(cx + 3), (short)(cy + off - dir));
-        }
-    } else {
-        MoveTo((short)(cx - 3), (short)(cy - dir * 2));
-        LineTo((short)cx, (short)(cy + dir * 2));
-        LineTo((short)(cx + 3), (short)(cy - dir * 2));
-        LineTo((short)(cx - 3), (short)(cy - dir * 2));
-    }
-}
-
-static void draw_scrollstrip(void)
-{
-    unsigned long bg = LabSurface();
-    unsigned long fg = s_host_enabled ? LabText() : shade;
-    int i;
-
-    boxFill((short)s_layout.scrollbar.x, (short)s_layout.scrollbar.y,
-            (short)s_layout.scrollbar.w, (short)s_layout.scrollbar.h, 0xD2D2D2u);
-    boxFill((short)s_layout.scrollbar.x, (short)s_layout.scrollbar.y,
-            1, (short)s_layout.scrollbar.h, shade);
-
-    for (i = 0; i < SW_SBTN_COUNT; ++i) {
-        SwRect sr;
-        int down = (s_active_sbtn == i);
-        int cx, cy;
-        sw_scroll_button_rect(&s_layout, i, &sr);
-        bevel((short)sr.x, (short)sr.y, (short)sr.w, (short)sr.h, bg, down);
-        cx = sr.x + (sr.w / 2) + (down ? 1 : 0);
-        cy = sr.y + (sr.h / 2) + (down ? 1 : 0);
-        if (i == SW_SBTN_UP)   draw_scroll_arrow(cx, cy, -1, 0, fg);
-        if (i == SW_SBTN_PGUP) draw_scroll_arrow(cx, cy, -1, 1, fg);
-        if (i == SW_SBTN_PGDN) draw_scroll_arrow(cx, cy,  1, 1, fg);
-        if (i == SW_SBTN_DOWN) draw_scroll_arrow(cx, cy,  1, 0, fg);
     }
 }
 
@@ -1104,13 +1245,21 @@ static void draw_viewport(void)
 
 static void draw_window(void)
 {
+    RGBColor saved_bg;
     if (!s_win) return;
     SetPort(s_win);
+    sync_controls();
     draw_toolbar();
     draw_tabstrip();
     draw_viewport();
-    draw_scrollstrip();
+    if (!s_vscroll) {
+        boxFill((short)s_layout.scrollbar.x, (short)s_layout.scrollbar.y,
+                (short)s_layout.scrollbar.w, (short)s_layout.scrollbar.h, LabSurface());
+    }
     draw_statusbar();
+    LabThemeBackground(&saved_bg);
+    DrawControls(s_win);
+    LabRestoreBackground(&saved_bg);
     ForeColor(blackColor);
     BackColor(whiteColor);
     DrawGrowIcon(s_win);
@@ -1338,6 +1487,7 @@ static void open_new_tab_url_len(const char *url, size_t url_len)
     sync_url_bar_from_tab();
     sync_window_title();
     sync_window_menu();
+    sync_controls();
     inval_chrome();
     inval_viewport();
 }
@@ -1381,6 +1531,7 @@ static void navigate_active_url(const char *raw_url, size_t raw_len)
     blur_url_bar();
     sync_url_bar_from_tab();
     sync_window_title();
+    sync_controls();
     inval_chrome();
     inval_viewport();
 }
@@ -1406,6 +1557,7 @@ static void select_tab_at(int idx)
     sync_url_bar_from_tab();
     sync_window_title();
     sync_window_menu();
+    sync_controls();
     inval_chrome();
     inval_viewport();
 }
@@ -1419,7 +1571,7 @@ static void close_tab_at(int idx)
     if (old_hid != 0u) wv_close_tab(old_hid);
     (void)sw_state_close_tab(&s_state, idx);
     if (sw_state_tab_count(&s_state) == 0u) {
-        open_new_tab_url(sw_home_url());
+        s_done = 1;
         return;
     }
     next_tab = sw_state_active(&s_state);
@@ -1433,6 +1585,7 @@ static void close_tab_at(int idx)
     sync_url_bar_from_tab();
     sync_window_title();
     sync_window_menu();
+    sync_controls();
     inval_chrome();
     inval_viewport();
 }
@@ -1534,6 +1687,7 @@ static void apply_window_resize(int new_w, int new_h)
     SizeWindow(s_win, (short)new_w, (short)new_h, true);
     sw_compute_layout(new_w, new_h, &s_layout);
     layout_url_te();
+    layout_controls();
     ensure_viewport_gworld(s_layout.viewport.w, s_layout.viewport.h);
 
     tab = sw_state_active(&s_state);
@@ -1557,22 +1711,6 @@ static void run_toolbar_button(int idx)
     case SW_TBTN_RELOAD: wv_nav_action(tab->host_tab_id, tab->loading ? WV_NAV_STOP : WV_NAV_RELOAD); break;
     case SW_TBTN_HOME:   navigate_active_url(sw_home_url(), strlen(sw_home_url())); break;
     case SW_TBTN_MUTE:   wv_nav_action(tab->host_tab_id, WV_NAV_MUTE_TOGGLE); break;
-    default: break;
-    }
-}
-
-static void run_scroll_button(int idx)
-{
-    SwTab *tab = sw_state_active(&s_state);
-    int cx = s_layout.viewport.w / 2;
-    int cy = s_layout.viewport.h / 2;
-    if (!s_host_enabled || !tab || tab->host_tab_id == 0u) return;
-    /* Host passes dy to CGEventCreateScrollWheelEvent: dy < 0 scrolls DOWN, dy > 0 scrolls UP. */
-    switch (idx) {
-    case SW_SBTN_UP:   wv_scroll(tab->host_tab_id, cx, cy, 0, SW_SCROLL_LINE_PX); break;
-    case SW_SBTN_PGUP: wv_scroll(tab->host_tab_id, cx, cy, 0, SW_SCROLL_PAGE_PX); break;
-    case SW_SBTN_PGDN: wv_scroll(tab->host_tab_id, cx, cy, 0, -SW_SCROLL_PAGE_PX); break;
-    case SW_SBTN_DOWN: wv_scroll(tab->host_tab_id, cx, cy, 0, -SW_SCROLL_LINE_PX); break;
     default: break;
     }
 }
@@ -1607,10 +1745,22 @@ static void handle_menu_choice(long choice)
             url_edit_command(item);
         } else if (s_host_enabled && tab && tab->host_tab_id != 0u) {
             switch (item) {
-            case EDIT_CUT:        wv_key(tab->host_tab_id, WV_KEY_DOWN, cmdKey, 0x07u, 'x'); break;
-            case EDIT_COPY:       wv_key(tab->host_tab_id, WV_KEY_DOWN, cmdKey, 0x08u, 'c'); break;
-            case EDIT_PASTE:      wv_key(tab->host_tab_id, WV_KEY_DOWN, cmdKey, 0x09u, 'v'); break;
-            case EDIT_SELECT_ALL: wv_key(tab->host_tab_id, WV_KEY_DOWN, cmdKey, 0x00u, 'a'); break;
+            case EDIT_CUT:
+                wv_key(tab->host_tab_id, WV_KEY_DOWN, cmdKey, 0x07u, 'x');
+                wv_key(tab->host_tab_id, WV_KEY_UP, cmdKey, 0x07u, 'x');
+                break;
+            case EDIT_COPY:
+                wv_key(tab->host_tab_id, WV_KEY_DOWN, cmdKey, 0x08u, 'c');
+                wv_key(tab->host_tab_id, WV_KEY_UP, cmdKey, 0x08u, 'c');
+                break;
+            case EDIT_PASTE:
+                wv_key(tab->host_tab_id, WV_KEY_DOWN, cmdKey, 0x09u, 'v');
+                wv_key(tab->host_tab_id, WV_KEY_UP, cmdKey, 0x09u, 'v');
+                break;
+            case EDIT_SELECT_ALL:
+                wv_key(tab->host_tab_id, WV_KEY_DOWN, cmdKey, 0x00u, 'a');
+                wv_key(tab->host_tab_id, WV_KEY_UP, cmdKey, 0x00u, 'a');
+                break;
             default: break;
             }
         }
@@ -1689,9 +1839,55 @@ static pascal OSErr ae_gurl_handler(const AppleEvent *ev, AppleEvent *reply, lon
 
 static void handle_content_click(Point local, unsigned short mods, unsigned long when)
 {
+    ControlHandle hit_ctrl = NULL;
+    short ctrl_part;
     SwRect ur;
     int i;
     size_t count = sw_state_tab_count(&s_state);
+
+    /* Native Control Manager push buttons and proportional scrollbar. */
+    ctrl_part = FindControl(local, s_win, &hit_ctrl);
+    if (ctrl_part != 0 && hit_ctrl != NULL) {
+        long ref = GetControlReference(hit_ctrl);
+        RGBColor saved_bg;
+        if (hit_ctrl == s_vscroll) {
+            if (!s_host_enabled || !sw_state_active_const(&s_state)) return;
+            s_scroll_prev_val = (int)GetControlValue(s_vscroll);
+            s_has_scroll_act_tick = 0;
+            LabThemeBackground(&saved_bg);
+            ctrl_part = TrackControl(hit_ctrl, local, s_scroll_upp);
+            if (ctrl_part == inThumb) {
+                /* Handle final thumb delta when running with non-live scrollBarProc fallback. */
+                int cur = (int)GetControlValue(s_vscroll);
+                int delta = cur - s_scroll_prev_val;
+                if (delta != 0) {
+                    SwTab *tab = sw_state_active(&s_state);
+                    int32_t dy = -(int32_t)delta * SW_SCROLL_THUMB_STEP_PX;
+                    if (dy > 1600) dy = 1600;
+                    if (dy < -1600) dy = -1600;
+                    if (tab && tab->host_tab_id != 0u) {
+                        wv_scroll(tab->host_tab_id, s_layout.viewport.w / 2,
+                                  s_layout.viewport.h / 2, 0, (int16_t)dy);
+                        pump_active_frame();
+                    }
+                }
+            }
+            /* Re-center thumb on release for continuous web scrolling. */
+            SetControlValue(s_vscroll, SW_SCROLL_BAR_MID);
+            s_scroll_prev_val = SW_SCROLL_BAR_MID;
+            LabRestoreBackground(&saved_bg);
+            return;
+        }
+        if (ref >= kCtrlRefToolbarBase && ref < kCtrlRefToolbarBase + SW_TBTN_COUNT) {
+            int idx = (int)(ref - kCtrlRefToolbarBase);
+            if (!toolbar_button_enabled(idx)) return;
+            LabThemeBackground(&saved_bg);
+            ctrl_part = TrackControl(hit_ctrl, local, NULL);
+            LabRestoreBackground(&saved_bg);
+            if (ctrl_part != 0) run_toolbar_button(idx);
+            return;
+        }
+    }
 
     /* URL bar click. */
     sw_url_bar_rect(&s_layout, &ur);
@@ -1702,34 +1898,6 @@ static void handle_content_click(Point local, unsigned short mods, unsigned long
             TEClick(local, (mods & shiftKey) ? true : false, s_url_te);
         }
         return;
-    }
-
-    /* Toolbar buttons. */
-    for (i = 0; i < SW_TBTN_COUNT; ++i) {
-        SwRect br;
-        sw_toolbar_button_rect(&s_layout, i, &br);
-        if (sw_rect_contains(&br, local.h, local.v)) {
-            int inside = 1;
-            if (!toolbar_button_enabled(i)) return;
-            s_active_btn = i;
-            inval_chrome();
-            draw_toolbar();
-            while (StillDown()) {
-                Point p;
-                int next_active;
-                GetMouse(&p);
-                inside = sw_rect_contains(&br, p.h, p.v);
-                next_active = inside ? i : -1;
-                if (next_active != s_active_btn) {
-                    s_active_btn = next_active;
-                    draw_toolbar();
-                }
-            }
-            s_active_btn = -1;
-            draw_toolbar();
-            if (inside) run_toolbar_button(i);
-            return;
-        }
     }
 
     /* Tab strip clicks. */
@@ -1755,38 +1923,6 @@ static void handle_content_click(Point local, unsigned short mods, unsigned long
             }
         }
         return;
-    }
-
-    /* Right-edge scroll strip. */
-    for (i = 0; i < SW_SBTN_COUNT; ++i) {
-        SwRect sr;
-        sw_scroll_button_rect(&s_layout, i, &sr);
-        if (sw_rect_contains(&sr, local.h, local.v)) {
-            int inside = 1;
-            s_active_sbtn = i;
-            draw_scrollstrip();
-            run_scroll_button(i);
-            while (StillDown()) {
-                Point p;
-                int next_active;
-                unsigned long t = (unsigned long)TickCount();
-                GetMouse(&p);
-                inside = sw_rect_contains(&sr, p.h, p.v);
-                next_active = inside ? i : -1;
-                if (next_active != s_active_sbtn) {
-                    s_active_sbtn = next_active;
-                    draw_scrollstrip();
-                }
-                if (inside && (t - s_last_frame_tick >= 4u)) {
-                    run_scroll_button(i);
-                    pump_active_frame();
-                    s_last_frame_tick = t;
-                }
-            }
-            s_active_sbtn = -1;
-            draw_scrollstrip();
-            return;
-        }
     }
 
     /* Viewport mouse forwarding (down/up/drag/dblclick/right-click). */
@@ -1907,6 +2043,18 @@ static void handle_mouse_down(const EventRecord *ev)
     }
 }
 
+static void drain_queued_scroll_keys(uint16_t char_code)
+{
+    int i;
+    for (i = 0; i < 16; ++i) {
+        EventRecord queued;
+        if (!OSEventAvail((INTEGER)(keyDownMask | autoKeyMask), &queued)) break;
+        if ((queued.modifiers & cmdKey) != 0) break;
+        if ((uint16_t)(queued.message & charCodeMask) != char_code) break;
+        if (!GetOSEvent((INTEGER)(keyDownMask | autoKeyMask), &queued)) break;
+    }
+}
+
 static void handle_key(const EventRecord *ev)
 {
     uint16_t char_code = (uint16_t)(ev->message & charCodeMask);
@@ -1961,22 +2109,38 @@ static void handle_key(const EventRecord *ev)
     /* Forward keys to webpage when URL bar is NOT focused. */
     {
         SwTab *tab = sw_state_active(&s_state);
-        uint16_t kind = (ev->what == autoKey) ? WV_KEY_AUTO : WV_KEY_DOWN;
+        unsigned long now = (unsigned long)TickCount();
         if (!s_host_enabled || !tab || tab->host_tab_id == 0u) return;
-        wv_key(tab->host_tab_id, kind, mods, vkey, char_code);
-        /* Fallback WV_OP_SCROLL for navigation keys (dy < 0 scrolls DOWN, dy > 0 scrolls UP). */
-        if (char_code == 0x0Bu) { /* PageUp */
+
+        /* Route navigation scroll keys strictly through WV_OP_SCROLL (never wv_key)
+         * so WKWebView does not double-scroll. Coalesce queued wheel momentum bursts. */
+        if (char_code == 0x0Bu || char_code == 0x0Cu) {
+            drain_queued_scroll_keys(char_code);
+            if (ev->what == autoKey && s_has_wheel_tick &&
+                char_code == s_last_wheel_char &&
+                (now - s_last_wheel_tick) < SW_SCROLL_WHEEL_MIN_TICKS) {
+                return;
+            }
+            s_has_wheel_tick = 1;
+            s_last_wheel_tick = now;
+            s_last_wheel_char = char_code;
             wv_scroll(tab->host_tab_id, s_layout.viewport.w / 2,
-                      s_layout.viewport.h / 2, 0, SW_SCROLL_PAGE_PX);
-        } else if (char_code == 0x0Cu) { /* PageDown */
+                      s_layout.viewport.h / 2, 0,
+                      (char_code == 0x0Bu) ? SW_SCROLL_PAGE_PX : -SW_SCROLL_PAGE_PX);
+            return;
+        }
+        if (char_code == 0x01u || char_code == 0x04u) {
             wv_scroll(tab->host_tab_id, s_layout.viewport.w / 2,
-                      s_layout.viewport.h / 2, 0, -SW_SCROLL_PAGE_PX);
-        } else if (char_code == 0x01u) { /* Home */
-            wv_scroll(tab->host_tab_id, s_layout.viewport.w / 2,
-                      s_layout.viewport.h / 2, 0, 16000);
-        } else if (char_code == 0x04u) { /* End */
-            wv_scroll(tab->host_tab_id, s_layout.viewport.w / 2,
-                      s_layout.viewport.h / 2, 0, -16000);
+                      s_layout.viewport.h / 2, 0,
+                      (char_code == 0x01u) ? 16000 : -16000);
+            return;
+        }
+
+        /* WaitNextEvent masks keyUp, so pair every forwarded key with WV_KEY_UP. */
+        {
+            uint16_t kind = (ev->what == autoKey) ? WV_KEY_AUTO : WV_KEY_DOWN;
+            wv_key(tab->host_tab_id, kind, mods, vkey, char_code);
+            wv_key(tab->host_tab_id, WV_KEY_UP, mods, vkey, char_code);
         }
     }
 }
@@ -2072,6 +2236,7 @@ int main(void)
     sw_compute_layout(ww, wh, &s_layout);
     ensure_viewport_gworld(s_layout.viewport.w, s_layout.viewport.h);
     create_url_te();
+    create_controls();
 
     /* Install AppleEvent handlers (core + 'GURL'). */
     s_ae_core_upp = NewAEEventHandlerUPP(ae_core_handler);
@@ -2090,6 +2255,7 @@ int main(void)
     ShowWindow(s_win);
     SelectWindow(s_win);
     s_win_active = 1;
+    sync_controls();
 
     while (!s_done) {
         unsigned long sleep_ticks = (s_host_enabled && s_win_active && !window_is_collapsed()) ? 2u : 10u;
@@ -2112,6 +2278,7 @@ int main(void)
                     if (s_win_active) TEActivate(s_url_te);
                     else TEDeactivate(s_url_te);
                 }
+                sync_controls();
                 inval_chrome();
             }
             break;
@@ -2124,6 +2291,7 @@ int main(void)
                     if (s_win_active) TEActivate(s_url_te);
                     else TEDeactivate(s_url_te);
                 }
+                sync_controls();
                 inval_chrome();
             }
             break;
@@ -2159,6 +2327,10 @@ cleanup:
         AERemoveEventHandler(kCoreEventClass, kAEOpenApplication, s_ae_core_upp, false);
         AERemoveEventHandler(kCoreEventClass, kAEQuitApplication, s_ae_core_upp, false);
         DisposeAEEventHandlerUPP(s_ae_core_upp);
+    }
+    if (s_scroll_upp) {
+        DisposeControlActionUPP(s_scroll_upp);
+        s_scroll_upp = NULL;
     }
     if (s_trap_upp) DisposeRoutineDescriptor(s_trap_upp);
     dispose_url_te();

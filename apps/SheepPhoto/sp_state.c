@@ -1034,25 +1034,33 @@ void sp_state_compute_layout(int screen_w, int screen_h, SpLayout *out)
         int doc_top = tab_y + doc_tab_h + 24; /* 66: leaves 24px for 22px documentProc title bar */
         int avail_h = bottom_limit - doc_top - (task_bar_h + 2);
         if (avail_h < 280) avail_h = 280;
-        out->doc_w = (screen_w > 32) ? (screen_w - 32) : 608;
-        if (out->doc_w > 608) out->doc_w = 608;
-        out->doc_h = 358;
-        if (out->doc_h > avail_h) out->doc_h = avail_h;
         out->tools_w = 64;
         out->tools_h = 248;
         out->layers_w = 196;
         out->layers_h = 216;
         out->history_w = 196;
         out->history_h = 156;
-        out->options_w = (out->doc_w < 560) ? out->doc_w : 560;
+        out->options_w = (screen_w > 16) ? (screen_w - 16) : 560;
+        if (out->options_w > 560) out->options_w = 560;
         out->options_h = options_h;
         out->options_x = (screen_w - out->options_w) / 2;
         out->options_y = 48;
         out->options_default_vis = 0;
 
-        /* 640x480 compact mode: tab strip above doc, task bar below doc, palettes hidden. */
-        out->doc_x = (screen_w - out->doc_w) / 2;
+        /* 640x480 compact mode: keep classic Tools (left) and Layers (right)
+         * visible by default with the document window cleanly between them.
+         * Side margins match clamp_palette (8px) so clamping does not shift them. */
+        out->tools_x = 8;
+        out->tools_y = doc_top;
+        out->layers_x = screen_w - out->layers_w - 8;
+        out->layers_y = doc_top;
+        out->doc_x = out->tools_x + out->tools_w + 6;
+        out->doc_w = out->layers_x - out->doc_x - 6;
+        if (out->doc_w < 200) out->doc_w = 200;
         out->doc_y = doc_top;
+        out->doc_h = 358;
+        if (out->doc_h > avail_h) out->doc_h = avail_h;
+
         out->doc_tab_x = out->doc_x;
         out->doc_tab_y = tab_y;
         out->doc_tab_w = out->doc_w;
@@ -1068,10 +1076,6 @@ void sp_state_compute_layout(int screen_w, int screen_h, SpLayout *out)
         }
         out->task_bar_default_vis = 1;
 
-        out->tools_x = out->doc_x + 8;
-        out->tools_y = out->doc_y + 4;
-        out->layers_x = out->doc_x + out->doc_w - out->layers_w - 8;
-        out->layers_y = out->doc_y + 4;
         out->history_x = out->layers_x;
         out->history_y = out->layers_y + 24;
         out->color_w = 196;
@@ -1082,13 +1086,13 @@ void sp_state_compute_layout(int screen_w, int screen_h, SpLayout *out)
         out->info_h = 168;
         out->info_x = out->layers_x;
         out->info_y = out->layers_y;
-        out->layers_default_vis = 0;
-        out->tools_default_vis = 0;
+        out->tools_default_vis = 1;
+        out->layers_default_vis = 1;
         out->history_default_vis = 0;
         out->color_default_vis = 0;
         out->info_default_vis = 0;
 
-        /* 5 tabbed dock group slots mapped cleanly for compact toggle mode (hidden). */
+        /* 5 tabbed dock group slots; Layers defaults open in compact mode. */
         out->dock_x[SP_DOCK_COLOR]   = out->color_x;
         out->dock_y[SP_DOCK_COLOR]   = out->color_y;
         out->dock_w[SP_DOCK_COLOR]   = out->color_w;
@@ -1112,6 +1116,7 @@ void sp_state_compute_layout(int screen_w, int screen_h, SpLayout *out)
         for (g = 0; g < (int)SP_DOCK_COUNT; ++g) {
             out->dock_default_vis[g] = 0;
         }
+        out->dock_default_vis[SP_DOCK_LAYERS] = 1;
     } else {
         /* 800x600 / 1024x768 / 1152x870 / 1200x720+:
          * Tool Options starts at y=48 (matching clamp_palette top >= 48) and ends at 82.
@@ -1509,6 +1514,122 @@ int sp_wire_fmt_apply_stroke(char *out, size_t cap, uint64_t layer_id,
         pos += n;
     }
     return pos;
+}
+
+static int append_json_escaped_cstr(char *out, size_t cap, size_t *pos, const char *s)
+{
+    size_t p;
+    if (!out || !pos || !s) return 0;
+    p = *pos;
+    if (p + 1u >= cap) return 0;
+    out[p++] = '"';
+    for (; *s; ++s) {
+        unsigned char c = (unsigned char)*s;
+        if (c == '"' || c == '\\') {
+            if (p + 2u >= cap) return 0;
+            out[p++] = '\\';
+            out[p++] = (char)c;
+        } else if (c < 0x20u) {
+            static const char kHex[] = "0123456789abcdef";
+            if (p + 6u >= cap) return 0;
+            out[p++] = '\\';
+            out[p++] = 'u';
+            out[p++] = '0';
+            out[p++] = '0';
+            out[p++] = kHex[(c >> 4) & 0xFu];
+            out[p++] = kHex[c & 0xFu];
+        } else {
+            if (p + 1u >= cap) return 0;
+            out[p++] = (char)c;
+        }
+    }
+    if (p + 1u >= cap) return 0;
+    out[p++] = '"';
+    out[p] = '\0';
+    *pos = p;
+    return 1;
+}
+
+int sp_wire_fmt_live_paint_stroke(char *out, size_t cap,
+                                  const char *coalesce_key,
+                                  uint64_t layer_id,
+                                  const uint8_t rgba[4],
+                                  int brush_size,
+                                  int hardness_pct,
+                                  int opacity_pct,
+                                  int flow_pct,
+                                  int eraser,
+                                  const float (*pts)[3],
+                                  size_t point_count)
+{
+    char id_buf[24];
+    char cbuf[4][24];
+    char hbuf[24], obuf[24], fbuf[24];
+    size_t pos = 0;
+    int n;
+    size_t i;
+
+    if (!out || cap == 0 || !rgba || !pts || point_count == 0) {
+        return -1;
+    }
+    brush_size = clamp_int(brush_size, SP_BRUSH_MIN, SP_BRUSH_MAX);
+    hardness_pct = clamp_int(hardness_pct, 0, 100);
+    opacity_pct = clamp_int(opacity_pct, 0, 100);
+    flow_pct = clamp_int(flow_pct, 0, 100);
+    fmt_u64(id_buf, layer_id);
+    for (i = 0; i < 4; ++i) {
+        fmt_fixed(cbuf[i], (double)rgba[i] / 255.0, 3);
+    }
+    fmt_fixed(hbuf, (double)hardness_pct / 100.0, 2);
+    fmt_fixed(obuf, (double)opacity_pct / 100.0, 2);
+    fmt_fixed(fbuf, (double)flow_pct / 100.0, 2);
+
+    n = snprintf(out, cap, "{\"cmd\":\"paint.stroke\"");
+    if (n <= 0 || (size_t)n >= cap) {
+        return -1;
+    }
+    pos = (size_t)n;
+    if (coalesce_key && coalesce_key[0]) {
+        n = snprintf(out + pos, cap - pos, ",\"coalesce\":");
+        if (n <= 0 || (size_t)n >= cap - pos) {
+            return -1;
+        }
+        pos += (size_t)n;
+        if (!append_json_escaped_cstr(out, cap, &pos, coalesce_key)) {
+            return -1;
+        }
+    }
+    n = snprintf(out + pos, cap - pos,
+                 ",\"params\":{\"layer_id\":%s,\"color\":[%s,%s,%s,%s],"
+                 "\"size\":%d.0,\"hardness\":%s,\"opacity\":%s,\"flow\":%s,"
+                 "\"eraser\":%s,\"points\":[",
+                 id_buf, cbuf[0], cbuf[1], cbuf[2], cbuf[3],
+                 brush_size, hbuf, obuf, fbuf,
+                 eraser ? "true" : "false");
+    if (n <= 0 || (size_t)n >= cap - pos) {
+        return -1;
+    }
+    pos += (size_t)n;
+    for (i = 0; i < point_count; ++i) {
+        char pbuf[3][24];
+        fmt_fixed(pbuf[0], (double)pts[i][0], 2);
+        fmt_fixed(pbuf[1], (double)pts[i][1], 2);
+        fmt_fixed(pbuf[2], (double)pts[i][2], 2);
+        n = snprintf(out + pos, cap - pos,
+                     "%s[%s,%s,%s]",
+                     (i > 0) ? "," : "",
+                     pbuf[0], pbuf[1], pbuf[2]);
+        if (n <= 0 || (size_t)n >= cap - pos) {
+            return -1;
+        }
+        pos += (size_t)n;
+    }
+    n = snprintf(out + pos, cap - pos, "]}}");
+    if (n <= 0 || (size_t)n >= cap - pos) {
+        return -1;
+    }
+    pos += (size_t)n;
+    return (int)pos;
 }
 
 void sp_wire_fmt_save_read(uint8_t out[8], uint32_t offset, uint32_t len)

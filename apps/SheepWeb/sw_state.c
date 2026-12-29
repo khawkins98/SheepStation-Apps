@@ -163,7 +163,7 @@ void sw_clamp_viewport_dims(int req_w, int req_h, int *out_w, int *out_h)
 
 void sw_toolbar_button_rect(const SwLayout *l, int btn_idx, SwRect *out)
 {
-    static const int kWidths[SW_TBTN_COUNT] = { 24, 24, 24, 24, 52 };
+    static const int kWidths[SW_TBTN_COUNT] = { 24, 24, 24, 24, 72 };
     int x = 6;
     int i;
     if (!out) return;
