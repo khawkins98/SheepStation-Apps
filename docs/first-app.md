@@ -34,6 +34,9 @@ inspection command prints `APPL`, creator `Sct1`, and nonzero lengths and
 digests for both forks. The last test must reject a one-byte change in
 each fork separately. Stop on any failure. A prior successful image may still exist.
 
+For the opt-in native Rust PowerPC starter built on this baseline, see
+[Native Rust PowerPC Applications](rust-ppc.md) (`make first-app-rust`).
+
 ## Write the app
 
 Open [SheepCount.c](../examples/SheepCount/SheepCount.c) for the complete

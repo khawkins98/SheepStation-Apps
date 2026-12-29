@@ -1,0 +1,118 @@
+"""Verify SheepCountRust forks, type, creator, and tamper rejection."""
+import argparse
+import binascii
+import json
+import os
+from pathlib import Path
+import struct
+import subprocess
+import sys
+import tempfile
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "tools"))
+from disc import wrap
+from first_app import verify
+from hybrid.rsrc import ResourceEntry, build_macbinary, build_resource_fork
+from macbinary import prepare
+
+NAME = "SheepCountRust"
+CREATOR = b"ScR1"
+
+
+def _assert_rejects_mutations(image: bytes, binary: bytes) -> None:
+    verify(image, binary, NAME, CREATOR)
+
+    length = int.from_bytes(binary[83:87], "big")
+    res_offset = 128 + ((length + 127) // 128) * 128
+    for fork, offset in (("data", 128 + length - 1), ("resource", res_offset)):
+        changed = bytearray(binary)
+        changed[offset] ^= 1
+        try:
+            verify(image, bytes(changed), NAME, CREATOR)
+        except ValueError as error:
+            if "fork mismatch" not in str(error):
+                raise
+            print("Rejected changed", fork, "fork")
+        else:
+            raise AssertionError(f"Accepted a different {fork} fork")
+
+    # Mutate creator and re-CRC MacBinary header; verify() must reject it.
+    bad_creator = bytearray(binary)
+    bad_creator[69:73] = b"XXXX"
+    bad_creator[124:126] = binascii.crc_hqx(bad_creator[:124], 0).to_bytes(2, "big")
+    try:
+        verify(image, bytes(bad_creator), NAME, CREATOR)
+    except ValueError as error:
+        if "invalid" not in str(error):
+            raise
+        print("Rejected wrong creator")
+    else:
+        raise AssertionError("Accepted wrong creator")
+
+
+def run_synthetic() -> None:
+    pef = b"Joy!peffpwpc" + bytes((i * 17 + 3) & 0xFF for i in range(512))
+    rsrc = build_resource_fork([
+        ResourceEntry(b"SIZE", -1, 0, None, struct.pack(">HII", 0x4000, 8 << 20, 6 << 20)),
+        ResourceEntry(b"cfrg", 0, 0, None, b"\x00" * 44),
+    ])
+    raw = build_macbinary(
+        None,
+        name=NAME,
+        ftype=b"APPL",
+        fcreator=CREATOR,
+        data_fork=pef,
+        rsrc_fork=rsrc,
+    )
+    prepared = prepare(raw, NAME)
+    with tempfile.TemporaryDirectory() as tmp:
+        work = Path(tmp)
+        env = dict(os.environ, HOME=tmp)
+        app = work / f"{NAME}.bin"
+        app.write_bytes(prepared)
+        disk = work / f"{NAME}.dsk"
+        with disk.open("xb") as f:
+            f.truncate(4 * 1024 * 1024)
+        subprocess.run(["hformat", "-l", f"{NAME} Demo", disk], env=env, check=True,
+                       stdout=subprocess.DEVNULL)
+        try:
+            subprocess.run(["hcopy", "-m", app, f":{NAME}"], env=env, check=True)
+        finally:
+            subprocess.run(["humount"], env=env, check=True)
+        image = wrap(disk.read_bytes(), f"{NAME} Demo")
+    _assert_rejects_mutations(image, prepared)
+    print("Synthetic SheepCountRust fork checks passed")
+
+
+def run_built() -> None:
+    binary = (ROOT / f"build/first-app-rust/{NAME}.bin").read_bytes()
+    image = (ROOT / f"out/first-app-rust/{NAME}.dsk").read_bytes()
+    receipt_path = ROOT / "out/first-app-rust/build-receipt.json"
+    _assert_rejects_mutations(image, binary)
+    if receipt_path.is_file():
+        receipt = json.loads(receipt_path.read_text(encoding="utf-8"))
+        app = receipt.get("application", {})
+        if app.get("type") != "APPL" or app.get("creator") != CREATOR.decode("ascii"):
+            raise AssertionError(f"Unexpected receipt application identity: {app}")
+        if receipt.get("dsk_sha256") and binascii.hexlify:
+            import hashlib
+            actual_dsk = hashlib.sha256(image).hexdigest()
+            if receipt["dsk_sha256"] != actual_dsk:
+                raise AssertionError("Receipt dsk_sha256 mismatch")
+        print("Verified build-receipt.json against built artifacts")
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--synthetic", action="store_true")
+    args = parser.parse_args()
+    if args.synthetic:
+        run_synthetic()
+    else:
+        run_built()
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

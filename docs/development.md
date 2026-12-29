@@ -65,7 +65,7 @@ For a first scriptable utility, follow [the recording exercise](recordable-first
 | Status | Use |
 | --- | --- |
 | Default | Pinned Retro68 PowerPC build, host tests, verified optical media and Finder copy. [Local Apple Events](recordable-views.md) work in participating apps without a host bridge. |
-| Optional | [LaunchAPPL](#shortening-the-build-and-launch-cycle) shortens the edit cycle with a dedicated scratch share. [CodeWarrior](#phase-c-forkscope-comparison) is a private debugger or comparison build. PressView uses the pinned Classic SDK with Swift and Retro68. |
+| Optional | [LaunchAPPL](#shortening-the-build-and-launch-cycle) shortens the edit cycle with a dedicated scratch share. [CodeWarrior](#phase-c-forkscope-comparison) is a private debugger or comparison build. PressView uses the pinned Classic SDK with Swift and Retro68. [Native Rust PowerPC](rust-ppc.md) (`make first-app-rust`) adds an opt-in `#![no_std]` Rust build targeting `powerpc-ibm-aix` (`tools/rust-ppc.lock`), keeping ordinary C builds independent of Rust. |
 | Experimental | [SheepOverview](sheep-overview.md) requires cooperating apps for document switching. Treat AppleBridge remote control and host window gestures as separate lab work. No server, host integration or gesture support is assumed here. REALbasic trials use expiring demo builds. |
 
 Keep IDE files and launch helpers off user media. Verify an edited build

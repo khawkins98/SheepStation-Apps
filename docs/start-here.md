@@ -42,6 +42,7 @@ separately. The [standard suite](../tools/suite.py) includes the manual SheepPkg
 | Goal | Build | Output and next step |
 | --- | --- | --- |
 | First utility | `make first-app` | [Inspect SheepCount and both forks](first-app.md#get-a-working-build) |
+| First utility with native Rust | `make first-app-rust` | [Verify SheepCountRust target, forks, and receipt](rust-ppc.md) |
 | CueSheet with rehearsal clips | `make package` | [Verify and copy Rehearsal](../README.md#install-cuesheet-alone) from `out/CueSheet.dsk` |
 | Install the suite | `make setup` | [Install and verify](setup.md) from `out/setup/Suite.dsk` |
 | Copy the suite in Finder | `make suite` | [Copy Applications](../README.md#build-the-drag-copy-suite) from `out/suite/Suite.dsk` |

@@ -50,10 +50,16 @@ def verify(image, binary, name=NAME, creator=CREATOR):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--harbor-watch", action="store_true")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--harbor-watch", action="store_true")
+    mode.add_argument("--rust", action="store_true")
     args = parser.parse_args()
-    name, creator, target = ("HarborWatch", b"HbW1", "harbor-watch") if args.harbor_watch else (
-        NAME, CREATOR, "first-app")
+    if args.harbor_watch:
+        name, creator, target = "HarborWatch", b"HbW1", "harbor-watch"
+    elif args.rust:
+        name, creator, target = "SheepCountRust", b"ScR1", "first-app-rust"
+    else:
+        name, creator, target = NAME, CREATOR, "first-app"
     root = Path(__file__).resolve().parents[1]
     binary = (root / f"build/{target}/{name}.bin").read_bytes()
     out = root / f"out/{target}"
