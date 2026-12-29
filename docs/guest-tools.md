@@ -1,0 +1,51 @@
+# Guest tools for SheepStation
+
+[guest-tools/](../guest-tools) holds programs that ship on SheepStation's Guest
+Tools disc. They are separate from the application suite. SheepStation keeps
+the setup wizard, the disc builder and the list of approved fork hashes.
+Guest System Report is the first program here.
+
+```sh
+make guest-tools
+```
+
+This starts from an empty build directory, compiles with the
+[pinned toolchain](../tools/retro68.lock) and writes `out/guest-tools`.
+Commit first: a bundle from uncommitted changes records `"dirty": true`.
+
+## Check a bundle
+
+```sh
+python3 -I tools/guest_tools_verify.py out/guest-tools --content-sha256 PIN
+```
+
+The verifier uses only the Python standard library. It rejects missing, extra,
+changed or swapped files. Without a pin it shows only that the bundle is
+complete and agrees with itself.
+
+| File | Contents |
+| --- | --- |
+| `<Program>.bin` | MacBinary, with both dates set to the fixed value SheepStation's disc uses |
+| `icons/<tool>_icon.r` | The icon source, which SheepStation's setup wizard also draws |
+| `NOTICE.txt` | Licence notices for the code linked into the programs |
+| `bundle.json` | Schema `sheepstation-guest-apps/1`: fork, file and content hashes, and provenance |
+
+`content_sha256` covers every `bundle.json` field except itself and
+`provenance`. SheepStation pins it, so the same bytes built from a squash merge
+keep the same pin.
+
+## Change a program
+
+1. Edit it in [guest-tools/](../guest-tools). Icons are inlined by
+   [CMake](../guest-tools/CMakeLists.txt), so an icon edit alone rebuilds the program.
+2. Run `make test` and `make test-guest-tools`. The second needs Docker and
+   takes about a minute. It compares two clean builds and edits an icon in place.
+3. Run `make guest-tools` on a clean commit. Give SheepStation the new
+   `content_sha256` and commit. Record the guest checks separately.
+
+To add a program, extend [CMake](../guest-tools/CMakeLists.txt) and
+`PROGRAMS` in [guest_tools.py](../tools/guest_tools.py), and raise `VERSION`.
+Its date must equal the entry in SheepStation's `make-guest-tools-disc.py`.
+The bundler stops if the toolchain changes or a program links a library that
+[NOTICE.txt](../guest-tools/NOTICE.txt) does not cover. Review the licences
+before updating either.

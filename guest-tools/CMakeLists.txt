@@ -30,6 +30,8 @@ function(add_guest_tool target)
     target_include_directories(${target} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../kit/GuestTools")
     # StandardAlert lives in AppearanceLib (Mac OS 8.5 and later; 9.2.2 has it).
     target_link_libraries(${target} AppearanceLib)
+    # tools/guest_tools.py reads the map to check that NOTICE.txt covers every library.
+    target_link_options(${target} PRIVATE "LINKER:-Map=${target}.map")
 endfunction()
 
 add_guest_tool(GuestSystemReport

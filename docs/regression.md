@@ -215,7 +215,7 @@ pushes to main. It checks the Retro68 digest format, pulls that image, then
 runs the compiler without networking. Docker writes as the runner so the
 temporary checkouts can be removed. To reproduce the ownership check on Linux
 with the image cached, run `make regression DOCKER_USER="--user $(id -u):$(id -g) -e HOME=/tmp"`.
-The workflow uploads no images. It covers the portable suite and installer.
+The workflow uploads no images. It covers the portable suite, the installer and the [guest tools bundle](guest-tools.md).
 Extended builds, managed catalog illustrations and guest tests remain separate.
 
 ## Release rehearsal

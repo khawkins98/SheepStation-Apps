@@ -29,6 +29,7 @@ test:
 	python3 tests/compiler_pin.py
 	python3 tests/volume_icons.py
 	python3 -B tests/test_guest_report_capacity.py
+	python3 -B tests/test_guest_tools_bundle.py
 	python3 -B tests/test_fetch_guest.py
 	python3 -B tests/test_disk_guest.py
 	python3 -B tests/test_cue_guest.py
@@ -296,9 +297,11 @@ harbor-browser:
 	python3 -B -c 'from pathlib import Path; import base64; Path("out/harbor-watch/HarborWatch.html").write_text(Path("apps/HarborWatch/Browser.html").read_text().replace("HARBOR_WASM", base64.b64encode(Path("build/harbor-watch/watch.wasm").read_bytes()).decode()))'
 
 # Programs for SheepStation's Guest Tools disc. Opt-in and separate from the suite.
+# The GUEST_TOOLS_* paths let tests/guest_tools_build.py build copies elsewhere.
 GUEST_TOOLS_SRC ?= $(CURDIR)
 GUEST_TOOLS_BUILD ?= $(CURDIR)/build/guest-tools
-.PHONY: guest-tools-compile
+GUEST_TOOLS_OUT ?= $(CURDIR)/out/guest-tools
+.PHONY: guest-tools guest-tools-compile test-guest-tools
 guest-tools-compile: check-toolchain
 	@mkdir -p "$(GUEST_TOOLS_BUILD)"
 	docker run --rm --pull=never $(DOCKER_USER) --platform linux/amd64 --network=none \
@@ -306,3 +309,11 @@ guest-tools-compile: check-toolchain
 		-w /src "$(IMAGE)" sh -ec 'cmake -S guest-tools -B /build \
 		-DCMAKE_TOOLCHAIN_FILE=/Retro68-build/toolchain/powerpc-apple-macos/cmake/retroppc.toolchain.cmake \
 		-DCMAKE_BUILD_TYPE=Release && cmake --build /build --parallel 4'
+# Always start clean, so no earlier object or icon can reach the bundle.
+guest-tools:
+	rm -rf "$(GUEST_TOOLS_BUILD)"
+	$(MAKE) guest-tools-compile
+	python3 -B tools/guest_tools.py "$(GUEST_TOOLS_BUILD)" "$(GUEST_TOOLS_OUT)"
+	python3 -I -B tools/guest_tools_verify.py "$(GUEST_TOOLS_OUT)"
+test-guest-tools: check-toolchain
+	python3 -B tests/guest_tools_build.py
