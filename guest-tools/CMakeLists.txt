@@ -1,0 +1,37 @@
+cmake_minimum_required(VERSION 3.16)
+project(SheepStationGuestApps C)
+
+# Opt-in: `make guest-tools` builds these for the SheepStation Guest Tools disc.
+# The application suite's own CMakeLists never includes this directory.
+# Creator NSGT is SheepStation Guest Tools' own; nothing registers documents to it.
+function(add_guest_tool target)
+    # Inline each local icon into the generated Rez input. An icon-only edit then
+    # rebuilds the application even if Rez does not report nested includes.
+    set(sources "")
+    foreach(source IN LISTS ARGN)
+        if(source MATCHES "^[a-z_]+[.]r$")
+            set(input "${CMAKE_CURRENT_SOURCE_DIR}/${source}")
+            set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${input}")
+            file(READ "${input}" rez)
+            if(rez MATCHES "#include \"(icons/[a-z_]+[.]r)\"")
+                set(icon "${CMAKE_MATCH_1}")
+                set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+                    "${CMAKE_CURRENT_SOURCE_DIR}/${icon}")
+                file(READ "${CMAKE_CURRENT_SOURCE_DIR}/${icon}" artwork)
+                string(REPLACE "#include \"${icon}\"" "${artwork}" rez "${rez}")
+                set(source "${CMAKE_CURRENT_BINARY_DIR}/${source}")
+                file(GENERATE OUTPUT "${source}" CONTENT "${rez}")
+            endif()
+        endif()
+        list(APPEND sources "${source}")
+    endforeach()
+    add_application(${target} ${sources} TYPE APPL CREATOR NSGT)
+    target_compile_options(${target} PRIVATE -Wall -Wextra -Werror)
+    target_include_directories(${target} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../kit/GuestTools")
+    # StandardAlert lives in AppearanceLib (Mac OS 8.5 and later; 9.2.2 has it).
+    target_link_libraries(${target} AppearanceLib)
+endfunction()
+
+add_guest_tool(GuestSystemReport
+    guest_system_report.c
+    guest_system_report.r)
