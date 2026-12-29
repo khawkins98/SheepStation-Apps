@@ -36,7 +36,6 @@ enum {
     kSubmenuCmd = 0x1B,
     kApplicationsFolderType = 'apps',
     kDirectoryAttr = 0x10,
-    kIsAlias = 0x8000,
     kHasBeenInited = 0x0100,
 
     kThemeSmallSystemFont = 1,
@@ -68,14 +67,9 @@ enum {
 };
 
 typedef struct {
-    FSSpec spec;
-    Boolean is_appl;
-} DockEntry;
-
-typedef struct {
     MenuHandle menu;
     FSSpec folder;
-    DockEntry entries[kMaxMenuEntries];
+    FSSpec entries[kMaxMenuEntries];
     int count;
 } FolderMenu;
 
@@ -380,8 +374,10 @@ static void append_literal_menu_item(MenuHandle menu, ConstStr255Param title)
     if (count > 0) SetMenuItemText(menu, count, title);
 }
 
+/* Lists aliases by their own name and type. The menus are filled on every click in the menu bar,
+ * and resolving an alias can mount a volume, ask for a disc or wait for a server. */
 static int scan_folder_items(OSType folder_type, Boolean apps_only,
-                             DockEntry *entries, int max_entries,
+                             FSSpec *entries, int max_entries,
                              FSSpec *out_folder_spec)
 {
     short vref = 0;
@@ -417,30 +413,12 @@ static int scan_folder_items(OSType folder_type, Boolean apps_only,
         if (FSMakeFSSpec(vref, dir_id, name, &item_spec) != noErr) continue;
         if (have_self && same_fsspec(&self_spec, &item_spec)) continue;
 
-        is_appl = (!is_folder && cpb.hFileInfo.ioFlFndrInfo.fdType == 'APPL');
-        if (!is_folder && (cpb.hFileInfo.ioFlFndrInfo.fdFlags & kIsAlias) != 0) {
-            FSSpec resolved = item_spec;
-            Boolean target_is_folder = false;
-            Boolean was_aliased = false;
-            if (ResolveAliasFile(&resolved, true, &target_is_folder, &was_aliased) == noErr) {
-                FInfo rinfo;
-                if (!target_is_folder && FSpGetFInfo(&resolved, &rinfo) == noErr &&
-                    rinfo.fdType == 'APPL') {
-                    is_appl = true;
-                }
-                if (apps_only && !is_appl) continue;
-                /* Launch resolved target directly and use resolved filename for the menu entry. */
-                entries[count].spec = resolved;
-                entries[count].is_appl = is_appl;
-                count++;
-                continue;
-            }
-            if (apps_only) continue;
-        }
+        /* The Finder gives an alias to an application the type 'adrp'. */
+        is_appl = cpb.hFileInfo.ioFlFndrInfo.fdType == 'APPL' ||
+                  cpb.hFileInfo.ioFlFndrInfo.fdType == 'adrp';
         if (apps_only && !is_appl) continue;
 
-        entries[count].spec = item_spec;
-        entries[count].is_appl = is_appl;
+        entries[count] = item_spec;
         count++;
     }
     return count;
@@ -473,7 +451,7 @@ static void fill_folder_menu(FolderMenu *f, int which)
     while (CountMItems(f->menu) > 0) DeleteMenuItem(f->menu, 1);
     append_literal_menu_item(f->menu, kFolderMenus[which].open_label);
     AppendMenu(f->menu, (ConstStr255Param) "\p(-");
-    for (i = 0; i < f->count; i++) append_literal_menu_item(f->menu, f->entries[i].spec.name);
+    for (i = 0; i < f->count; i++) append_literal_menu_item(f->menu, f->entries[i].name);
     if (f->count == 0) {
         append_literal_menu_item(f->menu, kFolderMenus[which].empty_label);
         DisableItem(f->menu, 3);
@@ -482,9 +460,20 @@ static void fill_folder_menu(FolderMenu *f, int which)
 
 static void choose_folder_item(const FolderMenu *f, short item)
 {
-    if (item == 1 && f->folder.vRefNum != 0) (void)gt_open_in_finder(&f->folder);
-    else if (item >= 3 && item - 3 < f->count)
-        (void)launch_or_open_spec(&f->entries[item - 3].spec, f->entries[item - 3].is_appl);
+    if (item == 1 && f->folder.vRefNum != 0) {
+        (void)gt_open_in_finder(&f->folder);
+    } else if (item >= 3 && item - 3 < f->count) {
+        FSSpec target = f->entries[item - 3];
+        Boolean is_folder = false;
+        Boolean was_alias = false;
+        FInfo info;
+        OSErr err = ResolveAliasFile(&target, true, &is_folder, &was_alias);
+        if (err == userCanceledErr) return;
+        /* The Finder explains why an alias does not open. */
+        if (err != noErr) target = f->entries[item - 3];
+        (void)launch_or_open_spec(&target, err == noErr && !is_folder &&
+                                           FSpGetFInfo(&target, &info) == noErr && info.fdType == 'APPL');
+    }
 }
 
 static void draw_install_dialog(WindowPtr dlg, Boolean active, Boolean has_startup, Boolean has_apple)

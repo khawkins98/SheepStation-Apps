@@ -148,6 +148,98 @@ int main(void) {
 '''
 
 
+FOLDERS = r'''
+typedef unsigned char Str255[256]; typedef const unsigned char *ConstStr255Param;
+typedef short OSErr; typedef UInt32 OSType;
+typedef struct { short vRefNum; long parID; unsigned char name[64]; } FSSpec;
+typedef struct { OSType fdType; short fdFlags; } FInfo;
+typedef union { struct { short ioVRefNum, ioFDirIndex; long ioDirID; unsigned char *ioNamePtr;
+    unsigned char ioFlAttrib; FInfo ioFlFndrInfo; } hFileInfo; } CInfoPBRec;
+typedef struct { int count; Str255 text[80]; int dim; } Menu, *MenuHandle;
+typedef struct { int unused; } AppleEvent;
+#define pascal
+enum { noErr = 0, fnfErr = -43, userCanceledErr = -128, kOnSystemDisk = 0, kDontCreateFolder = 0,
+       kDirectoryAttr = 0x10, kDockControlPanelsItem = 2, kDockAppleMenuItem, kDockAppsItem = 5,
+       kFolderMenuCount = 3, kMaxMenuEntries = 64, kControlPanelFolderType = 1, kAppleMenuFolderType,
+       kDesktopFolderType, kApplicationsFolderType };
+/* Desktop and Applications: an alias has its Finder type, and "Gone" is on an ejected disc. */
+static const struct { long dir; const char *name; OSType type; int alias; } files[] = {
+    {3, "Mail", 'adrp', 1}, {3, "Notes", 'TEXT', 0}, {3, "Gone", 'adrp', 1}, {3, "-Dash", 'APPL', 0},
+    {3, "Papers", 0, 0}, {3, "Letter", 'ttro', 1}, {4, "SimpleText", 'APPL', 0},
+    {1, "Memory", 'APPC', 0}, {1, "Gone", 'adrp', 1}, {1, "Papers", 0, 0}};
+enum { FILES = sizeof files / sizeof files[0] };
+static int resolved, resolve_error; static char opened[64], launched[64];
+static void pstr(unsigned char *p, const char *c) { p[0] = strlen(c); memcpy(p + 1, c, p[0]); }
+static int find(const FSSpec *s) {
+    for (int i = 0; i < FILES; i++) if (files[i].dir == s->parID && s->name[0] == strlen(files[i].name) &&
+        !memcmp(s->name + 1, files[i].name, s->name[0])) return i;
+    return -1; }
+static Boolean get_self_spec(FSSpec *s) { memset(s, 0, sizeof *s); return true; }
+static OSErr FindFolder(int d, OSType t, int c, short *v, long *dir) { (void)d; (void)c; *v = -1; *dir = t; return noErr; }
+static OSErr FSMakeFSSpec(short v, long dir, ConstStr255Param n, FSSpec *s) {
+    s->vRefNum = v; s->parID = dir; memcpy(s->name, n, n[0] + 1); return noErr; }
+static OSErr PBGetCatInfoSync(CInfoPBRec *p) {
+    int left = p->hFileInfo.ioFDirIndex;
+    for (int i = 0; i < FILES; i++) if (files[i].dir == p->hFileInfo.ioDirID && --left == 0) {
+        pstr(p->hFileInfo.ioNamePtr, files[i].name);
+        p->hFileInfo.ioFlAttrib = files[i].type ? 0 : kDirectoryAttr;
+        p->hFileInfo.ioFlFndrInfo = (FInfo){files[i].type, files[i].alias ? (short)0x8000 : 0};
+        return noErr; }
+    return fnfErr; }
+/* "Mail" is an alias to "Real Mail"; other names stand for themselves. */
+static OSErr ResolveAliasFile(FSSpec *s, Boolean chain, Boolean *folder, Boolean *was) {
+    int i = find(s); (void)chain; resolved++;
+    *folder = i >= 0 && files[i].type == 0; *was = i >= 0 && files[i].alias;
+    if (resolve_error) return resolve_error;
+    if (i >= 0 && !strcmp(files[i].name, "Mail")) pstr(s->name, "Real Mail");
+    return noErr; }
+static OSErr FSpGetFInfo(const FSSpec *s, FInfo *f) {
+    int i = find(s); f->fdType = i < 0 ? 'APPL' : files[i].type; f->fdFlags = 0;
+    return i >= 0 && files[i].type == 0 ? fnfErr : noErr; }
+static OSErr launch_or_open_spec(const FSSpec *s, Boolean app) {
+    char *out = app ? launched : opened; memcpy(out, s->name + 1, s->name[0]); out[s->name[0]] = 0; return noErr; }
+static OSErr gt_open_in_finder(const FSSpec *s) { snprintf(opened, sizeof opened, "folder %ld", s->parID); return noErr; }
+static int CountMItems(MenuHandle m) { return m->count; }
+static void DeleteMenuItem(MenuHandle m, int i) { m->count--; memmove(m->text + i - 1, m->text + i, (m->count - i + 1) * 256); }
+static void AppendMenu(MenuHandle m, ConstStr255Param t) { memcpy(m->text[m->count++], t, 2); }
+static void SetMenuItemText(MenuHandle m, short i, ConstStr255Param t) { memcpy(m->text[i - 1], t, t[0] + 1); }
+static void DisableItem(MenuHandle m, short i) { m->dim = i; }
+/*BODY*/
+static FolderMenu f; static Menu menu;
+static int item(const char *title) {
+    for (int i = 0; i < menu.count; i++) if (menu.text[i][0] == strlen(title) &&
+        !memcmp(menu.text[i] + 1, title, menu.text[i][0])) return i + 1;
+    return 0; }
+static void pick(const char *title) { opened[0] = launched[0] = 0; choose_folder_item(&f, item(title)); }
+int main(void) {
+    Boolean done = false;
+    CHECK(handle_quit_ae(NULL, NULL, (long)&done) == noErr && done);
+
+    f.menu = &menu;
+    fill_folder_menu(&f, 2); fill_folder_menu(&f, 2);
+    CHECK(resolved == 0);           /* listing must not mount, prompt or wait */
+    CHECK(menu.count == 6);         /* two fixed items, three Desktop applications, SimpleText */
+    CHECK(item("Mail") && item("Gone") && !item("Notes") && !item("Papers") && !item("Letter"));
+    pick("Mail");       CHECK(!strcmp(launched, "Real Mail") && !opened[0]);
+    pick("-Dash");      CHECK(!strcmp(launched, "-Dash") && !opened[0]);
+    pick("SimpleText"); CHECK(!strcmp(launched, "SimpleText") && !opened[0]);
+    opened[0] = launched[0] = 0;
+    choose_folder_item(&f, 2); choose_folder_item(&f, 7); choose_folder_item(&f, 0);
+    CHECK(!opened[0] && !launched[0]);
+    choose_folder_item(&f, 1);      CHECK(!strcmp(opened, "folder 3"));
+    resolve_error = userCanceledErr; pick("Gone"); CHECK(!opened[0] && !launched[0]);
+    resolve_error = fnfErr;          pick("Gone"); CHECK(!strcmp(opened, "Gone") && !launched[0]);
+    resolve_error = 0;
+
+    fill_folder_menu(&f, 0);
+    CHECK(menu.count == 5 && item("Memory") && item("Gone") && item("Papers"));
+    pick("Memory"); CHECK(!strcmp(opened, "Memory") && !launched[0]);
+    pick("Papers"); CHECK(!strcmp(opened, "Papers") && !launched[0]);
+    return 0;
+}
+'''
+
+
 def function(text, name):
     start = text.rindex("\nstatic ", 0, text.index(f" {name}(")) + 1
     return text[start:text.index("\n}\n", start) + 3]
@@ -193,6 +285,15 @@ class Fixes(unittest.TestCase):
         self.assertIn("while (!done && !ui->done)", text)
         self.assertRegex(text, r"AEInstallEventHandler\(kCoreEventClass, kAEQuitApplication, "
                                r"quit_handler, \(long\)&ui\.done, false\)")
+
+    def test_dock_lists_without_resolving_and_opens_the_picked_item(self):
+        text = (SOURCE / "sheepstation_dock.c").read_text()
+        types = text[text.index("typedef struct {\n    MenuHandle menu;"):text.index("typedef struct {\n    WindowPtr window;")]
+        body = types + "".join(function(text, name) for name in (
+            "same_fsspec", "append_literal_menu_item", "scan_folder_items", "fill_folder_menu",
+            "choose_folder_item", "handle_quit_ae"))
+        body = re.sub(r'"\\p([^"]*)"', lambda m: f'"\\x{len(m[1]):02x}" "{m[1]}"', body)
+        self.run_c(FOLDERS, body)
 
     def test_set_time_zone_reports_only_a_stored_zone(self):
         text = (SOURCE / "set_time_zone.c").read_text()
