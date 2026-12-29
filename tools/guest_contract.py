@@ -18,7 +18,7 @@ ROOT = Path(__file__).resolve().parents[1]
 REPOSITORY = "https://github.com/khawkins98/SheepStation"
 CANONICAL = "SheepShaver/tools/guest-tools-launcher"
 SCHEMA = "sheepstation-guest-shared-headers/1"
-HEADERS = ("gt_host_guard.h", "guest_tools_common.h")
+HEADERS = ("gt_host_guard.h", "guest_tools_common.h", "restart_request.h")
 # Released emulators and programs already use these values, so a new header version
 # must not change them. Edit this table only with a deliberate protocol change.
 VALUES = {
@@ -85,6 +85,9 @@ def check(root=ROOT):
         for path in sorted((root / area).rglob("*.[ch]")):
             if path.parent == folder or path == standalone:
                 continue
+            # A quoted include finds a file beside the source before the shared one.
+            require(path.name not in HEADERS,
+                    f"{path.relative_to(root)}: use the copy in kit/GuestTools instead")
             copied = set(tokens(path.read_text(errors="replace"))) & set(shared.values())
             require(not copied, f"{path.relative_to(root)}: include gt_host_guard.h instead of "
                     + ", ".join(sorted(name for name in SHARED if shared[name] in copied)))

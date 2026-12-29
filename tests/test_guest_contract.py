@@ -63,6 +63,7 @@ class Contract(unittest.TestCase):
         commit = (self.shared / "SOURCE").read_text().split()[-1]
         for name, old, new, message in (
                 (guard, "0x2860u", "0x2870u", "does not match the headers"),
+                ("kit/GuestTools/restart_request.h", "'rReq'", "'rReX'", "does not match the headers"),
                 ("kit/GuestTools/SOURCE", "commit ", "branch ", "SOURCE"),
                 ("kit/GuestTools/SOURCE", commit, "0" * 40, "SOURCE"),
                 ("kit/GuestTools/shared-headers.json", '"version": ', '"version": -', "bad version"),
@@ -75,6 +76,10 @@ class Contract(unittest.TestCase):
                 self.rejects(message)
                 restore()
         guest_contract.check(self.root)
+        shadow = self.root / "guest-tools/restart_request.h"
+        shadow.write_text("")
+        self.rejects("guest-tools/restart_request.h: use the copy")
+        shadow.unlink()
         (self.shared / "extra.h").write_text("")
         self.rejects("extra.h")
         (self.shared / "extra.h").unlink()

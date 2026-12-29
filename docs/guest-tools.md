@@ -70,7 +70,8 @@ before updating either.
 ## Shared headers
 
 SheepStation owns the headers in [kit/GuestTools](../kit/GuestTools). They hold
-the host signature, the host call opcode and the common Toolbox helpers.
+the host signature, the host call opcode, the common Toolbox helpers and the
+restart request that the setup wizard answers.
 `make test` checks the copies and looks for duplicated values. Never edit the
 copies. Change them in SheepStation, raise the version there, then sync a commit.
 
@@ -80,7 +81,3 @@ python3 tools/guest_contract.py --sync /path/to/SheepStation --commit REVISION
 
 [SheepHybrid](../kit/SheepHybrid) is exported as a standalone SDK, so it keeps
 its own opcode literal. The same check compares it with the shared value.
-
-[restart_request.h](../guest-tools/restart_request.h) is a plain copy of the
-SheepStation file of that name and has no automatic check yet. The setup wizard
-answers its event, so change both together.
