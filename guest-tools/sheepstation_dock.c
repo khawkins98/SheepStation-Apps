@@ -33,6 +33,7 @@ enum {
     kCreateFolder = true,
     fsRtDirID = 2,
     kHierMenu = -1,
+    kSubmenuCmd = 0x1B,
     kApplicationsFolderType = 'apps',
     kDirectoryAttr = 0x10,
     kIsAlias = 0x8000,
@@ -48,8 +49,10 @@ enum {
     kButtonPart = 10,
     kDockWidth = 564,
     kDockHeight = 44,
-    kMaxMenuEntries = 24,
-    kPopupMenuBaseID = 200,
+    kMaxMenuEntries = 64, /* the menu's first item opens the folder, which has the rest */
+    /* Also item marks in the Dock menu, so at most 235: Mac OS keeps the IDs above. */
+    kFolderMenuBaseID = 200,
+    kFolderMenuCount = 3,
 
     kFileMenuID = 129,
     kFileInstallItem = 1,
@@ -70,6 +73,29 @@ typedef struct {
 } DockEntry;
 
 typedef struct {
+    MenuHandle menu;
+    FSSpec folder;
+    DockEntry entries[kMaxMenuEntries];
+    int count;
+} FolderMenu;
+
+/* One menu for each folder, both a button's pop-up and a submenu of the Dock menu. */
+static const struct {
+    OSType folder_type;
+    OSType more_apps; /* list only applications, then those in this folder */
+    short dock_item;
+    ConstStr255Param open_label;
+    ConstStr255Param empty_label;
+} kFolderMenus[kFolderMenuCount] = {
+    {kControlPanelFolderType, 0, kDockControlPanelsItem,
+     (ConstStr255Param) "\pOpen Control Panels Folder", (ConstStr255Param) "\p(No Control Panels found)"},
+    {kAppleMenuFolderType, 0, kDockAppleMenuItem,
+     (ConstStr255Param) "\pOpen Apple Menu Items", (ConstStr255Param) "\p(No Apple Menu items found)"},
+    {kDesktopFolderType, kApplicationsFolderType, kDockAppsItem,
+     (ConstStr255Param) "\pOpen Desktop Folder", (ConstStr255Param) "\p(No Desktop apps found)"}
+};
+
+typedef struct {
     WindowPtr window;
     ControlHandle root;
     ControlHandle btn_finder;
@@ -82,6 +108,7 @@ typedef struct {
     Boolean done;
     Boolean installed_startup;
     Boolean installed_apple;
+    FolderMenu folders[kFolderMenuCount];
     char status_note[96];
 } DockUI;
 
@@ -419,71 +446,45 @@ static int scan_folder_items(OSType folder_type, Boolean apps_only,
     return count;
 }
 
-/* Below the button if the menu fits there, otherwise above it. */
-static short popup_top(short button_top, short button_bottom, short height, short screen_bottom)
+/* Where a button's menu opens: below it, else above it, else beside it. A menu over the button
+ * would put an item under the pointer. A taller menu than the screen scrolls. */
+static Point popup_origin(Rect button, short width, short height, Rect scr)
 {
-    if (button_bottom + 2 + height <= screen_bottom - 4) return button_bottom + 2;
-    return button_top - 2 - height;
+    Point at = {button.bottom + 2, button.left};
+    if (at.v + height <= scr.bottom - 4) return at;
+    at.v = button.top - 2 - height;
+    if (at.v >= scr.top + 22) return at;
+    at.v = scr.top + 22;
+    at.h = button.right + 4;
+    if (at.h + width > scr.right - 4) at.h = button.left - 4 - width;
+    return at;
 }
 
-static void show_folder_popup(WindowPtr win, ControlHandle anchor,
-                              OSType folder_type, ConstStr255Param open_label,
-                              ConstStr255Param empty_label, Boolean apps_only,
-                              OSType fallback_folder_type)
+static void fill_folder_menu(FolderMenu *f, int which)
 {
-    DockEntry entries[kMaxMenuEntries];
-    FSSpec folder_spec = {0};
-    int count = 0;
-    MenuHandle menu;
-    Point pt;
-    Rect r;
-    long choice;
-    short chosen;
+    const Boolean apps_only = kFolderMenus[which].more_apps != 0;
+    int i;
 
-    count = scan_folder_items(folder_type, apps_only, entries, kMaxMenuEntries, &folder_spec);
-    if (apps_only && count < kMaxMenuEntries && fallback_folder_type != 0) {
-        int extra = scan_folder_items(fallback_folder_type, true,
-                                      entries + count, kMaxMenuEntries - count, NULL);
-        count += extra;
+    f->count = scan_folder_items(kFolderMenus[which].folder_type, apps_only, f->entries,
+                                 kMaxMenuEntries, &f->folder);
+    if (apps_only && f->count < kMaxMenuEntries)
+        f->count += scan_folder_items(kFolderMenus[which].more_apps, true, f->entries + f->count,
+                                      kMaxMenuEntries - f->count, NULL);
+    while (CountMItems(f->menu) > 0) DeleteMenuItem(f->menu, 1);
+    append_literal_menu_item(f->menu, kFolderMenus[which].open_label);
+    AppendMenu(f->menu, (ConstStr255Param) "\p(-");
+    for (i = 0; i < f->count; i++) append_literal_menu_item(f->menu, f->entries[i].spec.name);
+    if (f->count == 0) {
+        append_literal_menu_item(f->menu, kFolderMenus[which].empty_label);
+        DisableItem(f->menu, 3);
     }
+}
 
-    menu = NewMenu(kPopupMenuBaseID, (ConstStr255Param) "\p");
-    if (menu == NULL) return;
-    append_literal_menu_item(menu, open_label);
-    if (count > 0) {
-        int i;
-        AppendMenu(menu, (ConstStr255Param) "\p(-");
-        for (i = 0; i < count; i++) {
-            append_literal_menu_item(menu, entries[i].spec.name);
-        }
-    } else {
-        AppendMenu(menu, (ConstStr255Param) "\p(-");
-        append_literal_menu_item(menu, empty_label);
-        DisableItem(menu, 3);
-    }
-
-    r = (*anchor)->contrlRect;
-    pt.h = r.left;
-    pt.v = r.bottom;
-    SetPort(win);
-    LocalToGlobal(&pt);
-    InsertMenu(menu, kHierMenu);
-    CalcMenuSize(menu);
-    pt.v = popup_top(pt.v - (r.bottom - r.top), pt.v, (*menu)->menuHeight,
-                     qd.screenBits.bounds.bottom);
-    HiliteControl(anchor, kButtonPart);
-    choice = PopUpMenuSelect(menu, pt.v, pt.h, 1);
-    HiliteControl(anchor, 0);
-    DeleteMenu(kPopupMenuBaseID);
-    DisposeMenu(menu);
-
-    chosen = (short)(choice & 0xFFFFL);
-    if (chosen == 1 && folder_spec.vRefNum != 0) {
-        (void)gt_open_in_finder(&folder_spec);
-    } else if (chosen >= 3 && (chosen - 3) < count) {
-        int idx = chosen - 3;
-        (void)launch_or_open_spec(&entries[idx].spec, entries[idx].is_appl);
-    }
+static void choose_folder_item(const FolderMenu *f, short item)
+{
+    if (item == 1 && f->folder.vRefNum != 0) (void)gt_open_in_finder(&f->folder);
+    else if (item >= 3 && item - 3 < f->count)
+        (void)launch_or_open_spec(&f->entries[item - 3].spec, f->entries[item - 3].is_appl);
 }
 
 static void draw_install_dialog(WindowPtr dlg, Boolean active, Boolean has_startup, Boolean has_apple)
@@ -712,8 +713,9 @@ static void open_install_dialog(DockUI *ui)
     DisposeWindow(dlg);
 }
 
-static void setup_menus(void)
+static Boolean setup_menus(DockUI *ui)
 {
+    int i;
     MenuHandle file_menu = NewMenu(kFileMenuID, (ConstStr255Param) "\pFile");
     MenuHandle dock_menu = NewMenu(kDockMenuID, (ConstStr255Param) "\pDock");
     if (file_menu != NULL) {
@@ -724,25 +726,49 @@ static void setup_menus(void)
         AppendMenu(dock_menu, (ConstStr255Param) "\pFinder;Control Panels;Apple Menu Items;SheepStation Settings;Desktop Apps");
         InsertMenu(dock_menu, 0);
     }
+    for (i = 0; i < kFolderMenuCount; i++) {
+        const short id = kFolderMenuBaseID + i;
+        MenuHandle menu = NewMenu(id, (ConstStr255Param) "\p");
+        if (menu == NULL) return false;
+        ui->folders[i].menu = menu;
+        InsertMenu(menu, kHierMenu);
+        if (dock_menu != NULL) {
+            SetItemCmd(dock_menu, kFolderMenus[i].dock_item, kSubmenuCmd);
+            SetItemMark(dock_menu, kFolderMenus[i].dock_item, id);
+        }
+    }
     DrawMenuBar();
+    return true;
 }
 
 /* Open the menu of a menu button; false for an ordinary button. */
 static Boolean open_button_menu(DockUI *ui, ControlHandle button)
 {
-    if (button == ui->btn_cpanels)
-        show_folder_popup(ui->window, button, kControlPanelFolderType,
-                          (ConstStr255Param) "\pOpen Control Panels Folder", (ConstStr255Param) "\p(No Control Panels found)",
-                          false, 0);
-    else if (button == ui->btn_apple)
-        show_folder_popup(ui->window, button, kAppleMenuFolderType,
-                          (ConstStr255Param) "\pOpen Apple Menu Items", (ConstStr255Param) "\p(No Apple Menu items found)",
-                          false, 0);
-    else if (button == ui->btn_apps)
-        show_folder_popup(ui->window, button, kDesktopFolderType,
-                          (ConstStr255Param) "\pOpen Desktop Folder", (ConstStr255Param) "\p(No Desktop apps found)",
-                          true, kApplicationsFolderType);
-    else return false;
+    ControlHandle buttons[kFolderMenuCount];
+    int which = 0;
+    MenuHandle menu;
+    Rect r;
+    Point at;
+    long choice;
+
+    buttons[0] = ui->btn_cpanels;
+    buttons[1] = ui->btn_apple;
+    buttons[2] = ui->btn_apps;
+    while (which < kFolderMenuCount && buttons[which] != button) which++;
+    if (which == kFolderMenuCount) return false;
+
+    fill_folder_menu(&ui->folders[which], which);
+    menu = ui->folders[which].menu;
+    CalcMenuSize(menu);
+    r = (*button)->contrlRect;
+    SetPort(ui->window);
+    LocalToGlobal((Point *)&r.top);
+    LocalToGlobal((Point *)&r.bottom);
+    at = popup_origin(r, (*menu)->menuWidth, (*menu)->menuHeight, qd.screenBits.bounds);
+    HiliteControl(button, kButtonPart);
+    choice = PopUpMenuSelect(menu, at.v, at.h, 1);
+    HiliteControl(button, 0);
+    if (choice != 0) choose_folder_item(&ui->folders[which], (short)(choice & 0xFFFFL));
     return true;
 }
 
@@ -765,13 +791,9 @@ static void handle_menu_choice(DockUI *ui, long choice)
         else if (item == kFileQuitItem) ui->done = true;
     } else if (menu_id == kDockMenuID) {
         if (item == kDockFinderItem) launch_finder();
-        else if (item == kDockControlPanelsItem)
-            (void)open_button_menu(ui, ui->btn_cpanels);
-        else if (item == kDockAppleMenuItem)
-            (void)open_button_menu(ui, ui->btn_apple);
         else if (item == kDockSettingsItem) launch_settings_app();
-        else if (item == kDockAppsItem)
-            (void)open_button_menu(ui, ui->btn_apps);
+    } else if (menu_id >= kFolderMenuBaseID && menu_id < kFolderMenuBaseID + kFolderMenuCount) {
+        choose_folder_item(&ui->folders[menu_id - kFolderMenuBaseID], item);
     }
     HiliteMenu(0);
 }
@@ -804,7 +826,7 @@ static Rect dock_bounds(Rect scr)
 
 int main(void)
 {
-    DockUI ui;
+    static DockUI ui;
     AEEventHandlerUPP quit_handler;
     Rect bounds;
 
@@ -816,7 +838,10 @@ int main(void)
     quit_handler = NewAEEventHandlerUPP(handle_quit_ae);
     if (quit_handler != NULL)
         AEInstallEventHandler(kCoreEventClass, kAEQuitApplication, quit_handler, (long)&ui.done, false);
-    setup_menus();
+    if (!setup_menus(&ui)) {
+        gt_alert(kAlertStopAlert, (ConstStr255Param) "\pNot enough memory to open SheepStation Dock.", NULL);
+        return 1;
+    }
     refresh_install_flags(&ui);
 
     /* InitGraf fills in screenBits, so read it only after gt_init_toolbox. */
@@ -862,6 +887,8 @@ int main(void)
                 WindowPtr hit_win = NULL;
                 short part = FindWindow(ev.where, &hit_win);
                 if (part == inMenuBar) {
+                    int i;
+                    for (i = 0; i < kFolderMenuCount; i++) fill_folder_menu(&ui.folders[i], i);
                     handle_menu_choice(&ui, MenuSelect(ev.where));
                 } else if (part == inGoAway && hit_win == ui.window) {
                     if (TrackGoAway(ui.window, ev.where)) ui.done = true;

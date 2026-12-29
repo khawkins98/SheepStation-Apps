@@ -1,5 +1,6 @@
 """Run the Dock's placement and Set Time Zone's store from the real sources on the host."""
 from pathlib import Path
+import re
 import subprocess
 import tempfile
 import unittest
@@ -15,12 +16,17 @@ enum { false, true };
 '''
 DOCK = r'''
 typedef struct { short top, left, bottom, right; } Rect;
+typedef struct { short v, h; } Point;
 enum { kDockWidth = 564, kDockHeight = 44 };
 /*BODY*/
 /*POPUP*/
 static int at(short w, short h, short x, short y) {
     Rect r = dock_bounds((Rect){0, 0, h, w});
     return r.left == x && r.top == y && r.right == x + 564 && r.bottom == y + 44;
+}
+static int pops(Rect button, short width, short height, short w, short h, short x, short y) {
+    Point p = popup_origin(button, width, height, (Rect){0, 0, h, w});
+    return p.h == x && p.v == y;
 }
 int main(void) {
     CHECK(at(640, 480, 38, 421));
@@ -29,8 +35,12 @@ int main(void) {
     CHECK(at(1920, 1080, 678, 1021));
     CHECK(at(512, 384, 8, 325));   /* narrower than the Dock: keep its left end reachable */
     CHECK(at(640, 80, 38, 44));    /* never under the menu bar */
-    CHECK(popup_top(60, 82, 416, 600) == 84);    /* room below */
-    CHECK(popup_top(432, 454, 408, 480) == 22);  /* bottom Dock: above, not over the button */
+    /* The bottom Dock: above the button, or beside it when the menu is too tall. */
+    CHECK(pops((Rect){432, 122, 454, 230}, 200, 408, 640, 480, 122, 22));
+    CHECK(pops((Rect){432, 122, 454, 230}, 200, 424, 640, 480, 234, 22));
+    CHECK(pops((Rect){432, 420, 454, 518}, 160, 900, 640, 480, 256, 22));
+    CHECK(pops((Rect){720, 314, 742, 422}, 200, 424, 1024, 768, 314, 294));
+    CHECK(pops((Rect){60, 314, 82, 422}, 200, 424, 1024, 768, 314, 84));   /* room below */
     return 0;
 }
 '''
@@ -76,12 +86,23 @@ class Fixes(unittest.TestCase):
 
     def test_dock_opens_at_the_bottom_centre(self):
         text = (SOURCE / "sheepstation_dock.c").read_text()
-        self.run_c(DOCK.replace("/*POPUP*/", function(text, "popup_top")), function(text, "dock_bounds"))
+        self.run_c(DOCK.replace("/*POPUP*/", function(text, "popup_origin")), function(text, "dock_bounds"))
         # Before InitGraf, screenBits is empty and the Dock lands under the menu bar.
         main = text[text.index("\nint main(void)"):]
         self.assertLess(main.index("gt_init_toolbox();"), main.index("qd.screenBits"))
         # A menu opened after TrackControl, on mouse-up, closes by itself.
         self.assertLess(main.index("!open_button_menu(&ui, ctrl)"), main.index("TrackControl(ctrl"))
+
+    def test_dock_folder_menus_are_submenus_with_their_own_ids(self):
+        text = (SOURCE / "sheepstation_dock.c").read_text()
+        number = lambda name: int(re.search(rf"{name} = (\d+)", text).group(1))
+        base, count = number("kFolderMenuBaseID"), number("kFolderMenuCount")
+        self.assertLessEqual(base + count - 1, 235)
+        self.assertTrue({128, number("kFileMenuID"), number("kDockMenuID")}.isdisjoint(range(base, base + count)))
+        # The menu bar must not open a pop-up: the mouse is already up by then.
+        choice = function(text, "handle_menu_choice")
+        self.assertNotIn("PopUpMenuSelect", choice)
+        self.assertNotIn("open_button_menu", choice)
 
     def test_dock_quits_when_the_finder_asks(self):
         text = (SOURCE / "sheepstation_dock.c").read_text()
