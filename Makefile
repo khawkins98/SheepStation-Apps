@@ -8,12 +8,14 @@ build: doctor
 	@mkdir -p build
 	docker run --rm --pull=never $(DOCKER_USER) --platform linux/amd64 --network=none -v "$(CURDIR):/src:ro" -v "$(CURDIR)/build:/src/build" -w /src "$(IMAGE)" sh -ec 'cmake -S . -B build -DCMAKE_TOOLCHAIN_FILE=/Retro68-build/toolchain/powerpc-apple-macos/cmake/retroppc.toolchain.cmake -DCMAKE_BUILD_TYPE=Release && cmake --build build --parallel 2'
 check-toolchain:
+	@command -v docker >/dev/null || { echo "Missing command docker" >&2; exit 1; }
 	@bash tools/retro68.sh
-ifneq ($(IMAGE),$(PINNED_IMAGE))
+# Reject deferred overrides before they can change with the recipe target.
+ifneq ($(value IMAGE),$(PINNED_IMAGE))
 	@echo "IMAGE must match tools/retro68.lock" >&2; exit 1
 endif
 doctor: check-toolchain
-	@for t in git docker python3 cc shasum hformat hmkdir hcopy hattrib humount; do command -v $$t || { echo "Missing command $$t"; exit 1; }; done
+	@for t in git python3 cc shasum hformat hmkdir hcopy hattrib humount; do command -v $$t || { echo "Missing command $$t"; exit 1; }; done
 	@python3 -c 'import sys; sys.exit(0 if sys.version_info >= (3,10) else "Python 3.10 or later is required")'
 package: build
 	python3 tools/package.py

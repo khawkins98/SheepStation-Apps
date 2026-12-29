@@ -43,6 +43,9 @@ echo "$IDENTITY"
                       valid.replace(revision, "0" * 40)):
             result = check(target, wrong)
             assert result.returncode and "Missing or mismatched" in result.stdout, result.stdout
-    result = check("check-toolchain", valid, "IMAGE=unverified")
-    assert result.returncode and "IMAGE must match" in result.stdout, result.stdout
+    check("check-toolchain", valid, "IMAGE=" + image).check_returncode()
+    # $@ is empty at parse time but contains the target when the recipe runs.
+    for override in ("unverified", "$(if $@,unverified,$(PINNED_IMAGE))"):
+        result = check("setup-binary", valid, "IMAGE=" + override)
+        assert result.returncode and "IMAGE must match" in result.stdout, result.stdout
 print("Compiler pin checks passed")
