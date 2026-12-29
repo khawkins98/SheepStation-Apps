@@ -776,6 +776,17 @@ int sp_wire_fmt_set_visible(char *out, size_t cap, uint64_t layer_id, int visibl
 int sp_wire_fmt_apply_stroke(char *out, size_t cap, uint64_t layer_id,
                              const uint8_t rgba[4], int brush_size,
                              const float (*pts)[3], size_t point_count);
+int sp_wire_fmt_live_paint_stroke(char *out, size_t cap,
+                                  const char *coalesce_key,
+                                  uint64_t layer_id,
+                                  const uint8_t rgba[4],
+                                  int brush_size,
+                                  int hardness_pct,
+                                  int opacity_pct,
+                                  int flow_pct,
+                                  int eraser,
+                                  const float (*pts)[3],
+                                  size_t point_count);
 void sp_wire_fmt_save_read(uint8_t out[8], uint32_t offset, uint32_t len);
 
 /* Minimal zero-heap JSON reply parsers matching apps/SheepPhoto/engine/src/engine.rs. */

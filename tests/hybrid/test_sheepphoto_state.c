@@ -206,7 +206,13 @@ static void test_layout_and_wire_formatters(void)
     assert(l640.doc_y >= 22 && l640.doc_y + l640.doc_h <= 480 - 24);
     assert(l640.layers_y >= 48 && l640.layers_y + l640.layers_h <= 480 - 28);
     assert(l640.tools_y >= 48 && l640.tools_y + l640.tools_h <= 480 - 28);
-    assert(l640.layers_default_vis == 0 && l640.tools_default_vis == 0);
+    assert(l640.tools_default_vis == 1 && l640.layers_default_vis == 1);
+    assert(l640.dock_default_vis[SP_DOCK_LAYERS] == 1);
+    assert(l640.tools_x + l640.tools_w <= l640.doc_x);
+    assert(l640.doc_x + l640.doc_w <= l640.layers_x);
+    assert(l640.doc_tab_x == l640.doc_x && l640.doc_tab_w == l640.doc_w);
+    assert(l640.task_bar_x >= l640.doc_x &&
+           l640.task_bar_x + l640.task_bar_w <= l640.doc_x + l640.doc_w);
 
     sp_state_compute_layout(800, 600, &l800);
     assert(l800.doc_x >= 0 && l800.doc_x + l800.doc_w <= 800);
@@ -237,6 +243,33 @@ static void test_layout_and_wire_formatters(void)
     assert(strcmp(json,
                   "{\"layer_id\":3,\"color\":[1.000,0.000,0.502,1.000],"
                   "\"size\":8.0,\"points\":[[10.00,20.00,1.00],[15.50,25.00,0.75]]}") == 0);
+    assert(sp_wire_fmt_live_paint_stroke(json, sizeof(json), "bs1", 3u, rgba,
+                                         8, 80, 100, 75, 0, pts, 2) > 0);
+    assert(strcmp(json,
+                  "{\"cmd\":\"paint.stroke\",\"coalesce\":\"bs1\","
+                  "\"params\":{\"layer_id\":3,\"color\":[1.000,0.000,0.502,1.000],"
+                  "\"size\":8.0,\"hardness\":0.80,\"opacity\":1.00,\"flow\":0.75,"
+                  "\"eraser\":false,\"points\":[[10.00,20.00,1.00],[15.50,25.00,0.75]]}}") == 0);
+    assert(sp_wire_fmt_live_paint_stroke(json, sizeof(json), "bs\"2", 123456789012345ULL,
+                                         rgba, 12, 150, -5, 50, 1, pts, 1) > 0);
+    assert(strcmp(json,
+                  "{\"cmd\":\"paint.stroke\",\"coalesce\":\"bs\\\"2\","
+                  "\"params\":{\"layer_id\":123456789012345,\"color\":[1.000,0.000,0.502,1.000],"
+                  "\"size\":12.0,\"hardness\":1.00,\"opacity\":0.00,\"flow\":0.50,"
+                  "\"eraser\":true,\"points\":[[10.00,20.00,1.00]]}}") == 0);
+    assert(sp_wire_fmt_live_paint_stroke(json, sizeof(json), NULL, 3u, rgba,
+                                         8, 80, 100, 100, 0, pts, 1) > 0);
+    assert(strcmp(json,
+                  "{\"cmd\":\"paint.stroke\","
+                  "\"params\":{\"layer_id\":3,\"color\":[1.000,0.000,0.502,1.000],"
+                  "\"size\":8.0,\"hardness\":0.80,\"opacity\":1.00,\"flow\":1.00,"
+                  "\"eraser\":false,\"points\":[[10.00,20.00,1.00]]}}") == 0);
+    assert(sp_wire_fmt_live_paint_stroke(NULL, sizeof(json), "bs1", 3u, rgba,
+                                         8, 80, 100, 100, 0, pts, 1) < 0);
+    assert(sp_wire_fmt_live_paint_stroke(json, 16u, "bs1", 3u, rgba,
+                                         8, 80, 100, 100, 0, pts, 1) < 0);
+    assert(sp_wire_fmt_live_paint_stroke(json, sizeof(json), "bs1", 3u, rgba,
+                                         8, 80, 100, 100, 0, pts, 0) < 0);
     {
         float neg_pts[2][3] = {{-1.236f, -0.001f, 0.0f}, {1234.566f, 0.004f, 0.999f}};
         assert(sp_wire_fmt_apply_stroke(json, sizeof(json), 123456789012345ULL, rgba, 8, neg_pts, 2) > 0);
