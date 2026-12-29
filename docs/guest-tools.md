@@ -63,9 +63,15 @@ To add a program, extend [CMake](../guest-tools/CMakeLists.txt) and
 once SheepStation has shipped the current one.
 Its date must equal the entry in SheepStation's
 `SheepShaver/tools/core/make-guest-tools-disc.py`.
-The bundler stops if the toolchain changes or a program links anything that
-[NOTICE.txt](../guest-tools/NOTICE.txt) does not cover. Review the licences
-before updating either.
+
+The bundler has two limits to allow for:
+
+- It stops if the toolchain changes or a program links a library that
+  [NOTICE.txt](../guest-tools/NOTICE.txt) does not cover. It checks libraries,
+  not their individual members. If a program starts to use another libc
+  function, check by hand whether that member needs its own notice.
+- The `dirty` flag relies on `git status`. It does not detect changes
+  deliberately hidden from Git, such as files marked `assume-unchanged`.
 
 ## Shared headers
 

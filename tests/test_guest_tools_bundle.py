@@ -140,6 +140,18 @@ class Bundle(unittest.TestCase):
         (self.out / "my notes.txt").write_text("keep")
         refused("my notes.txt")
         (self.out / "my notes.txt").unlink()
+        # These look like bundle files, but nothing says that we wrote them.
+        for name in ("Precious.bin", "icons/precious_icon.r"):
+            (self.out / name).write_bytes(b"keep")
+            refused(name)
+            (self.out / name).unlink()
+        # An earlier version may have listed a program that no longer exists.
+        (self.out / "Retired.bin").write_bytes(b"old")
+        self.rewrite(lambda m: m["artifacts"].update(retired={"file": "Retired.bin"}), rehash=False)
+        self.assertEqual(bundle(), self.manifest)
+        self.assertFalse((self.out / "Retired.bin").exists())
+        self.rewrite(lambda m: m.update(artifacts=[1], files=None), rehash=False)
+        self.assertEqual(bundle(), self.manifest, "damaged lists are not trusted or fatal")
         self.rewrite(lambda m: m.update(shared_headers=1), rehash=False)
         self.assertEqual(bundle(), self.manifest, "an older or damaged bundle can be replaced")
         (self.out / "bundle.json").unlink()

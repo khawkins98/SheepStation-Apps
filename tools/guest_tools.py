@@ -86,11 +86,21 @@ def check_replaceable(out):
     if not names:
         return
     try:
-        known = json.loads((out / "bundle.json").read_bytes())["schema"] == SCHEMA
+        old = json.loads((out / "bundle.json").read_bytes())
+        known = old["schema"] == SCHEMA
     except (OSError, ValueError, KeyError, TypeError, RecursionError):
-        known = False
-    other = sorted(name for name in names if not re.fullmatch(
-        r"bundle\.json|NOTICE\.txt|icons|icons/[a-z_]+_icon\.r|[A-Za-z]+\.bin", name))
+        old, known = {}, False
+    # Exact names only: those written today, and those an earlier version listed.
+    ours = {"bundle.json", "NOTICE.txt", "icons"}
+    for program, stem, _ in PROGRAMS.values():
+        ours |= {f"{program}.bin", f"icons/{stem}_icon.r"}
+    if known:
+        files, artifacts = old.get("files"), old.get("artifacts")
+        ours |= set(files) if isinstance(files, dict) else set()
+        for row in artifacts.values() if isinstance(artifacts, dict) else ():
+            if isinstance(row, dict) and isinstance(row.get("file"), str):
+                ours.add(row["file"])
+    other = sorted(names - ours)
     if not known or other:
         raise ValueError(f"{out} is not an earlier bundle"
                          + (f" (found {', '.join(other)})" if other else "") + ". Move it away first.")
