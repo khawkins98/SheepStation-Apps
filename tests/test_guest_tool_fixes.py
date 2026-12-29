@@ -1,4 +1,4 @@
-"""Run the Dock's placement from its real source on the host."""
+"""Run the Dock's placement and Set Time Zone's store from the real sources on the host."""
 from pathlib import Path
 import subprocess
 import tempfile
@@ -34,6 +34,30 @@ int main(void) {
     return 0;
 }
 '''
+ZONE = r'''
+typedef struct { Fract latitude, longitude; union { signed char dlsDelta; SInt32 gmtDelta; } u; } MachineLocation;
+typedef struct { SInt32 gmt_offset_seconds; Boolean dst; char tz_name[64]; } HostTimezone;
+static MachineLocation pram; static int keeps, reads;
+static void WriteLocation(const MachineLocation *l) { if (keeps) pram = *l; }
+static void ReadLocation(MachineLocation *l) { if (reads) *l = pram; }
+/*BODY*/
+static Boolean store(SInt32 offset, Boolean dst, int keep, int read) {
+    HostTimezone tz = {offset, dst, "X"};
+    pram = (MachineLocation){0x11111111, 0x22222222, {.gmtDelta = 0}}; keeps = keep; reads = read;
+    return store_time_zone(pram, &tz);
+}
+int main(void) {
+    CHECK(store(37800, true, 1, 1) && (UInt32)pram.u.gmtDelta == 0x800093A8u);
+    CHECK(pram.latitude == 0x11111111 && pram.longitude == 0x22222222);
+    CHECK(store(-12600, false, 1, 1) && (UInt32)pram.u.gmtDelta == 0x00FFCEC8u);
+    CHECK(!store(-12600, false, 0, 1));  /* the write was dropped */
+    CHECK(!store(0, true, 0, 1));        /* only daylight saving differs */
+    CHECK(!store(3600, false, 1, 0));    /* the read returned nothing */
+    CHECK(store(0, false, 0, 1));        /* already set: nothing was lost */
+    return 0;
+}
+'''
+
 
 def function(text, name):
     start = text.rindex("\nstatic ", 0, text.index(f" {name}(")) + 1
@@ -58,6 +82,13 @@ class Fixes(unittest.TestCase):
         self.assertLess(main.index("gt_init_toolbox();"), main.index("qd.screenBits"))
         # A menu opened after TrackControl, on mouse-up, closes by itself.
         self.assertLess(main.index("!open_button_menu(&ui, ctrl)"), main.index("TrackControl(ctrl"))
+
+    def test_set_time_zone_reports_only_a_stored_zone(self):
+        text = (SOURCE / "set_time_zone.c").read_text()
+        self.run_c(ZONE, function(text, "store_time_zone"))
+        main = text[text.index("\nint main(void)"):]
+        failure = main[main.index("if (!store_time_zone("):main.index("gt_emit_guest_tools_installed(")]
+        self.assertIn("return 0;", failure)
 
 
 if __name__ == "__main__":

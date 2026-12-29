@@ -211,6 +211,20 @@ static Boolean parse_host_timezone(char *buf, size_t len, HostTimezone *out)
     return saw_header && saw_offset && saw_dst && saw_tz;
 }
 
+/* Change only gmtDelta's low 24 bits and the dlsDelta byte, so latitude and longitude survive.
+ * WriteLocation reports no error, and a Mac that keeps no PRAM settings drops the write. */
+static Boolean store_time_zone(MachineLocation loc, const HostTimezone *tz)
+{
+    MachineLocation saved;
+
+    loc.u.gmtDelta = (SInt32)((tz->dst ? 0x80000000UL : 0x00000000UL) |
+                              (((UInt32)tz->gmt_offset_seconds) & 0x00FFFFFFUL));
+    WriteLocation(&loc);
+    memset(&saved, 0xFF, sizeof saved); /* never a valid offset, so a failed read cannot match */
+    ReadLocation(&saved);
+    return memcmp(&saved, &loc, sizeof saved) == 0;
+}
+
 int main(void)
 {
     FSSpec spec;
@@ -278,10 +292,14 @@ int main(void)
         return 0;
     }
 
-    /* Preserve loc.latitude and loc.longitude; update only gmtDelta low 24 bits + dlsDelta byte. */
-    loc.u.gmtDelta = (SInt32)((host_tz.dst ? 0x80000000UL : 0x00000000UL) |
-                              (((UInt32)host_tz.gmt_offset_seconds) & 0x00FFFFFFUL));
-    WriteLocation(&loc);
+    if (!store_time_zone(loc, &host_tz)) {
+        gt_alert(kAlertStopAlert,
+                 (ConstStr255Param) "\pThe time zone could not be saved.",
+                 (ConstStr255Param) "\pThis Mac did not keep the new setting. If Remember PRAM "
+                                    "settings is off in SheepStation's Mac Settings, turn it on "
+                                    "and try again.");
+        return 0;
+    }
     gt_emit_guest_tools_installed(0UL, false, true);
 
     sb_init(&sb, expl_cstr, sizeof expl_cstr);
