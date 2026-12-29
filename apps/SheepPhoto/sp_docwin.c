@@ -842,6 +842,17 @@ int sp_live_paint_allow_qd_preview(int is_eraser, int opacity, int flow)
     return (opacity >= 85 && flow >= 85) ? 1 : 0;
 }
 
+int sp_docwin_preview_view_diameter(int brush_size, int zoom_pct)
+{
+    int64_t z, sz, vsz;
+    z = (zoom_pct <= 0) ? 100 : (zoom_pct > 3200 ? 3200 : (int64_t)zoom_pct);
+    sz = (brush_size < 1) ? 1 : (brush_size > 5000 ? 5000 : (int64_t)brush_size);
+    vsz = (sz * z + 50) / 100;
+    if (vsz < 1) vsz = 1;
+    if (vsz > 512) vsz = 512;
+    return (int)vsz;
+}
+
 /* --- Classic Mac OS 9 document window implementation --- */
 
 #if !defined(SP_HOST_TEST)
@@ -1823,26 +1834,35 @@ void sp_docwin_paint_mac(SpDocWindow *dw, const SpAppState *st, const char *phas
     DrawGrowIcon(dw->window);
 }
 
-/* Speedup #3: lightweight QuickDraw PaintOval/line preview during StillDown(). */
+/* Speedup #3: lightweight zoomed round-dab QuickDraw preview during StillDown(). */
+static void stamp_round_dab_mac(int cx, int cy, int vsz)
+{
+    Rect oval;
+    int r0 = vsz / 2;
+    int r1 = vsz - r0;
+    SetRect(&oval, (short)(cx - r0), (short)(cy - r0),
+            (short)(cx + r1), (short)(cy + r1));
+    if (vsz <= 2) PaintRect(&oval);
+    else PaintOval(&oval);
+}
+
 void sp_docwin_draw_drag_dot_mac(SpDocWindow *dw, int vx, int vy, int brush_size,
                                  const uint8_t rgba[4])
 {
-    int r = (brush_size > 1) ? (brush_size / 2) : 1;
-    Rect oval;
+    int vsz;
     GrafPtr saved;
     RgnHandle saved_clip;
     unsigned long col;
     int ro;
     if (!dw || !dw->window || !rgba) return;
     ro = dw->ruler_offset;
+    vsz = sp_docwin_preview_view_diameter(brush_size, dw->zoom_pct);
     col = ((unsigned long)rgba[0] << 16) | ((unsigned long)rgba[1] << 8) | (unsigned long)rgba[2];
     GetPort(&saved);
     SetPort(dw->window);
     saved_clip = clip_to_canvas_mac(dw);
     color(col);
-    SetRect(&oval, (short)(vx + ro - r), (short)(vy + ro - r),
-            (short)(vx + ro + r), (short)(vy + ro + r));
-    PaintOval(&oval);
+    stamp_round_dab_mac(vx + ro, vy + ro, vsz);
     ForeColor(blackColor);
     BackColor(whiteColor);
     restore_clip_mac(saved_clip);
@@ -1855,19 +1875,37 @@ void sp_docwin_draw_drag_seg_mac(SpDocWindow *dw, int vx0, int vy0, int vx1, int
     GrafPtr saved;
     RgnHandle saved_clip;
     unsigned long col;
-    int sz = (brush_size < 1) ? 1 : brush_size;
-    int ro;
+    int vsz, ro, dx, dy, adx, ady, dist;
     if (!dw || !dw->window || !rgba) return;
     ro = dw->ruler_offset;
+    vsz = sp_docwin_preview_view_diameter(brush_size, dw->zoom_pct);
     col = ((unsigned long)rgba[0] << 16) | ((unsigned long)rgba[1] << 8) | (unsigned long)rgba[2];
     GetPort(&saved);
     SetPort(dw->window);
     saved_clip = clip_to_canvas_mac(dw);
     color(col);
-    PenSize((short)sz, (short)sz);
-    MoveTo((short)(vx0 + ro - sz / 2), (short)(vy0 + ro - sz / 2));
-    LineTo((short)(vx1 + ro - sz / 2), (short)(vy1 + ro - sz / 2));
-    PenNormal();
+    if (vsz <= 2) {
+        PenSize((short)vsz, (short)vsz);
+        MoveTo((short)(vx0 + ro - vsz / 2), (short)(vy0 + ro - vsz / 2));
+        LineTo((short)(vx1 + ro - vsz / 2), (short)(vy1 + ro - vsz / 2));
+        PenNormal();
+    } else {
+        int step = (vsz / 6 > 1) ? (vsz / 6) : 1;
+        int steps, i;
+        dx = vx1 - vx0;
+        dy = vy1 - vy0;
+        adx = (dx < 0) ? -dx : dx;
+        ady = (dy < 0) ? -dy : dy;
+        dist = (adx > ady) ? adx : ady;
+        steps = (dist + step - 1) / step;
+        if (steps < 1) steps = 1;
+        if (steps > 128) steps = 128;
+        for (i = 1; i <= steps; ++i) {
+            int cx = vx0 + (int)(((int64_t)dx * i) / steps);
+            int cy = vy0 + (int)(((int64_t)dy * i) / steps);
+            stamp_round_dab_mac(cx + ro, cy + ro, vsz);
+        }
+    }
     ForeColor(blackColor);
     BackColor(whiteColor);
     restore_clip_mac(saved_clip);
