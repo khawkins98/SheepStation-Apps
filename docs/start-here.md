@@ -47,6 +47,7 @@ separately. The [standard suite](../tools/suite.py) includes the manual SheepPkg
 | Copy the suite in Finder | `make suite` | [Copy Applications](../README.md#build-the-drag-copy-suite) from `out/suite/Suite.dsk` |
 | Include PressView | [Supply Swift and Classic SDK](#add-pressview) | Choose the [installer](setup.md#on-the-host) or [drag-copy disc](#add-pressview) |
 | Managed updates | [Supply the SDK and artwork](#managed-updates) | [Try Discover and Sheep Update](updates.md#try-it-on-a-disposable-mac) |
+| Programs for SheepStation's Guest Tools disc | `make guest-tools` | [Check the bundle](guest-tools.md) in `out/guest-tools` |
 | Compare two clean builds | `make regression` on a clean commit | [Check CueSheet, suite and installer](regression.md#host-checks). Test SDK and managed builds separately |
 
 For a private Mac with locally supplied Apple archives, [Sheep Workshop](system-profile.md#one-private-disc-for-apps-and-system-updates)

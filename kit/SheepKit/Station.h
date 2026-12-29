@@ -2,14 +2,17 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
+#include "../GuestTools/gt_host_guard.h"
 
-/* Same short-circuit guard as SheepStation's gt_host_guard.h. Never execute
-   a private trap. Signatures permit discovery only, not a privileged action. */
+/* Same short-circuit guard as gt_host_present, with a read that host tests
+   can replace. Never execute a private trap. Signatures permit discovery
+   only, not a privileged action. */
 #ifndef STATION_WORD
 #define STATION_WORD(addr) (*(const volatile uint32_t *)(uintptr_t)(addr))
 #endif
 static int stationPresent(void){
-    return STATION_WORD(0x2860)==0x53485354u && STATION_WORD(0x2864)==0x42616168u;
+    return STATION_WORD(kGtSheepStationSigAddr)==kGtSheepStationSig &&
+           STATION_WORD(kGtSheepStationSig2Addr)==kGtSheepStationSig2;
 }
 
 enum { StationLength=48, StationText=112 };

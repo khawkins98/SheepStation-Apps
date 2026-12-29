@@ -28,6 +28,11 @@ test:
 	python3 apps/HarborWatch/icon.py --check
 	python3 tests/compiler_pin.py
 	python3 tests/volume_icons.py
+	python3 -B tests/test_guest_report_capacity.py
+	python3 -B tools/guest_contract.py --check
+	python3 -B tests/test_guest_contract.py
+	python3 -B tests/test_guest_tools_bundle.py
+	python3 -B tests/test_guest_tools_sources.py
 	python3 -B tests/test_fetch_guest.py
 	python3 -B tests/test_disk_guest.py
 	python3 -B tests/test_cue_guest.py
@@ -293,3 +298,19 @@ harbor-browser:
 	@mkdir -p build/harbor-watch out/harbor-watch
 	$(WASM_CC) --target=wasm32 -O2 -fno-builtin -nostdlib -Wl,--no-entry,--export-dynamic,--allow-undefined -o build/harbor-watch/watch.wasm apps/HarborWatch/Browser.c
 	python3 -B -c 'from pathlib import Path; import base64; Path("out/harbor-watch/HarborWatch.html").write_text(Path("apps/HarborWatch/Browser.html").read_text().replace("HARBOR_WASM", base64.b64encode(Path("build/harbor-watch/watch.wasm").read_bytes()).decode()))'
+
+# Programs for SheepStation's Guest Tools disc. Opt-in and separate from the suite.
+# The source and output folders are fixed, so the bundle can name what it was built from.
+.PHONY: guest-tools guest-tools-compile test-guest-tools
+guest-tools-compile: check-toolchain
+	@mkdir -p build/guest-tools
+	docker run --rm --pull=never $(DOCKER_USER) --platform linux/amd64 --network=none \
+		-v "$(CURDIR):/src:ro" -v "$(CURDIR)/build/guest-tools:/build" \
+		-w /src "$(IMAGE)" sh -ec 'cmake -S guest-tools -B /build \
+		-DCMAKE_TOOLCHAIN_FILE=/Retro68-build/toolchain/powerpc-apple-macos/cmake/retroppc.toolchain.cmake \
+		-DCMAKE_BUILD_TYPE=Release && cmake --build /build --parallel 4'
+guest-tools: check-toolchain
+	python3 -B tools/guest_tools.py
+	python3 -I -B tools/guest_tools_verify.py out/guest-tools
+test-guest-tools: check-toolchain
+	python3 -B tests/guest_tools_build.py

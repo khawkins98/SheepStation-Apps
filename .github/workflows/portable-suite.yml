@@ -77,6 +77,13 @@ jobs:
           make harbor-watch DOCKER_USER="--user $(id -u):$(id -g) -e HOME=/tmp"
           make harbor-browser
           node tests/harbor_browser.cjs
+      - name: Build the guest tools twice and check an icon-only edit
+        # Compare the printed content_sha256 with a local build. A difference means
+        # the two toolchain images are not equivalent.
+        run: |
+          set -o pipefail
+          make test-guest-tools DOCKER_USER="--user $(id -u):$(id -g) -e HOME=/tmp" | tee "$RUNNER_TEMP/guest-tools.log"
+          sed -n '/^Guest tools build checks passed/,$p' "$RUNNER_TEMP/guest-tools.log" >> "$GITHUB_STEP_SUMMARY"
       - name: Build and inspect the private QuickDraw probe
         run: make edge-test DOCKER_USER="--user $(id -u):$(id -g) -e HOME=/tmp"
       - name: Check the optional switcher and its editor provider

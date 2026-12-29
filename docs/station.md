@@ -25,7 +25,7 @@ The [publisher](../tools/station.py) checks the active lease, explicitly supplie
 
 ## Protocol and limits
 
-[SheepKit](../kit/SheepKit/Station.h) mirrors SheepStation's gt_host_guard.h short-circuit check for SHST and Baah at logical 0x2860 and 0x2864. Either missing word skips discovery. The guest issues no emulator-specific opcodes. Older hosts without the optional file require no new dispatch behavior. The versioned record lives at `Unix:Station Disk`. The host replaces it atomically. The guest opens it twice on demand and requires matching records and both signatures. A refresh between reads may cause a retry notice.
+[SheepKit](../kit/SheepKit/Station.h) uses the constants in SheepStation's [shared gt_host_guard.h](guest-tools.md#shared-headers) for its short-circuit check of SHST and Baah at logical 0x2860 and 0x2864. Either missing word skips discovery. The guest issues no emulator-specific opcodes. Older hosts without the optional file require no new dispatch behavior. The versioned record lives at `Unix:Station Disk`. The host replaces it atomically. The guest opens it twice on demand and requires matching records and both signatures. A refresh between reads may cause a retry notice.
 
 | Offset | Bytes | Meaning |
 | --- | --- | --- |
