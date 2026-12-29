@@ -212,12 +212,6 @@ static unsigned idle(void){
  }
  return working?1:30;
 }
-static void decimal(unsigned long long v,char *p){
- char temp[32];int nchar=0;
- do{temp[nchar++]='0'+v%10;v/=10;}while(v);
- while(nchar)*p++=temp[--nchar];
- *p=0;
-}
 static void saveManifest(void){
  char d[65],r[65],name[MaxPath];
  size_t cap=512;
@@ -260,7 +254,7 @@ static void draw(void){
  int first=Width==624?225:280,second=Width==624?374:443;
  boxFill(14,51,Width-28,60,FamilyNight);
  font(12,bold,paper);clipped(26,74,first-36,rootName);
- if(complete){decimal(totals[0],d);decimal(totals[1],r);}
+ if(complete){snprintf(d,sizeof d,"%llu",(unsigned long long)totals[0]);snprintf(r,sizeof r,"%llu",(unsigned long long)totals[1]);}
  else{strcpy(d,"-");strcpy(r,"-");}
  font(10,0,0xd3e1f4);label(26,96,"LOGICAL BYTES");
  label(first,74,"DATA FORK");label(second,74,"RESOURCE FORK");label(change,74,"ALIAS RISKS");

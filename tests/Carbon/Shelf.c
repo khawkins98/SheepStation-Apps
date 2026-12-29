@@ -1,52 +1,17 @@
-/* Private PowerPC-only Data Browser trial. Multiversal omits these CarbonLib
-   interfaces. Keep the 2-byte Mac ABI and application callbacks isolated here. */
+/* Private PowerPC-only Data Browser trial using the public Carbon contracts. */
 #include <Carbon.h>
 #include <stdio.h>
 #include <string.h>
-typedef ControlHandle Browser;
+typedef ControlRef Browser;
 typedef UInt32 ID;
-extern pascal short HandleControlClick(Browser,Point,UInt16,ControlActionUPP);
 typedef LONGINT ShelfStatus;
-#pragma pack(push,2)
-typedef struct {
- ID property,type,flags,version;
- UInt16 min,max,offset;
- void *title;
- UInt16 order;
- unsigned char font[24],content[6];
-} Column;
-typedef struct {
- ID version;
- ShelfStatus (*data)(Browser,ID,ID,void*,Boolean);
- Boolean (*compare)(Browser,ID,ID,ID);
- void *unused[8];
-} Callbacks;
-#pragma pack(pop)
-extern pascal ShelfStatus CreateNewWindow(UInt32,UInt32,const Rect*,WindowRef*);
-extern pascal ShelfStatus CreateDataBrowserControl(WindowRef,const Rect*,ID,Browser*);
-extern pascal ShelfStatus SetDataBrowserCallbacks(Browser,Callbacks*);
-extern pascal ShelfStatus AddDataBrowserListViewColumn(Browser,Column*,ID);
-extern pascal ShelfStatus AddDataBrowserItems(Browser,ID,ID,const ID*,ID);
-extern pascal ShelfStatus SetDataBrowserItemDataText(void*,void*);
-extern pascal ShelfStatus SetDataBrowserSelectedItems(Browser,ID,const ID*,ID);
-extern pascal ShelfStatus MoveDataBrowserSelectionAnchor(Browser,ID,Boolean);
-extern pascal ShelfStatus SetDataBrowserSortProperty(Browser,ID);
-extern pascal ShelfStatus SetDataBrowserSortOrder(Browser,UInt16);
-extern pascal ShelfStatus SortDataBrowserContainer(Browser,ID,Boolean);
-extern pascal ShelfStatus GetDataBrowserSelectionAnchor(Browser,ID*,ID*);
-extern pascal void *CFStringCreateWithCString(void*,const char*,ID);
-extern pascal void CFRelease(void*);
 enum {Name=1024,Group,Version,DownloadKB,Count=42};
 static const char *apps[]={"SheepArchive","SheepCommander","SheepDisk","SheepEdit","SheepFetch","SheepMonitor","SheepPkg","SheepShell","Scout","ScriptDeck","WaveDeck","CueSheet","PressCheck","TimeCapsule"};
 static const char *groups[]={"Storage","Files","Storage","Writing","Network","System","System","System","Search","Automation","Audio","Audio","Print","Storage"};
-extern pascal ShelfStatus SetDataBrowserTableViewNamedColumnWidth(Browser,ID,UInt16);
-extern pascal ShelfStatus SetDataBrowserTableViewRowHeight(Browser,UInt16);
-extern pascal ShelfStatus SetDataBrowserTableViewHiliteStyle(Browser,ID);
-extern pascal ShelfStatus SetDataBrowserItemDataIcon(void*,void*);
-extern pascal ShelfStatus GetIconRefFromFile(const FSSpec*,void**,short*);
-extern pascal ShelfStatus ReleaseIconRef(void*);
-static void *icons[14];
+static IconRef icons[14];
 static int loaded;
+static DataBrowserItemDataUPP itemDataUPP;
+static DataBrowserItemCompareUPP itemCompareUPP;
 static void loadIcons(void){
  ProcessSerialNumber me={0,kCurrentProcess};
  ProcessInfoRec pi={0};FSSpec file;
@@ -65,10 +30,10 @@ static const char *field(ID row,ID col){
  unsigned i=row-1;
  return col==Name?names[i]:col==Group?groups[i%14]:col==Version?versions[i]:sizes[i];
 }
-static ShelfStatus data(Browser b,ID row,ID col,void *out,Boolean write){
- if(write||!row||row>Count||col<Name||col>DownloadKB)return -4979;
+static ShelfStatus data(Browser b,ID row,ID col,DataBrowserItemDataRef out,Boolean write){
+ if(write||!row||row>Count||col<Name||col>DownloadKB)return errDataBrowserPropertyNotSupported;
  if(col==Name&&icons[(row-1)%14])SetDataBrowserItemDataIcon(out,icons[(row-1)%14]);
- void *s=CFStringCreateWithCString(NULL,field(row,col),0);
+ CFStringRef s=CFStringCreateWithCString(NULL,field(row,col),kCFStringEncodingMacRoman);
  if(!s)return -108;
  ShelfStatus err=SetDataBrowserItemDataText(out,s);
  CFRelease(s);return err;
@@ -78,19 +43,20 @@ static Boolean compare(Browser b,ID a,ID z,ID col){
  int diff=col==DownloadKB?(int)kb[a-1]-(int)kb[z-1]:strcmp(field(a,col),field(z,col));
  return diff?diff<0:a<z;
 }
-extern pascal ShelfStatus InitDataBrowserCallbacks(Callbacks*);
-extern pascal __typeof__(&data) NewDataBrowserItemDataUPP(__typeof__(&data));
-extern pascal __typeof__(&compare) NewDataBrowserItemCompareUPP(__typeof__(&compare));
 static ShelfStatus populate(Browser b){
  /* Direct function pointers crashed the PowerPC guest on selection.
     Ask CarbonLib to construct its callback descriptors. */
- static Callbacks cb;
+ static DataBrowserCallbacks cb;
+ cb.version=kDataBrowserLatestCallbacks;
  ShelfStatus init=InitDataBrowserCallbacks(&cb);
  if(init)return init;
- cb.data=NewDataBrowserItemDataUPP(data);
- cb.compare=NewDataBrowserItemCompareUPP(compare);
- if(!cb.data||!cb.compare)return -108;
+ itemDataUPP=NewDataBrowserItemDataUPP(data);
+ itemCompareUPP=NewDataBrowserItemCompareUPP(compare);
+ if(!itemDataUPP||!itemCompareUPP)return -108;
+ cb.u.v1.itemDataCallback=itemDataUPP;
+ cb.u.v1.itemCompareCallback=itemCompareUPP;
  ShelfStatus e=SetDataBrowserCallbacks(b,&cb);
+ if(!e)e=SetDataBrowserTableViewGeometry(b,true,false);
  const char *titles[]={"Application","Category","Release","Download"};
  ID ids[Count];
  for(int i=0;i<Count;i++){
@@ -101,22 +67,27 @@ static ShelfStatus populate(Browser b){
   sprintf(sizes[i],"%u KB",kb[i]);
  }
  for(int j=0;!e&&j<4;j++){
-  Column c={0};
-  c.property=Name+j;c.type=j?'text':'ticn';c.flags=0x60000|(j==0?0x90000:0);
-  c.min=j==0?160:76;c.max=j?175:480;c.order=1;
-  c.title=CFStringCreateWithCString(NULL,titles[j],0);
-  if(!c.title)return -108;
+  DataBrowserListViewColumnDesc c={0};
+  c.propertyDesc.propertyID=Name+j;
+  c.propertyDesc.propertyType=j?kDataBrowserTextType:kDataBrowserIconAndTextType;
+  c.propertyDesc.propertyFlags=kDataBrowserListViewDefaultColumnFlags
+   |(j==0?kDataBrowserListViewSelectionColumn:0);
+  c.headerBtnDesc.version=kDataBrowserListViewLatestHeaderDesc;
+  c.headerBtnDesc.minimumWidth=j==0?160:76;c.headerBtnDesc.maximumWidth=j?175:480;
+  c.headerBtnDesc.initialOrder=kDataBrowserOrderIncreasing;
+  c.headerBtnDesc.titleString=CFStringCreateWithCString(NULL,titles[j],kCFStringEncodingMacRoman);
+  if(!c.headerBtnDesc.titleString)return -108;
   e=AddDataBrowserListViewColumn(b,&c,j);
-  CFRelease(c.title);
+  CFRelease(c.headerBtnDesc.titleString);
   static const UInt16 widths[]={320,142,94,126};
   if(!e)e=SetDataBrowserTableViewNamedColumnWidth(b,Name+j,widths[j]);
  }
  if(!e)e=SetDataBrowserTableViewRowHeight(b,22);
- if(!e)e=SetDataBrowserTableViewHiliteStyle(b,1);
+ if(!e)e=SetDataBrowserTableViewHiliteStyle(b,kDataBrowserTableViewFillHilite);
  if(!e)e=SetDataBrowserSortProperty(b,Name);
  if(!e)e=AddDataBrowserItems(b,0,Count,ids,0);
  if(!e)e=SortDataBrowserContainer(b,0,0);
- if(!e)e=SetDataBrowserSelectedItems(b,1,ids,1);
+ if(!e)e=SetDataBrowserSelectedItems(b,1,ids,kDataBrowserItemsAssign);
  return e;
 }
 /* Some Kaleidoscope schemes draw selected text and the highlight with the
@@ -138,15 +109,13 @@ static void detail(short width,short height,ID row){
  RGBForeColor(&fg);RGBBackColor(&bg);
 }
 
-extern pascal ShelfStatus GetDataBrowserSortProperty(Browser,ID*);
-extern pascal ShelfStatus GetDataBrowserSortOrder(Browser,UInt16*);
 int main(void){
  WindowRef w=NULL;Browser b=NULL;
  Rect bounds={100,120,566,880},inside={12,12,396,748},limits={260,555,690,980};
  ShelfStatus e=CreateNewWindow(6,1|16,&bounds,&w);
  if(e||!w)return 1;
  SetPortWindowPort(w);loadIcons();
- e=CreateDataBrowserControl(w,&inside,'lstv',&b);
+ e=CreateDataBrowserControl(w,&inside,kDataBrowserListView,&b);
  if(!e)e=populate(b);
  ShowWindow(w);
  short width=760,height=466;
@@ -165,13 +134,15 @@ int main(void){
    int k=ev.message&255;
    if(k=='q'||k==27)break;
    if(e)continue;
-   if(k==30||k==31)e=MoveDataBrowserSelectionAnchor(b,k-30,0);
+   if(k==30||k==31)e=MoveDataBrowserSelectionAnchor(b,
+    k==30?kDataBrowserSelectionAnchorUp:kDataBrowserSelectionAnchorDown,false);
    if(k=='s'||k=='n'||k=='c'||k=='r'){
-    ID sort=Name;UInt16 order=1;
+    DataBrowserPropertyID sort=Name;DataBrowserSortOrder order=kDataBrowserOrderIncreasing;
     GetDataBrowserSortProperty(b,&sort);
     GetDataBrowserSortOrder(b,&order);
-    ID next=k=='s'?DownloadKB:k=='c'?Group:k=='r'?Version:Name;
-    order=next==sort&&order==1?2:1;sort=next;
+    DataBrowserPropertyID next=k=='s'?DownloadKB:k=='c'?Group:k=='r'?Version:Name;
+    order=next==sort&&order==kDataBrowserOrderIncreasing
+     ?kDataBrowserOrderDecreasing:kDataBrowserOrderIncreasing;sort=next;
     e=SetDataBrowserSortProperty(b,sort);
     if(!e)e=SetDataBrowserSortOrder(b,order);
     if(!e)e=SortDataBrowserContainer(b,0,0);
@@ -188,7 +159,7 @@ int main(void){
     if(size){
      width=size&65535;height=(size>>16)&65535;
      SizeWindow(w,width,height,true);
-     SizeControl(b,width-24,height-82);
+     if(b)SizeControl(b,width-24,height-82);
      Rect redraw={0,0,height,width};InvalWindowRect(w,&redraw);
     }
    }
@@ -199,6 +170,8 @@ int main(void){
   }
  }
  DisposeWindow(w);
+ if(itemDataUPP)DisposeDataBrowserItemDataUPP(itemDataUPP);
+ if(itemCompareUPP)DisposeDataBrowserItemCompareUPP(itemCompareUPP);
  for(int i=0;i<14;i++)if(icons[i])ReleaseIconRef(icons[i]);
  return 0;
 }

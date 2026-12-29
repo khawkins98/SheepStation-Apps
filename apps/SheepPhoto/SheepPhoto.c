@@ -40,11 +40,6 @@
 #include "sp_studios_ui.h"
 #include "sp_tools_ui.h"
 
-extern pascal LONGINT CreateNewWindow(UInt32 windowClass, UInt32 attributes,
-                                      const Rect *contentBounds, WindowPtr *outWindow);
-extern pascal LONGINT SetThemeWindowBackground(WindowPtr inWindow, short inBrush,
-                                               Boolean inUpdate);
-
 #include <stdio.h>
 #include <string.h>
 
@@ -52,7 +47,6 @@ enum {
     SP_CREATOR              = 'ShPh',
     SP_DOC_TYPE             = 'PCrf',
     SP_JOURNAL_TYPE         = 'jrn1',
-    SP_NAV_NO_POPUP         = 1UL,
     SP_EDIT_TIMEOUT_TICKS   = 30u * 60u,
     SP_STREAM_TIMEOUT_TICKS = 120u * 60u
 };
@@ -2532,7 +2526,7 @@ static void open_about_dialog(void)
     if (CreateNewWindow(2u, 0u, &r, &win) != 0 || !win) return;
     LabPString(t, "About SheepPhoto");
     SetWTitle(win, t);
-    (void)SetThemeWindowBackground(win, 1, true);
+    (void)SetThemeWindowBackground(win, kThemeBrushDialogBackgroundActive, true);
     GetPort(&saved);
     SetPort(win);
     LabPString(t, "OK");
@@ -2623,7 +2617,7 @@ static void open_info_dialog(const char *title, const char *const *lines, int li
     if (CreateNewWindow(2u, 0u, &r, &win) != 0 || !win) return;
     LabPString(t, title);
     SetWTitle(win, t);
-    (void)SetThemeWindowBackground(win, 1, true);
+    (void)SetThemeWindowBackground(win, kThemeBrushDialogBackgroundActive, true);
     GetPort(&saved);
     SetPort(win);
     LabPString(t, "OK");
@@ -2941,7 +2935,7 @@ static void on_color_changed_cb(void *user)
 
 static void run_open_dialog(void)
 {
-    LabOptions opt;
+    NavDialogOptions opt;
     LabReply rep;
     FSSpec spec;
     LONGINT eof_len = 0;
@@ -2961,12 +2955,12 @@ static void run_open_dialog(void)
     memset(&opt, 0, sizeof(opt));
     memset(&rep, 0, sizeof(rep));
     sp_state_modal_enter(&s_state);
-    e = NavGetDefaultDialogOptions(&opt.api);
+    e = NavGetDefaultDialogOptions(&opt);
     if (!e) {
-        LabPString(opt.api.windowTitle, "Open / Import Image");
-        LabPString(opt.api.message, "Accepts .pcraft, PNG, JPEG, TIFF, WebP, GIF, BMP, PSD/PSB.");
+        LabPString(opt.windowTitle, "Open / Import Image");
+        LabPString(opt.message, "Accepts .pcraft, PNG, JPEG, TIFF, WebP, GIF, BMP, PSD/PSB.");
         GetPort(&port);
-        e = NavGetFile(NULL, &rep.api, &opt.api, NULL, NULL, NULL, NULL, NULL);
+        e = NavGetFile(NULL, &rep.api, &opt, NULL, NULL, NULL, NULL, NULL);
         SetPort(port);
     }
     sp_state_modal_exit(&s_state);
@@ -3019,7 +3013,7 @@ static void run_open_dialog(void)
 
 static void run_save_or_export_dialog(uint32_t kind, const char *suffix, const char *meta_json)
 {
-    LabOptions opt;
+    NavDialogOptions opt;
     LabReply rep;
     FSSpec dest_spec;
     GrafPtr port;
@@ -3058,14 +3052,14 @@ static void run_save_or_export_dialog(uint32_t kind, const char *suffix, const c
     }
 
     sp_state_modal_enter(&s_state);
-    e = NavGetDefaultDialogOptions(&opt.api);
+    e = NavGetDefaultDialogOptions(&opt);
     if (!e) {
-        opt.api.dialogOptionFlags |= SP_NAV_NO_POPUP;
-        LabPString(opt.api.savedFileName, suggested);
-        LabPString(opt.api.windowTitle,
+        opt.dialogOptionFlags |= kNavNoTypePopup;
+        LabPString(opt.savedFileName, suggested);
+        LabPString(opt.windowTitle,
                    (kind == SP_STREAM_KIND_SAVE_PCRAFT) ? "Save Copy (.pcraft)" : "Export Image");
         GetPort(&port);
-        e = NavPutFile(NULL, &rep.api, &opt.api, NULL, SP_DOC_TYPE, SP_CREATOR, NULL);
+        e = NavPutFile(NULL, &rep.api, &opt, NULL, SP_DOC_TYPE, SP_CREATOR, NULL);
         SetPort(port);
     }
     sp_state_modal_exit(&s_state);

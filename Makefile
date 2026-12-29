@@ -1,12 +1,15 @@
+.DEFAULT_GOAL := build
 IMAGE := $(shell cat tools/retro68.lock)
-.PHONY: build doctor package verify test
-build:
+.PHONY: build doctor package verify test toolchain
+toolchain:
+	bash tools/retro68.sh --build
+build: doctor
 	@mkdir -p build
-	docker run --rm $(DOCKER_USER) --platform linux/amd64 --network=none -v "$(CURDIR):/src:ro" -v "$(CURDIR)/build:/src/build" -w /src "$(IMAGE)" sh -ec 'cmake -S . -B build -DCMAKE_TOOLCHAIN_FILE=/Retro68-build/toolchain/powerpc-apple-macos/cmake/retroppc.toolchain.cmake -DCMAKE_BUILD_TYPE=Release && cmake --build build --parallel 2'
+	docker run --rm --pull=never $(DOCKER_USER) --platform linux/amd64 --network=none -v "$(CURDIR):/src:ro" -v "$(CURDIR)/build:/src/build" -w /src "$(IMAGE)" sh -ec 'cmake -S . -B build -DCMAKE_TOOLCHAIN_FILE=/Retro68-build/toolchain/powerpc-apple-macos/cmake/retroppc.toolchain.cmake -DCMAKE_BUILD_TYPE=Release && cmake --build build --parallel 2'
 doctor:
 	@for t in git docker python3 cc shasum hformat hmkdir hcopy hattrib humount; do command -v $$t || { echo "Missing command $$t"; exit 1; }; done
 	@python3 -c 'import sys; sys.exit(0 if sys.version_info >= (3,10) else "Python 3.10 or later is required")'
-	@docker image inspect "$(IMAGE)" --format '{{.Id}}' || { echo 'Start Docker and run docker pull --platform linux/amd64 $(IMAGE)'; exit 1; }
+	@bash tools/retro68.sh
 package: build
 	python3 tools/package.py
 verify:
@@ -30,6 +33,8 @@ test:
 	@mkdir -p build
 	cc -std=c11 -Wall -Wextra -Werror -Ikit/SheepKit tests/manual_verify.c -o build/manual_verify
 	build/manual_verify
+	cc -std=c11 -Wall -Wextra -Werror tests/fetch_polling.c -o build/fetch_polling
+	build/fetch_polling
 	cc -std=c11 -Wall -Wextra -Werror tests/fetch_queue.c -o build/fetch_queue
 	build/fetch_queue
 	cc -std=c11 -Wall -Werror -Wno-unused-function -Ikit/SheepKit tests/editor_replace.c -o build/editor_replace
@@ -96,7 +101,7 @@ test:
 suite: package
 	python3 tools/suite.py
 	cd out/suite && shasum -a 256 -c SHA256SUMS
-pressview:
+pressview: doctor
 	bash tools/pressview.sh
 extended: package pressview
 	python3 tools/suite.py --pressview
@@ -121,7 +126,7 @@ doctor-extended: doctor
 	@command -v swift || { echo "Install Swift for PressView"; exit 1; }
 	@test -n "$(CLASSIC_SDK)" && git -C "$(CLASSIC_SDK)" cat-file -e "$$(cat tools/classic-sdk.lock)^{commit}" || { echo 'Set CLASSIC_SDK to a checkout containing the pinned revision in tools/classic-sdk.lock'; exit 1; }
 setup-binary:
-	docker run --rm $(DOCKER_USER) --platform linux/amd64 --network=none -v "$(CURDIR):/src:ro" -v "$(CURDIR)/build:/src/build" -w /src "$(IMAGE)" sh -ec 'cmake -S . -B build/setup -DBUILD_SUITE_SETUP=ON -DCMAKE_TOOLCHAIN_FILE=/Retro68-build/toolchain/powerpc-apple-macos/cmake/retroppc.toolchain.cmake -DCMAKE_BUILD_TYPE=Release && cmake --build build/setup --parallel 2 --target SheepSetup_APPL'
+	docker run --rm --pull=never $(DOCKER_USER) --platform linux/amd64 --network=none -v "$(CURDIR):/src:ro" -v "$(CURDIR)/build:/src/build" -w /src "$(IMAGE)" sh -ec 'cmake -S . -B build/setup -DBUILD_SUITE_SETUP=ON -DCMAKE_TOOLCHAIN_FILE=/Retro68-build/toolchain/powerpc-apple-macos/cmake/retroppc.toolchain.cmake -DCMAKE_BUILD_TYPE=Release && cmake --build build/setup --parallel 2 --target SheepSetup_APPL'
 
 .PHONY: profile-tools
 profile-tools: doctor

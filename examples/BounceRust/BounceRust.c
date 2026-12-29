@@ -289,13 +289,13 @@ static void handle_event(const EventRecord *ev)
 
 static void setup_menus(void)
 {
-    MenuHandle apple_m = NewMenu(kAppleMenuID, "\p\024");
-    MenuHandle file_m = NewMenu(kFileMenuID, "\pFile");
+    MenuHandle apple_m = NewMenu(kAppleMenuID, (ConstStr255Param)"\p\024");
+    MenuHandle file_m = NewMenu(kFileMenuID, (ConstStr255Param)"\pFile");
     if (apple_m) {
         InsertMenu(apple_m, 0);
     }
     if (file_m) {
-        AppendMenu(file_m, "\pQuit/Q");
+        AppendMenu(file_m, (ConstStr255Param)"\pQuit/Q");
         InsertMenu(file_m, 0);
     }
     DrawMenuBar();
@@ -316,7 +316,7 @@ int main(void)
     setup_menus();
 
     s_win = NewCWindow(
-        NULL, &win_bounds, "\pBounceRust 1.1",
+        NULL, &win_bounds, (ConstStr255Param)"\pBounceRust 1.1",
         true, documentProc, (WindowPtr)-1L, true, 0L);
     if (!s_win) {
         return 1;

@@ -51,10 +51,7 @@ static int stationNativeReport(char *text){
     else if(!(reply[1]&StationInfo))strcpy(text,"Station disk service disabled. Local tools remain available.");
     else{
         uint64_t bytes=((uint64_t)reply[2]<<32)|reply[3];
-        char size[21],*p=size+20;
-        *p=0;
-        do{*--p='0'+bytes%10;bytes/=10;}while(bytes);
-        snprintf(text,StationText,"SheepStation ATA 0 / %s bytes / %s / host export %s",p,
+        snprintf(text,StationText,"SheepStation ATA 0 / %llu bytes / %s / host export %s",(unsigned long long)bytes,
                  reply[1]&StationWritable?"read-write":"read-only",reply[1]&StationExport?"on":"off");
     }
     return 1;

@@ -27,8 +27,8 @@ static short file,discFile;
 static int depot,custom;
 static TransferRow rows[FetchMax];
 static unsigned long began,last;
-static UInt32 state;
-static void *ref;
+static URLState state;
+static URLReference ref;
 static Digest digest;
 static char status[180],folderName[256];
 static void spec(FSSpec *f,Folder dir,const char *s){
@@ -77,11 +77,11 @@ static void readList(FSSpec *candidate,int fromDisc){
  controls();
 }
 static void openList(void){
- LabOptions opts={0};LabReply reply={0};FSSpec fileSpec;GrafPtr port;
- OSErr e=NavGetDefaultDialogOptions(&opts.api);
+ NavDialogOptions opts={0};LabReply reply={0};FSSpec fileSpec;GrafPtr port;
+ OSErr e=NavGetDefaultDialogOptions(&opts);
  if(!e){
-  opts.api.dialogOptionFlags&=~(1UL<<7);LabPString(opts.api.windowTitle,"Choose a trusted Fetch List");
-  GetPort(&port);e=NavGetFile(NULL,&reply.api,&opts.api,NULL,NULL,NULL,NULL,NULL);SetPort(port);
+  opts.dialogOptionFlags&=~kNavAllowMultipleFiles;LabPString(opts.windowTitle,"Choose a trusted Fetch List");
+  GetPort(&port);e=NavGetFile(NULL,&reply.api,&opts,NULL,NULL,NULL,NULL,NULL);SetPort(port);
   if(!e){e=reply.api.validRecord?LabSelection(&reply,&fileSpec):userCanceledErr;NavDisposeReply(&reply.api);}
  }
  if(!e)readList(&fileSpec,0);else{strcpy(status,"List unchanged.");LabRefresh();}
@@ -123,8 +123,8 @@ static void finish(LONGINT err,int closing){
  unsigned long bytes=row->bytes;
  OSErr readError=closeRef(&discFile,0);if(!err)err=readError;
  if(ref){
-  if(err&&state!=9)client.abort(ref);
-  LONGINT de=client.dispose(ref);ref=NULL;
+  if(err&&state!=kURLCompletedState)client.abort(ref);
+  OSStatus de=client.dispose(ref);ref=NULL;
   if(!err)err=de;
  }
  OSErr closeError=closeRef(&file,0);if(!err)err=closeError;
@@ -199,7 +199,7 @@ static void start(int local){
   OSErr error=checkLocation(&chosen,!local);
   if(error){locationError(error);recordAttempt(rows+sel,QFailed,status);controls();return;}
  }
- FetchItem *item=items+sel;state=0;began=last=TickCount();checking=local;running=1;
+ FetchItem *item=items+sel;state=kURLNullState;began=last=TickCount();checking=local;running=1;
  if(!checking)rateBegin(&rate,began);
  spec(&final,directory,item->name);digestInit(&digest);
  LONGINT e=0;
@@ -223,12 +223,13 @@ static void start(int local){
    if(!e&&!depot)e=client.create(item->url,&ref);
    if(!e&&!depot&&!ref)e=Network;
    /* Memory delivery only. No expansion, credentials UI or auto-redirect. */
-   if(!e&&!depot)e=client.open(ref,NULL,1UL<<10,NULL,0,NULL);
+   if(!e&&!depot)e=client.open(ref,NULL,kURLNoAutoRedirectFlag,NULL,0,NULL);
   }
  }
  if(e){finish(e,0);return;}
  strcpy(status,local?"Reading the existing file...":depot?"Reading Sheep Depot...":"Connecting through Mac OS URL Access...");controls();
 }
+#include "Polling.h"
 static unsigned idle(void){
  static int prepared;
  if(!prepared){prepared=1;prepareViews();}
@@ -254,27 +255,8 @@ static unsigned idle(void){
   digestAdd(&digest,buf,n);rows[sel].bytes+=n;
   if(rows[sel].bytes==item->size){finish(0,0);return 20;}
  }else{
-  if(TickCount()-last>900||TickCount()-began>7200){finish(Timeout,0);return 20;}
-  client.idle();LONGINT e=client.state(ref,&state),remote=0;Size available=0;
-  if(!e)e=client.error(ref,&remote);
-  if(!e&&remote)e=remote;
-  if(!e&&state==7)e=Network;
-  if(!e)e=client.available(ref,&available);
-  if(e){finish(e,0);return 20;}
-  if(available>0){
-   void *data=NULL;Size n=0;e=client.buffer(ref,&data,&n);
-   if(!e){
-    /* On 9.2.2 availability can precede a nonempty buffer. An empty
-       delivery must neither fail nor extend the idle deadline. */
-    if(n<0||(n>0&&!data)||(uint32_t)n>item->size-rows[sel].bytes)e=WrongSize;
-    else if(n>0){
-     e=writeExact(file,data,n);
-     if(!e){digestAdd(&digest,data,n);rows[sel].bytes+=n;last=TickCount();}
-    }
-    if(data){LONGINT release=client.release(ref,data);if(!e)e=release;}
-   }
-   if(e){finish(e,0);return 20;}
-  }else if(state==9||state==6){finish(0,0);return 20;}
+  int complete=0;OSStatus e=pollURL(&complete);
+  if(e||complete){finish(e,0);return 20;}
  }
  if(checking||depot)
   sprintf(status,"%s  /  %lu of %lu bytes",checking?"Checking":"Importing",rows[sel].bytes,(unsigned long)item->size);

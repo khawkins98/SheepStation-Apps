@@ -216,24 +216,12 @@ int sp_gallery_encode_preview_json(const SpGalleryModel *m, char *out, size_t ca
 #include "Platinum.h"
 #include "Selection.h"
 
-extern pascal LONGINT CreateNewWindow(UInt32 windowClass, UInt32 attributes,
-                                      const Rect *contentBounds, WindowPtr *outWindow);
-extern pascal LONGINT SetThemeWindowBackground(WindowPtr inWindow, short inBrush,
-                                               Boolean inUpdate);
-extern pascal LONGINT SetThemeBackground(short inBrush, short inDepth,
-                                         Boolean inColorDev);
-extern pascal LONGINT GetThemeBrushAsColor(short inBrush, short inDepth,
-                                           Boolean inColorDev, RGBColor *outColor);
-extern pascal LONGINT DrawThemeListBoxFrame(const Rect *inRect, unsigned long inState);
-extern pascal OSErr   SetControlData(ControlHandle inControl, short inPart,
-                                     ResType inTagName, LONGINT inSize, const void *inData);
-
 static void theme_bg_apply(void)
 {
     RGBColor tc;
     ForeColor(blackColor);
-    if (SetThemeBackground(1 /* kThemeBrushDialogBackgroundActive */, 32, true) != 0) {
-        if (GetThemeBrushAsColor(1, 32, true, &tc) == 0) {
+    if (SetThemeBackground(kThemeBrushDialogBackgroundActive, 32, true) != 0) {
+        if (GetThemeBrushAsColor(kThemeBrushDialogBackgroundActive, 32, true, &tc) == 0) {
             RGBBackColor(&tc);
         } else {
             tc.red = tc.green = tc.blue = 0xDDDDu;
@@ -440,7 +428,7 @@ static void gal_build_param_controls(SpGalleryUi *ui)
                 ui->param_ctrls[slot] = NewControl(ui->win, &r, (ConstStr255Param)"\000", true,
                                                    0, mid, 0, SP_CTRL_POPUP_BUTTON, ref);
                 if (ui->param_ctrls[slot]) {
-                    (void)SetControlData(ui->param_ctrls[slot], 0, kGalPopupTag, sizeof(MenuHandle), &mh);
+                    (void)SetControlData(ui->param_ctrls[slot], 0, kGalPopupTag, sizeof(MenuHandle), (Ptr)&mh);
                     SetControlMaximum(ui->param_ctrls[slot], (short)(max_c ? max_c : 1));
                     SetControlValue(ui->param_ctrls[slot],
                                     (short)((v->choice_idx < (int)max_c ? v->choice_idx : 0) + 1));
@@ -684,7 +672,7 @@ int sp_gallery_run_modal(SpGalleryModel *m, SpAppState *st,
     }
     LabPString(t, "Filter Gallery");
     SetWTitle(ui.win, t);
-    (void)SetThemeWindowBackground(ui.win, 1, true);
+    (void)SetThemeWindowBackground(ui.win, kThemeBrushDialogBackgroundActive, true);
     SetPort(ui.win);
     SetRect(&win_b, 0, 0, SP_GALLERY_DLG_W, SP_GALLERY_DLG_H);
 
@@ -700,7 +688,7 @@ int sp_gallery_run_modal(SpGalleryModel *m, SpAppState *st,
     ui.cat_popup = NewControl(ui.win, &r, (ConstStr255Param)"\000", true,
                               0, kGalCatMenuId, 0, SP_CTRL_POPUP_BUTTON, 1);
     if (ui.cat_popup && ui.cat_menu) {
-        (void)SetControlData(ui.cat_popup, 0, kGalPopupTag, sizeof(MenuHandle), &ui.cat_menu);
+        (void)SetControlData(ui.cat_popup, 0, kGalPopupTag, sizeof(MenuHandle), (Ptr)&ui.cat_menu);
         SetControlMaximum(ui.cat_popup, SP_GALLERY_CAT_COUNT);
         SetControlValue(ui.cat_popup, (short)(m->active_category + 1));
     }
@@ -731,7 +719,7 @@ int sp_gallery_run_modal(SpGalleryModel *m, SpAppState *st,
     SetRect(&r, 422, 338, 504, 360);
     ui.btn_ok = NewControl(ui.win, &r, t, true, 0, 0, 1, SP_CTRL_PUSH_BUTTON, 15);
     if (ui.btn_ok) {
-        (void)SetControlData(ui.btn_ok, 0, kGalDefaultTag, sizeof(Boolean), &is_def);
+        (void)SetControlData(ui.btn_ok, 0, kGalDefaultTag, sizeof(Boolean), (Ptr)&is_def);
     }
 
     gal_build_param_controls(&ui);

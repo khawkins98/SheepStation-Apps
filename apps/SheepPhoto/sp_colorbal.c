@@ -137,23 +137,12 @@ int sp_colorbal_encode_preview_json(const SpColorBalModel *m, char *out, size_t 
 #include "LabSave.h"
 #include "Platinum.h"
 
-extern pascal LONGINT CreateNewWindow(UInt32 windowClass, UInt32 attributes,
-                                      const Rect *contentBounds, WindowPtr *outWindow);
-extern pascal LONGINT SetThemeWindowBackground(WindowPtr inWindow, short inBrush,
-                                               Boolean inUpdate);
-extern pascal LONGINT SetThemeBackground(short inBrush, short inDepth,
-                                         Boolean inColorDev);
-extern pascal LONGINT GetThemeBrushAsColor(short inBrush, short inDepth,
-                                           Boolean inColorDev, RGBColor *outColor);
-extern pascal OSErr   SetControlData(ControlHandle inControl, short inPart,
-                                     ResType inTagName, LONGINT inSize, const void *inData);
-
 static void theme_bg_apply(void)
 {
     RGBColor tc;
     ForeColor(blackColor);
-    if (SetThemeBackground(1 /* kThemeBrushDialogBackgroundActive */, 32, true) != 0) {
-        if (GetThemeBrushAsColor(1, 32, true, &tc) == 0) {
+    if (SetThemeBackground(kThemeBrushDialogBackgroundActive, 32, true) != 0) {
+        if (GetThemeBrushAsColor(kThemeBrushDialogBackgroundActive, 32, true, &tc) == 0) {
             RGBBackColor(&tc);
         } else {
             tc.red = tc.green = tc.blue = 0xDDDDu;
@@ -361,7 +350,7 @@ int sp_colorbal_run_modal(SpColorBalModel *m, SpAppState *st,
     }
     LabPString(t, "Color Balance");
     SetWTitle(ui.win, t);
-    (void)SetThemeWindowBackground(ui.win, 1, true);
+    (void)SetThemeWindowBackground(ui.win, kThemeBrushDialogBackgroundActive, true);
     SetPort(ui.win);
 
     for (i = 0; i < SP_COLORBAL_TONE_COUNT; ++i) {
@@ -396,7 +385,7 @@ int sp_colorbal_run_modal(SpColorBalModel *m, SpAppState *st,
     SetRect(&r, 284, 228, 346, 250);
     ui.btn_ok = NewControl(ui.win, &r, t, true, 0, 0, 1, SP_CTRL_PUSH_BUTTON, 13);
     if (ui.btn_ok) {
-        (void)SetControlData(ui.btn_ok, 0, kCbDefaultTag, sizeof(Boolean), &is_def);
+        (void)SetControlData(ui.btn_ok, 0, kCbDefaultTag, sizeof(Boolean), (Ptr)&is_def);
     }
 
     cb_sync_controls(&ui);

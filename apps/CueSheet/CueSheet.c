@@ -1,4 +1,4 @@
-#include "ToolboxPPC.h"
+#include "LabSave.h"
 #include "LabKit.h"
 #include "Forks.h"
 #include "Family.h"
@@ -55,10 +55,10 @@ static void selectCue(int i){
 }
 static char *leaf(int i){return cueLeaf(&show[i]);}
 static OSErr choose(FSSpec *f,const char *labelText){
- LabOptions opt={0};LabReply rep={0};GrafPtr port;
- OSErr e=NavGetDefaultDialogOptions(&opt.api);if(e)return e;
- opt.api.dialogOptionFlags&=~(1UL<<7);LabPString(opt.api.windowTitle,labelText);
- inDialog=1;GetPort(&port);e=NavGetFile(NULL,&rep.api,&opt.api,NULL,NULL,NULL,NULL,NULL);SetPort(port);inDialog=0;
+ NavDialogOptions opt={0};LabReply rep={0};GrafPtr port;
+ OSErr e=NavGetDefaultDialogOptions(&opt);if(e)return e;
+ opt.dialogOptionFlags&=~kNavAllowMultipleFiles;LabPString(opt.windowTitle,labelText);
+ inDialog=1;GetPort(&port);e=NavGetFile(NULL,&rep.api,&opt,NULL,NULL,NULL,NULL,NULL);SetPort(port);inDialog=0;
  if(!e){e=rep.api.validRecord?LabSelection(&rep,f):userCanceledErr;NavDisposeReply(&rep.api);}
  return e;
 }

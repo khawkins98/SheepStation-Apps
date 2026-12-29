@@ -5,16 +5,16 @@
 #include "Handoff.h"
 
 static OSErr saveRange(FSSpec *file,int *retained,long *catalogID){
- LabOptions options={0};LabReply reply={0};GrafPtr port;
- OSErr e=NavGetDefaultDialogOptions(&options.api);
+ NavDialogOptions options={0};LabReply reply={0};GrafPtr port;
+ OSErr e=NavGetDefaultDialogOptions(&options);
  if(e)return e;
  /* Only one export format. Avoid a kind-string lookup for the type menu
     on systems without a registered WAV translator (Navigation.h). */
- options.api.dialogOptionFlags|=1UL; /* kNavNoTypePopup */
- LabPString(options.api.windowTitle,"Save a new WAV for CueSheet");
- LabPString(options.api.savedFileName,"Selection.wav");
+ options.dialogOptionFlags|=kNavNoTypePopup;
+ LabPString(options.windowTitle,"Save a new WAV for CueSheet");
+ LabPString(options.savedFileName,"Selection.wav");
  GetPort(&port);
- e=NavPutFile(NULL,&reply.api,&options.api,NULL,'WAVE','TVOD',NULL);
+ e=NavPutFile(NULL,&reply.api,&options,NULL,'WAVE','TVOD',NULL);
  SetPort(port);
  if(e)return e;
  if(!reply.api.validRecord)e=userCanceledErr;

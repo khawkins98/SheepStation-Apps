@@ -42,13 +42,6 @@ static void format(Bytes v,char *s){
  while(j)*s++=buf[--j];
  *s=0;
 }
-/* Retro68's compact printf does not consume 64-bit integer arguments here.
-   Reuse the exact integer formatter rather than narrowing fork totals. */
-static void decimal(Bytes value,char *out){
- char grouped[40];format(value,grouped);
- for(char *p=grouped;*p;p++)if(*p!=',')*out++=*p;
- *out=0;
-}
 static void list(void){
  n=0;selected=scope;prefix[0]=notice[0]=0;
  for(int i=1;i<size;i++)if(nodes[i].parent==scope)order[n++]=i;
@@ -139,13 +132,13 @@ static void draw(void){
 /* A chosen FSSpec describes the folder entry, so resolve its catalog ID before
    replacing the root. Cancellation and lookup errors retain the current map. */
 static void choose(void){
- LabOptions options;LabReply reply;GrafPtr port;FSSpec file;
+ NavDialogOptions options;LabReply reply;GrafPtr port;FSSpec file;
  memset(&options,0,sizeof options);memset(&reply,0,sizeof reply);
- OSErr e=NavGetDefaultDialogOptions(&options.api);
+ OSErr e=NavGetDefaultDialogOptions(&options);
  if(!e){
-  options.api.dialogOptionFlags&=~(1UL<<7) /* Navigation.h: kNavAllowMultipleFiles */;
-  LabPString(options.api.windowTitle,"Choose a folder to map");
-  GetPort(&port);e=NavChooseFolder(NULL,&reply.api,&options.api,NULL,NULL,NULL);SetPort(port);
+  options.dialogOptionFlags&=~kNavAllowMultipleFiles /* Navigation.h: kNavAllowMultipleFiles */;
+  LabPString(options.windowTitle,"Choose a folder to map");
+  GetPort(&port);e=NavChooseFolder(NULL,&reply.api,&options,NULL,NULL,NULL);SetPort(port);
   if(!e){
    e=reply.api.validRecord?LabSelection(&reply,&file):userCanceledErr;
    NavDisposeReply(&reply.api);
@@ -159,14 +152,12 @@ static void export(void){
     Tabs and CR in names are escaped to keep this bounded MacRoman TSV parseable.
     Stopped/limited scans remain explicitly partial in the exported header. */
  size_t capacity=(size_t)(n+1)*216+1024;
- char d[40],r[40];
  char *text=malloc(capacity),*out=text;
  if(!text){strcpy(notice,"Not enough memory to export. The map is unchanged.");LabRefresh();return;}
  out+=sprintf(out,"SheepDisk logical fork report\rScan: %s\rScope: ",status);
  const char *name=nodes[scope].name;
  for(;*name;name++)*out++=(*name=='\r'||*name=='\t'||*name=='\n')?' ':*name;
- decimal(nodes[scope].d,d);decimal(nodes[scope].r,r);
- out+=sprintf(out,"\rVolume: %d / catalog ID: %ld\rData: %s\rResource: %s\rKind\tName\tData bytes\tResource bytes\tUnknown files\r",volume,nodes[scope].id,d,r);
+ out+=sprintf(out,"\rVolume: %d / catalog ID: %ld\rData: %llu\rResource: %llu\rKind\tName\tData bytes\tResource bytes\tUnknown files\r",volume,nodes[scope].id,(unsigned long long)nodes[scope].d,(unsigned long long)nodes[scope].r);
  for(int j=0;j<n;j++){
   Node *v=nodes+order[j];out+=sprintf(out,"%s\t",v->dir?"Folder":"File");
   for(name=v->name;*name;name++){
@@ -174,7 +165,7 @@ static void export(void){
     *out++='\\';*out++=*name=='\t'?'t':*name=='\r'?'r':*name=='\n'?'n':'\\';
    }else *out++=*name;
   }
-  decimal(v->d,d);decimal(v->r,r);out+=sprintf(out,"\t%s\t%s\t%d\r",d,r,v->unknown);
+  out+=sprintf(out,"\t%llu\t%llu\t%d\r",(unsigned long long)v->d,(unsigned long long)v->r,v->unknown);
  }
  *out=0;
  OSErr e=LabSaveText("SheepDisk report",text);free(text);

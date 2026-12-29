@@ -184,21 +184,12 @@ int sp_color_hit_bg_swatch(int lx, int ly)
 #include "sp_dialog.h"
 #include "sp_tools_ui.h"
 
-extern pascal LONGINT CreateNewWindow(UInt32 windowClass, UInt32 attributes,
-                                      const Rect *contentBounds, WindowPtr *outWindow);
-extern pascal LONGINT SetThemeWindowBackground(WindowPtr inWindow, short inBrush,
-                                               Boolean inUpdate);
-extern pascal LONGINT SetThemeBackground(short inBrush, short inDepth,
-                                         Boolean inColorDev);
-extern pascal LONGINT GetThemeBrushAsColor(short inBrush, short inDepth,
-                                           Boolean inColorDev, RGBColor *outColor);
-
 static void theme_bg_apply(void)
 {
     RGBColor tc;
     ForeColor(blackColor);
-    if (SetThemeBackground(1 /* kThemeBrushDialogBackgroundActive */, 32, true) != 0) {
-        if (GetThemeBrushAsColor(1, 32, true, &tc) == 0) {
+    if (SetThemeBackground(kThemeBrushDialogBackgroundActive, 32, true) != 0) {
+        if (GetThemeBrushAsColor(kThemeBrushDialogBackgroundActive, 32, true, &tc) == 0) {
             RGBBackColor(&tc);
         } else {
             tc.red = tc.green = tc.blue = 0xDDDDu;
@@ -306,7 +297,7 @@ int sp_color_ui_create_mac(const SpLayout *layout)
     }
     LabPString(t, "Color & Swatches");
     SetWTitle(s_color_win, t);
-    (void)SetThemeWindowBackground(s_color_win, 1, true);
+    (void)SetThemeWindowBackground(s_color_win, kThemeBrushDialogBackgroundActive, true);
     SetPort(s_color_win);
 
     LabPString(t, "HSB");

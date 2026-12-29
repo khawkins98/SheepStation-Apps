@@ -131,24 +131,12 @@ int sp_history_text_insets_valid(int palette_w, int *out_header_x,
 #include "shui_dock.h"
 #include "sp_dialog.h"
 
-extern pascal LONGINT CreateNewWindow(UInt32 windowClass, UInt32 attributes,
-                                      const Rect *contentBounds, WindowPtr *outWindow);
-extern pascal LONGINT SetThemeWindowBackground(WindowPtr inWindow, short inBrush,
-                                               Boolean inUpdate);
-extern pascal LONGINT SetThemeBackground(short inBrush, short inDepth,
-                                         Boolean inColorDev);
-extern pascal LONGINT GetThemeBrushAsColor(short inBrush, short inDepth,
-                                           Boolean inColorDev, RGBColor *outColor);
-extern pascal LONGINT DrawThemeListBoxFrame(const Rect *inRect, unsigned long inState);
-extern pascal OSErr   SetControlData(ControlHandle inControl, short inPart,
-                                     ResType inTagName, LONGINT inSize, const void *inData);
-
 static void theme_bg_apply(void)
 {
     RGBColor tc;
     ForeColor(blackColor);
-    if (SetThemeBackground(1 /* kThemeBrushDialogBackgroundActive */, 32, true) != 0) {
-        if (GetThemeBrushAsColor(1, 32, true, &tc) == 0) {
+    if (SetThemeBackground(kThemeBrushDialogBackgroundActive, 32, true) != 0) {
+        if (GetThemeBrushAsColor(kThemeBrushDialogBackgroundActive, 32, true, &tc) == 0) {
             RGBBackColor(&tc);
         } else {
             tc.red = tc.green = tc.blue = 0xDDDDu;
@@ -358,7 +346,7 @@ int sp_layers_ui_create_mac(const SpLayout *layout)
     }
     LabPString(t, "Layers");
     SetWTitle(s_layers_win, t);
-    (void)SetThemeWindowBackground(s_layers_win, 1, true);
+    (void)SetThemeWindowBackground(s_layers_win, kThemeBrushDialogBackgroundActive, true);
     SetPort(s_layers_win);
 
     /* Blend Mode popup menu (28 Photoshop + 6 Paint.NET = 34 modes, <=31 per menu). */
@@ -385,7 +373,7 @@ int sp_layers_ui_create_mac(const SpLayout *layout)
     s_blend_popup = NewControl(s_layers_win, &r, (ConstStr255Param)"\000", true,
                                0, 970, 0, SP_CTRL_POPUP_BUTTON, 1);
     if (s_blend_popup && s_blend_menu) {
-        (void)SetControlData(s_blend_popup, 0, kLPopupTag, sizeof(MenuHandle), &s_blend_menu);
+        (void)SetControlData(s_blend_popup, 0, kLPopupTag, sizeof(MenuHandle), (Ptr)&s_blend_menu);
         SetControlMaximum(s_blend_popup, 29);
         SetControlValue(s_blend_popup, 1);
     }
@@ -409,7 +397,7 @@ int sp_layers_ui_create_mac(const SpLayout *layout)
     if (CreateNewWindow(kLFloatClass, kLFloatCloseAttr, &r, &s_hist_win) == 0 && s_hist_win) {
         LabPString(t, "History");
         SetWTitle(s_hist_win, t);
-        (void)SetThemeWindowBackground(s_hist_win, 1, true);
+        (void)SetThemeWindowBackground(s_hist_win, kThemeBrushDialogBackgroundActive, true);
         SetPort(s_hist_win);
         SetRect(&r, s_hist_w - SP_HISTORY_LIST_RIGHT_PAD, kHListTop, s_hist_w - 6, s_hist_h - 8);
         s_hist_vscroll = NewControl(s_hist_win, &r, (ConstStr255Param)"\000", true,
@@ -426,7 +414,7 @@ int sp_layers_ui_create_mac(const SpLayout *layout)
     if (CreateNewWindow(kLFloatClass, kLFloatCloseAttr, &r, &s_props_win) == 0 && s_props_win) {
         LabPString(t, "Properties");
         SetWTitle(s_props_win, t);
-        (void)SetThemeWindowBackground(s_props_win, 1, true);
+        (void)SetThemeWindowBackground(s_props_win, kThemeBrushDialogBackgroundActive, true);
         if (layout->dock_default_vis[SP_DOCK_PROPS]) ShowWindow(s_props_win);
     }
     return 1;

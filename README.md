@@ -23,17 +23,20 @@ for 27% of the folder’s data bytes and 11% of its resource bytes.
 
 On macOS install Git, Make, host C and C++ compilers, Python 3.10 or later,
 hfsutils and Docker with linux/amd64 support. Start Docker. From the root
-of an Apps checkout, fetch the [pinned Retro68 compiler](tools/retro68.lock)
+of an Apps checkout, build the [pinned Retro68 fork](tools/retro68.lock)
 and check the host.
 
 ```sh
-docker pull --platform linux/amd64 "$(cat tools/retro68.lock)"
+make toolchain
 make doctor
 make test
 ```
 
-The first pull needs network access. Compilation runs with container
-networking disabled. Standard builds need no SheepLab tree, host share,
+The first toolchain build needs network access and can take several hours.
+It builds the [Retro68 fork](https://github.com/khawkins98/Retro68) locally
+with its pinned Multiversal submodule. The tag in the lock names a source
+commit. Subsequent runs reuse a local linux/amd64 image with matching source
+and revision labels. Application builds run with container networking disabled. Standard builds need no SheepLab tree, host share,
 CodeWarrior or artwork checkout. If Docker is down, you can still run
 `make test` with the host tools or [verify a received build](#verify-and-develop).
 Start Docker and repeat the checks before compiling. Stop on any build

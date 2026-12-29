@@ -191,12 +191,12 @@ static OSErr importFile(FSSpec *f,int compare){
  free(tree);return e;
 }
 static void pickSnapshot(int compare){
- LabOptions options={0};LabReply reply={0};FSSpec file;GrafPtr port;
- OSErr e=NavGetDefaultDialogOptions(&options.api);
+ NavDialogOptions options={0};LabReply reply={0};FSSpec file;GrafPtr port;
+ OSErr e=NavGetDefaultDialogOptions(&options);
  if(!e){
-  options.api.dialogOptionFlags&=~(1UL<<7);
-  LabPString(options.api.windowTitle,compare?"Compare current scan with snapshot":"Open disk snapshot");
-  GetPort(&port);e=NavGetFile(NULL,&reply.api,&options.api,NULL,NULL,NULL,NULL,NULL);SetPort(port);
+  options.dialogOptionFlags&=~kNavAllowMultipleFiles;
+  LabPString(options.windowTitle,compare?"Compare current scan with snapshot":"Open disk snapshot");
+  GetPort(&port);e=NavGetFile(NULL,&reply.api,&options,NULL,NULL,NULL,NULL,NULL);SetPort(port);
   if(!e){e=reply.api.validRecord?LabSelection(&reply,&file):userCanceledErr;NavDisposeReply(&reply.api);}
  }
  if(!e)e=importFile(&file,compare);

@@ -293,23 +293,12 @@ int sp_huesat_encode_preview_json(const SpHueSatModel *m, char *out, size_t cap)
 #include "LabSave.h"
 #include "Platinum.h"
 
-extern pascal LONGINT CreateNewWindow(UInt32 windowClass, UInt32 attributes,
-                                      const Rect *contentBounds, WindowPtr *outWindow);
-extern pascal LONGINT SetThemeWindowBackground(WindowPtr inWindow, short inBrush,
-                                               Boolean inUpdate);
-extern pascal LONGINT SetThemeBackground(short inBrush, short inDepth,
-                                         Boolean inColorDev);
-extern pascal LONGINT GetThemeBrushAsColor(short inBrush, short inDepth,
-                                           Boolean inColorDev, RGBColor *outColor);
-extern pascal OSErr   SetControlData(ControlHandle inControl, short inPart,
-                                     ResType inTagName, LONGINT inSize, const void *inData);
-
 static void theme_bg_apply(void)
 {
     RGBColor tc;
     ForeColor(blackColor);
-    if (SetThemeBackground(1 /* kThemeBrushDialogBackgroundActive */, 32, true) != 0) {
-        if (GetThemeBrushAsColor(1, 32, true, &tc) == 0) {
+    if (SetThemeBackground(kThemeBrushDialogBackgroundActive, 32, true) != 0) {
+        if (GetThemeBrushAsColor(kThemeBrushDialogBackgroundActive, 32, true, &tc) == 0) {
             RGBBackColor(&tc);
         } else {
             tc.red = tc.green = tc.blue = 0xDDDDu;
@@ -543,7 +532,7 @@ int sp_huesat_run_modal(SpHueSatModel *m, SpAppState *st,
     }
     LabPString(t, "Hue/Saturation");
     SetWTitle(ui.win, t);
-    (void)SetThemeWindowBackground(ui.win, 1, true);
+    (void)SetThemeWindowBackground(ui.win, kThemeBrushDialogBackgroundActive, true);
     SetPort(ui.win);
     SetRect(&win_b, 0, 0, SP_HUESAT_DLG_W, SP_HUESAT_DLG_H);
 
@@ -559,7 +548,7 @@ int sp_huesat_run_modal(SpHueSatModel *m, SpAppState *st,
     ui.ch_popup = NewControl(ui.win, &r, (ConstStr255Param)"\000", true,
                              0, kHsMenuId, 0, SP_CTRL_POPUP_BUTTON, 1);
     if (ui.ch_popup && ui.ch_menu) {
-        (void)SetControlData(ui.ch_popup, 0, kHsPopupTag, sizeof(MenuHandle), &ui.ch_menu);
+        (void)SetControlData(ui.ch_popup, 0, kHsPopupTag, sizeof(MenuHandle), (Ptr)&ui.ch_menu);
         SetControlMaximum(ui.ch_popup, SP_HUESAT_CHANNEL_COUNT);
         SetControlValue(ui.ch_popup, 1);
     }
@@ -588,7 +577,7 @@ int sp_huesat_run_modal(SpHueSatModel *m, SpAppState *st,
     SetRect(&r, 264, 276, 326, 298);
     ui.btn_ok = NewControl(ui.win, &r, t, true, 0, 0, 1, SP_CTRL_PUSH_BUTTON, 13);
     if (ui.btn_ok) {
-        (void)SetControlData(ui.btn_ok, 0, kHsDefaultTag, sizeof(Boolean), &is_def);
+        (void)SetControlData(ui.btn_ok, 0, kHsDefaultTag, sizeof(Boolean), (Ptr)&is_def);
     }
 
     hs_sync_controls(&ui);

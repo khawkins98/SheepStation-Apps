@@ -11,7 +11,6 @@
 
 /* Explicitly declare proportional scrollbar API omitted from Multiversal headers. */
 extern pascal void SetControlViewSize(ControlHandle theControl, LONGINT viewSize);
-extern pascal LONGINT SetThemeWindowBackground(WindowPtr inWindow, short inBrush, Boolean inUpdate);
 #endif
 
 static const int kZoomTable[10] = {25, 33, 50, 67, 100, 150, 200, 300, 400, 800};
@@ -860,7 +859,7 @@ int sp_docwin_create_mac_stagger(SpDocWindow *dw, const char *title,
     dw->window = NewCWindow(NULL, &r, ptitle, false, 8,
                             (WindowPtr)-1L, true, 0);
     if (!dw->window) return 0;
-    (void)SetThemeWindowBackground(dw->window, 1, true);
+    (void)SetThemeWindowBackground(dw->window, kThemeBrushDialogBackgroundActive, true);
     SetPort(dw->window);
 
     SetRect(&vr, dw->win_w - SP_DOCWIN_BAR_PX, -1, dw->win_w + 1, dw->win_h - SP_DOCWIN_BAR_PX + 1);

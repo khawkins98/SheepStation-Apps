@@ -46,7 +46,7 @@ static void measureFork(int y,char *name,unsigned long rgb,Bytes amount,Bytes ba
   boxFill(11,y+7,w?w:1,9,rgb);
  }
  font(10,0,ink);
- if(TextWidth(value,0,strlen(value))>right-10)decimal(amount,value);
+ if(TextWidth(value,0,strlen(value))>right-10)snprintf(value,sizeof value,"%llu",(unsigned long long)(amount));
  alignRight(right,y+31,value);
 }
 
@@ -85,7 +85,7 @@ static void paintPalette(void){
  label((width-TextWidth(caption,0,strlen(caption)))/2,168,caption);
  char value[40];format(sum,value);
  font(12,bold,ink);
- if(TextWidth(value,0,strlen(value))>width-20){font(10,0,ink);decimal(sum,value);}
+ if(TextWidth(value,0,strlen(value))>width-20){font(10,0,ink);snprintf(value,sizeof value,"%llu",(unsigned long long)(sum));}
  label((width-TextWidth(value,0,strlen(value)))/2,187,value);
  boxFill(0,197,width,20,FamilyMist);
  font(10,bold,ink);label(10,211,"Share of each fork");

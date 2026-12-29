@@ -151,13 +151,13 @@ static int loadFile(FSSpec *file,int index){
  current=selectedTrack=index;analyze();return 1;
 }
 static void openWav(void){
- LabOptions opts={0};LabReply reply={0};FSSpec file;GrafPtr port;
+ NavDialogOptions opts={0};LabReply reply={0};FSSpec file;GrafPtr port;
  pauseClip();
- OSErr e=NavGetDefaultDialogOptions(&opts.api);
+ OSErr e=NavGetDefaultDialogOptions(&opts);
  if(!e){
-  LabPString(opts.api.windowTitle,"Add a WAV to the playlist");
+  LabPString(opts.windowTitle,"Add a WAV to the playlist");
   GetPort(&port);
-  e=NavGetFile(NULL,&reply.api,&opts.api,NULL,NULL,NULL,NULL,NULL);SetPort(port);
+  e=NavGetFile(NULL,&reply.api,&opts,NULL,NULL,NULL,NULL,NULL);SetPort(port);
   if(!e){
    e=reply.api.validRecord?LabSelection(&reply,&file):userCanceledErr;
    NavDisposeReply(&reply.api);

@@ -1,51 +1,52 @@
 #pragma once
-/* Classic PPC Drag.h calls missing from Multiversal. Resolve DragLib like
-   URLClient so a missing extension cannot keep the editor from launching. */
-typedef OSErr (*InstallDropProc)(UniversalProcPtr,WindowPtr,void *);
-typedef OSErr (*RemoveDropProc)(UniversalProcPtr,WindowPtr);
+/* Use generated Drag Manager types with optional DragLib loading, so a
+   missing extension cannot keep the editor from launching. */
 static struct {
  ConnectionID connection;
- InstallDropProc installTrack,installReceive;
- RemoveDropProc removeTrack,removeReceive;
- OSErr (*count)(void *,unsigned short *);
- OSErr (*item)(void *,unsigned short,unsigned long *);
- OSErr (*size)(void *,unsigned long,OSType,LONGINT *);
- OSErr (*data)(void *,unsigned long,OSType,void *,LONGINT *,unsigned long);
- OSErr (*mouse)(void *,Point *,Point *);
- OSErr (*show)(void *,RgnHandle,Boolean);
- OSErr (*hide)(void *);
+ __typeof__(&InstallTrackingHandler) installTrack;
+ __typeof__(&InstallReceiveHandler) installReceive;
+ __typeof__(&RemoveTrackingHandler) removeTrack;
+ __typeof__(&RemoveReceiveHandler) removeReceive;
+ __typeof__(&CountDragItems) count;
+ __typeof__(&GetDragItemReferenceNumber) item;
+ __typeof__(&GetFlavorDataSize) size;
+ __typeof__(&GetFlavorData) data;
+ __typeof__(&GetDragMouse) mouse;
+ __typeof__(&ShowDragHilite) show;
+ __typeof__(&HideDragHilite) hide;
  WindowPtr window;
- UniversalProcPtr track,receive;
+ DragTrackingHandlerUPP track;
+ DragReceiveHandlerUPP receive;
  RgnHandle region;
  int ready,eligible,tracking;
- void *highlight;
+ DragRef highlight;
 } drops;
 static int receivingDrop;
 
-enum {DropEnter=2,DropInside=3,DropLeave=4,DropExit=5,DropRejected=-1857};
+enum {DropEnter=kDragTrackingEnterWindow,DropInside=kDragTrackingInWindow,
+      DropLeave=kDragTrackingLeaveWindow,DropExit=kDragTrackingLeaveHandler,
+      DropRejected=dragNotAcceptedErr};
 
-/* HFSFlavor is two OSTypes, Finder flags and a word-aligned FSSpec.
-   Read the exact wire length even when the compiler pads a struct. */
-_Static_assert(sizeof(OSType)==4&&sizeof(FSSpec)==70,"Classic HFS flavor layout");
-static int textItem(void *drag,FSSpec *file){
- unsigned short count=0,flags;
+/* Read one complete generated HFS flavor before inspecting its file. */
+_Static_assert(sizeof(HFSFlavor)==80,"Classic HFS flavor layout");
+static int textItem(DragRef drag,FSSpec *file){
+ unsigned short count=0;
  unsigned long item;
- unsigned char bytes[10+sizeof *file];
+ HFSFlavor flavor;
  LONGINT size=0;
- OSType type;
  CInfoPBRec pb;
  if(drops.count(drag,&count)||count!=1||drops.item(drag,1,&item)||
-    drops.size(drag,item,'hfs ',&size)||size!=sizeof bytes||
-    drops.data(drag,item,'hfs ',bytes,&size,0)||size!=sizeof bytes)return 0;
- memcpy(&type,bytes,4);memcpy(&flags,bytes+8,2);memcpy(file,bytes+10,sizeof *file);
- if(type!='TEXT'||(flags&0x8000)||!file->name[0]||file->name[0]>63||
+    drops.size(drag,item,flavorTypeHFS,&size)||size!=sizeof flavor||
+    drops.data(drag,item,flavorTypeHFS,&flavor,&size,0)||size!=sizeof flavor)return 0;
+ *file=flavor.fileSpec;
+ if(flavor.fileType!='TEXT'||(flavor.fdFlags&0x8000)||!file->name[0]||file->name[0]>63||
     memchr(file->name+1,':',file->name[0])||memchr(file->name+1,0,file->name[0]))return 0;
  if(fileInfo(file,&pb)||is_directory(&pb))return 0;
  return pb.hFileInfo.ioFlFndrInfo.fdType=='TEXT'&&
         !(pb.hFileInfo.ioFlFndrInfo.fdFlags&0x8000)&&
         pb.hFileInfo.ioFlLgLen>=0&&pb.hFileInfo.ioFlLgLen<=DocCap;
 }
-static int overText(void *drag){
+static int overText(DragRef drag){
  Point p,pinned;
  if(drops.mouse(drag,&p,&pinned))return 0;
  GlobalToLocal(&p);return PtInRect(p,&view);
@@ -55,7 +56,7 @@ static void clearHighlight(void){
   drops.hide(drops.highlight);drops.highlight=NULL;
  }
 }
-static pascal OSErr trackText(short phase,WindowPtr w,void *context,void *drag){
+static pascal OSErr trackText(DragTrackingMessage phase,WindowPtr w,void *context,DragRef drag){
  (void)context;
  if(!drops.ready||receivingDrop||drops.tracking)return noErr;
  drops.tracking=1;
@@ -73,7 +74,7 @@ static pascal OSErr trackText(short phase,WindowPtr w,void *context,void *drag){
  }
  SetPort(old);drops.tracking=0;return noErr;
 }
-static pascal OSErr receiveText(WindowPtr w,void *context,void *drag){
+static pascal OSErr receiveText(WindowPtr w,void *context,DragRef drag){
  (void)context;
  if(!drops.ready||w!=drops.window||receivingDrop||drops.tracking||!doc)return DropRejected;
  GrafPtr old;GetPort(&old);SetPort(w);
@@ -96,10 +97,10 @@ static void endDrops(void){
   GrafPtr old;GetPort(&old);SetPort(drops.window);clearHighlight();SetPort(old);
  }
  if(drops.track&&!drops.removeTrack(drops.track,drops.window)){
-  DisposeRoutineDescriptor(drops.track);drops.track=NULL;
+  DisposeDragTrackingHandlerUPP(drops.track);drops.track=NULL;
  }
  if(drops.receive&&!drops.removeReceive(drops.receive,drops.window)){
-  DisposeRoutineDescriptor(drops.receive);drops.receive=NULL;
+  DisposeDragReceiveHandlerUPP(drops.receive);drops.receive=NULL;
  }
  if(drops.region){DisposeRgn(drops.region);drops.region=NULL;}
  if(!drops.track&&!drops.receive&&drops.connection)CloseConnection(&drops.connection);
@@ -121,15 +122,14 @@ static int beginDrops(void){
  #undef BIND
  drops.region=NewRgn();if(!drops.region)goto failed;
  RectRgn(drops.region,&view);
- /* Pascal OSErr (SInt16, window, refCon, drag), then three pointers. */
- UniversalProcPtr proc=NewRoutineDescriptor((ProcPtr)trackText,0x3fa0,GetCurrentArchitecture());
- if(!proc)goto failed;
- if(drops.installTrack(proc,drops.window,NULL)){DisposeRoutineDescriptor(proc);goto failed;}
- drops.track=proc;
- proc=NewRoutineDescriptor((ProcPtr)receiveText,uppAEEventHandlerProcInfo,GetCurrentArchitecture());
- if(!proc)goto failed;
- if(drops.installReceive(proc,drops.window,NULL)){DisposeRoutineDescriptor(proc);goto failed;}
- drops.receive=proc;drops.ready=1;return 1;
+ DragTrackingHandlerUPP track=NewDragTrackingHandlerUPP(trackText);
+ if(!track)goto failed;
+ if(drops.installTrack(track,drops.window,NULL)){DisposeDragTrackingHandlerUPP(track);goto failed;}
+ drops.track=track;
+ DragReceiveHandlerUPP receive=NewDragReceiveHandlerUPP(receiveText);
+ if(!receive)goto failed;
+ if(drops.installReceive(receive,drops.window,NULL)){DisposeDragReceiveHandlerUPP(receive);goto failed;}
+ drops.receive=receive;drops.ready=1;return 1;
 failed:
  endDrops();return 0;
 }
