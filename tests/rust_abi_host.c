@@ -3,6 +3,9 @@
  * Host unit & differential ABI test driver for kit/SheepKit/RustAbi.h and
  * examples/SheepKitRust (plus pure-C oracle-only mode for Rust-free make test).
  */
+#ifndef _POSIX_C_SOURCE
+#define _POSIX_C_SOURCE 200112L
+#endif
 #define SHEEP_ABI_HOST_TEST 1
 
 #include "RustAbi.h"
