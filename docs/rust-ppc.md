@@ -187,3 +187,10 @@ python3 -B tests/rust_abi_forks.py
 This builds `SheepKitRust` (`SkR1`, interactive `640x480` `LabKit` UI) and
 `RustAbiProbe` (`RaP1`, headless `TestOut:rust_abi_report.txt` + nonce-matched
 `[SHEEPSTATION-TESTBENCH]` probe) under `out/rust-abi/`.
+
+## Batch image converter (`#49`)
+
+See [Batch image converter](batch-image-converter.md) for `apps/SheepBatchImage/`
+(`make batch-image-rust`, `make test-batch-image`), which pairs a `core`-only
+(`-Zbuild-std=core`) `#![no_std]` filter with `SheepKit` file-ownership checks
+and optional `MPLibrary` tile workers.

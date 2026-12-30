@@ -19,6 +19,7 @@ and even code. Two files with the same sizes can still differ.
 | Listen to a clip or run a show | [WaveDeck](#wavedeck) for one track at a time, [CueSheet](#cuesheet) for a sequence with notes |
 | Run a compiled AppleScript | [ScriptDeck](#scriptdeck) |
 | Practice recovering an interrupted installation | [TimeCapsule](#timecapsule) |
+| Batch-filter 24-bit BMP images (opt-in Rust PPC) | [SheepBatchImage](batch-image-converter.md) |
 
 **Before upgrading or rolling back**, close the apps and move working
 files outside Installed. The manager rotates entire application folders.

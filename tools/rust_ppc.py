@@ -75,6 +75,7 @@ class RustPreset:
     cmake_flag: str
     apps: tuple[AppSpec, ...]
     abi_sources: tuple[str, ...]
+    build_std: tuple[str, ...] = ("core", "alloc")
 
 
 PRESETS: dict[str, RustPreset] = {
@@ -105,6 +106,18 @@ PRESETS: dict[str, RustPreset] = {
             "examples/SheepKitRust/src/lib.rs",
             "examples/SheepKitRust/src/layout.rs",
         ),
+    ),
+    "batch-image-rust": RustPreset(
+        key="batch-image-rust",
+        crate_rel="apps/SheepBatchImage/filter",
+        raw_lib_name="libsheep_batch_filter.a",
+        retro_lib_name="libsheep_batch_filter_retro.a",
+        build_rel="build/batch-image-rust",
+        out_rel="out/batch-image-rust",
+        cmake_flag="-DBUILD_BATCH_IMAGE=ON",
+        apps=(AppSpec("SheepBatchImage", b"SbI1", "SheepBatchImage_APPL"),),
+        abi_sources=("apps/SheepBatchImage/filter/src/lib.rs",),
+        build_std=("core",),
     ),
 }
 
@@ -744,7 +757,7 @@ def build_rust_staticlib(
         "--target",
         str(target_path),
         "-Zjson-target-spec",
-        "-Zbuild-std=core,alloc",
+        f"-Zbuild-std={','.join(preset.build_std)}",
         "-Zbuild-std-features=compiler-builtins-mem",
     ]
 

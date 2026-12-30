@@ -33,6 +33,9 @@ test:
 	build/sheep_count_rust_oracle
 	python3 -B tests/rust_abi_forks.py --synthetic
 	python3 -B tests/test_rust_abi_report.py --self-test
+	python3 -B tests/batch_image_forks.py --synthetic
+	cc -std=c11 -Wall -Wextra -Werror -Iapps/SheepBatchImage -Iapps/SheepBatchImage/filter tests/batch_image_c_ref.c -o build/batch_image_c_ref
+	build/batch_image_c_ref
 	cc -std=c11 -Wall -Wextra -Werror -DRUST_ABI_HOST_ORACLE_ONLY -Ikit/SheepKit tests/rust_abi_host.c -o build/rust_abi_host_oracle
 	build/rust_abi_host_oracle
 	python3 tests/volume_icons.py
@@ -202,7 +205,7 @@ edge-test: doctor
 		-DCMAKE_BUILD_TYPE=Release && cmake --build build --parallel 2 --target EdgeTest_APPL'
 	python3 -B tools/warm.py build/edges/EdgeTest.bin
 
-.PHONY: first-app check-rust-ppc-toolchain first-app-rust test-rust-ppc rust-abi test-rust-abi test-rust-abi-negative
+.PHONY: first-app check-rust-ppc-toolchain first-app-rust test-rust-ppc rust-abi test-rust-abi test-rust-abi-negative batch-image-rust test-batch-image
 first-app: doctor
 	@mkdir -p build/first-app
 	docker run --rm --pull=never --platform linux/amd64 --network=none \
@@ -229,6 +232,12 @@ test-rust-abi:
 
 test-rust-abi-negative:
 	python3 -B tests/rust_abi_negative.py
+
+batch-image-rust: doctor check-rust-ppc-toolchain
+	python3 -B tools/rust_ppc.py --build --preset batch-image-rust
+
+test-batch-image:
+	python3 -B tests/batch_image_host.py
 
 .PHONY: test-hybrid hybrid-app hybrid-sdk-snapshot
 test-hybrid:
