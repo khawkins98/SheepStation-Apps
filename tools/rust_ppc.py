@@ -1,7 +1,8 @@
-"""Pin check and opt-in build driver for the native Rust PowerPC starter (Apps #47)."""
+"""Pin check, FFI ABI signature guard, and opt-in build driver for native Rust PPC apps."""
 from __future__ import annotations
 
 import argparse
+from dataclasses import dataclass
 import hashlib
 import json
 import os
@@ -31,6 +32,82 @@ REQUIRED_LOCK_KEYS = (
     "retro68_lock",
 )
 
+ALLOWED_FFI_SCALARS = frozenset({
+    "()",
+    "!",
+    "bool",
+    "u8",
+    "i8",
+    "u16",
+    "i16",
+    "u32",
+    "i32",
+    "u64",
+    "i64",
+    "usize",
+    "isize",
+    "f32",
+    "f64",
+    "c_void",
+    "core::ffi::c_void",
+})
+
+
+class AbiSignatureError(ValueError):
+    """Raised when a public extern \"C\" item or callback uses a by-value aggregate."""
+
+
+@dataclass(frozen=True)
+class AppSpec:
+    name: str
+    creator: bytes
+    cmake_target: str
+
+
+@dataclass(frozen=True)
+class RustPreset:
+    key: str
+    crate_rel: str
+    raw_lib_name: str
+    retro_lib_name: str
+    build_rel: str
+    out_rel: str
+    cmake_flag: str
+    apps: tuple[AppSpec, ...]
+    abi_sources: tuple[str, ...]
+
+
+PRESETS: dict[str, RustPreset] = {
+    "first-app-rust": RustPreset(
+        key="first-app-rust",
+        crate_rel="examples/SheepCountRust",
+        raw_lib_name="libsheep_count_rust.a",
+        retro_lib_name="libsheep_count_rust_retro.a",
+        build_rel="build/first-app-rust",
+        out_rel="out/first-app-rust",
+        cmake_flag="-DBUILD_FIRST_APP_RUST=ON",
+        apps=(AppSpec("SheepCountRust", b"ScR1", "SheepCountRust_APPL"),),
+        abi_sources=("examples/SheepCountRust/src/lib.rs",),
+    ),
+    "rust-abi": RustPreset(
+        key="rust-abi",
+        crate_rel="examples/SheepKitRust",
+        raw_lib_name="libsheep_kit_rust.a",
+        retro_lib_name="libsheep_kit_rust_retro.a",
+        build_rel="build/rust-abi",
+        out_rel="out/rust-abi",
+        cmake_flag="-DBUILD_RUST_ABI=ON",
+        apps=(
+            AppSpec("SheepKitRust", b"SkR1", "SheepKitRust_APPL"),
+            AppSpec("RustAbiProbe", b"RaP1", "RustAbiProbe_APPL"),
+        ),
+        abi_sources=(
+            "examples/SheepKitRust/src/lib.rs",
+            "examples/SheepKitRust/src/layout.rs",
+        ),
+    ),
+}
+
 
 def sha256_bytes(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
@@ -45,6 +122,394 @@ def sha256_file(path: Path) -> str:
                 break
             h.update(chunk)
     return h.hexdigest()
+
+
+def _strip_comments_and_strings(src: str) -> str:
+    out: list[str] = []
+    i = 0
+    n = len(src)
+    in_line_comment = False
+    block_depth = 0
+    while i < n:
+        ch = src[i]
+        nxt = src[i + 1] if i + 1 < n else ""
+        if in_line_comment:
+            if ch == "\n":
+                in_line_comment = False
+                out.append("\n")
+            i += 1
+            continue
+        if block_depth > 0:
+            if ch == "/" and nxt == "*":
+                block_depth += 1
+                i += 2
+                continue
+            if ch == "*" and nxt == "/":
+                block_depth -= 1
+                i += 2
+                continue
+            if ch == "\n":
+                out.append("\n")
+            i += 1
+            continue
+        if ch == "/" and nxt == "/":
+            in_line_comment = True
+            i += 2
+            continue
+        if ch == "/" and nxt == "*":
+            block_depth = 1
+            i += 2
+            continue
+        if ch == '"':
+            if src[i : i + 3] == '"C"':
+                out.append('"C"')
+                i += 3
+                continue
+            out.append('"')
+            i += 1
+            while i < n:
+                if src[i] == "\\":
+                    i += 2
+                    continue
+                if src[i] == '"':
+                    out.append('"')
+                    i += 1
+                    break
+                i += 1
+            continue
+        if ch == "b" and nxt == '"':
+            out.append('"')
+            i += 2
+            while i < n:
+                if src[i] == "\\":
+                    i += 2
+                    continue
+                if src[i] == '"':
+                    out.append('"')
+                    i += 1
+                    break
+                i += 1
+            continue
+        out.append(ch)
+        i += 1
+    return "".join(out)
+
+
+def _strip_cfg_test_blocks(src: str) -> str:
+    out: list[str] = []
+    i = 0
+    n = len(src)
+    marker = "#[cfg(test)]"
+    while i < n:
+        if src.startswith(marker, i):
+            j = i + len(marker)
+            while j < n and src[j].isspace():
+                j += 1
+            brace = src.find("{", j)
+            semi = src.find(";", j)
+            if brace != -1 and (semi == -1 or brace < semi):
+                depth = 1
+                k = brace + 1
+                while k < n and depth > 0:
+                    if src[k] == "{":
+                        depth += 1
+                    elif src[k] == "}":
+                        depth -= 1
+                    k += 1
+                out.append(" ")
+                i = k
+                continue
+        out.append(src[i])
+        i += 1
+    return "".join(out)
+
+
+def _matching_close(text: str, open_idx: int, open_ch: str, close_ch: str) -> int:
+    depth = 0
+    angle_depth = 0
+    i = open_idx
+    n = len(text)
+    while i < n:
+        c = text[i]
+        if c == "<":
+            angle_depth += 1
+        elif c == ">" and (i == 0 or text[i - 1] != "-"):
+            if angle_depth > 0:
+                angle_depth -= 1
+        elif c == open_ch:
+            depth += 1
+        elif c == close_ch:
+            depth -= 1
+            if depth == 0:
+                return i
+        i += 1
+    raise AbiSignatureError(f"Unbalanced {open_ch!r} while parsing Rust ABI signature")
+
+
+def _split_top_level(text: str, sep: str = ",") -> list[str]:
+    parts: list[str] = []
+    buf: list[str] = []
+    p_depth = 0
+    b_depth = 0
+    a_depth = 0
+    i = 0
+    n = len(text)
+    while i < n:
+        c = text[i]
+        if c == "(":
+            p_depth += 1
+        elif c == ")":
+            p_depth -= 1
+        elif c == "[":
+            b_depth += 1
+        elif c == "]":
+            b_depth -= 1
+        elif c == "<":
+            a_depth += 1
+        elif c == ">" and (i == 0 or text[i - 1] != "-"):
+            if a_depth > 0:
+                a_depth -= 1
+        if c == sep and p_depth == 0 and b_depth == 0 and a_depth == 0:
+            item = "".join(buf).strip()
+            if item:
+                parts.append(item)
+            buf.clear()
+        else:
+            buf.append(c)
+        i += 1
+    tail = "".join(buf).strip()
+    if tail:
+        parts.append(tail)
+    return parts
+
+
+def _normalize_ws(text: str) -> str:
+    return " ".join(text.split())
+
+
+def _unwrap_option(ty: str) -> str | None:
+    norm = _normalize_ws(ty)
+    for prefix in ("Option<", "core::option::Option<"):
+        if norm.startswith(prefix) and norm.endswith(">"):
+            return norm[len(prefix) : -1].strip().rstrip(",").strip()
+    return None
+
+
+def _validate_ffi_type(
+    ty: str,
+    *,
+    role: str,
+    context: str,
+    aliases: dict[str, str],
+    checked_aliases: set[str],
+    source_label: str,
+) -> None:
+    norm = _normalize_ws(ty)
+    if not norm:
+        return
+    if norm in ALLOWED_FFI_SCALARS:
+        return
+    if norm.startswith("*const ") or norm.startswith("*mut "):
+        return
+    inner_opt = _unwrap_option(norm)
+    if inner_opt is not None:
+        _validate_ffi_type(
+            inner_opt,
+            role=role,
+            context=context,
+            aliases=aliases,
+            checked_aliases=checked_aliases,
+            source_label=source_label,
+        )
+        return
+    cb_match = re.match(r"^(?:unsafe\s+)?extern\s+\"C\"\s+fn\s*\(", norm)
+    if cb_match:
+        open_idx = norm.index("(", cb_match.start())
+        close_idx = _matching_close(norm, open_idx, "(", ")")
+        params_str = norm[open_idx + 1 : close_idx]
+        tail = norm[close_idx + 1 :].strip()
+        ret_str = tail[2:].strip() if tail.startswith("->") else ""
+        _validate_fn_parts(
+            params_str,
+            ret_str,
+            fn_name=f"callback in {context}",
+            is_callback=True,
+            aliases=aliases,
+            checked_aliases=checked_aliases,
+            source_label=source_label,
+        )
+        return
+    if norm in aliases:
+        if norm not in checked_aliases:
+            checked_aliases.add(norm)
+            _validate_ffi_type(
+                aliases[norm],
+                role="callback",
+                context=f"type {norm}",
+                aliases=aliases,
+                checked_aliases=checked_aliases,
+                source_label=source_label,
+            )
+        return
+
+    kind_word = role
+    raise AbiSignatureError(
+        f"{source_label}: {context} uses disallowed {kind_word} type {norm!r}; "
+        "pass scalars or explicit pointers (*const/*mut) across extern \"C\""
+    )
+
+
+def _validate_fn_parts(
+    params_str: str,
+    ret_str: str,
+    *,
+    fn_name: str,
+    is_callback: bool,
+    aliases: dict[str, str],
+    checked_aliases: set[str],
+    source_label: str,
+) -> None:
+    role_arg = "callback argument" if is_callback else "by-value aggregate argument"
+    role_ret = "callback return" if is_callback else "by-value aggregate return"
+    for param in _split_top_level(params_str, ","):
+        if param in ("...", "self", "&self", "&mut self"):
+            continue
+        if ":" in param:
+            _, p_ty = param.split(":", 1)
+        else:
+            p_ty = param
+        _validate_ffi_type(
+            p_ty.strip(),
+            role=role_arg,
+            context=fn_name,
+            aliases=aliases,
+            checked_aliases=checked_aliases,
+            source_label=source_label,
+        )
+    if ret_str:
+        _validate_ffi_type(
+            ret_str,
+            role=role_ret,
+            context=fn_name,
+            aliases=aliases,
+            checked_aliases=checked_aliases,
+            source_label=source_label,
+        )
+
+
+def _parse_fn_sig_at(text: str, fn_kw_end: int) -> tuple[str, str, str, int]:
+    """Parse `<name>(<params>) [-> <ret>]` stopping before `{` or `;` at depth 0."""
+    i = fn_kw_end
+    n = len(text)
+    while i < n and text[i].isspace():
+        i += 1
+    name_start = i
+    while i < n and (text[i].isalnum() or text[i] == "_"):
+        i += 1
+    fn_name = text[name_start:i] or "<anonymous>"
+    while i < n and text[i].isspace():
+        i += 1
+    if i >= n or text[i] != "(":
+        raise AbiSignatureError(f"Expected '(' after extern \"C\" fn {fn_name}")
+    close_idx = _matching_close(text, i, "(", ")")
+    params_str = text[i + 1 : close_idx]
+    j = close_idx + 1
+    p_depth = 0
+    a_depth = 0
+    while j < n:
+        c = text[j]
+        if c == "(":
+            p_depth += 1
+        elif c == ")":
+            p_depth -= 1
+        elif c == "<":
+            a_depth += 1
+        elif c == ">" and (j == 0 or text[j - 1] != "-"):
+            if a_depth > 0:
+                a_depth -= 1
+        elif p_depth == 0 and a_depth == 0 and c in ("{", ";"):
+            break
+        j += 1
+    tail = text[close_idx + 1 : j].strip()
+    ret_str = ""
+    if tail.startswith("->"):
+        ret_str = tail[2:].strip()
+        where_idx = re.search(r"\bwhere\b", ret_str)
+        if where_idx:
+            ret_str = ret_str[: where_idx.start()].strip()
+    return fn_name, params_str, ret_str, j
+
+
+def verify_rust_abi_surface(paths: list[Path], *, root: Path = ROOT) -> list[str]:
+    """Enforce scalar/pointer-only extern \"C\" signatures across Rust source files."""
+    checked_symbols: list[str] = []
+    aliases: dict[str, str] = {}
+    cleaned_sources: list[tuple[str, str]] = []
+
+    for path in paths:
+        raw = path.read_text(encoding="utf-8")
+        cleaned = _strip_cfg_test_blocks(_strip_comments_and_strings(raw))
+        try:
+            label = path.resolve().relative_to(root.resolve()).as_posix()
+        except ValueError:
+            label = str(path)
+        cleaned_sources.append((label, cleaned))
+        for m in re.finditer(r"\btype\s+([A-Za-z_][A-Za-z0-9_]*)\s*=\s*([^;]+);", cleaned):
+            t_name, t_rhs = m.group(1), _normalize_ws(m.group(2))
+            if 'extern "C"' in t_rhs:
+                aliases[t_name] = t_rhs
+
+    checked_aliases: set[str] = set()
+    for label, cleaned in cleaned_sources:
+        for t_name, t_rhs in aliases.items():
+            if t_name not in checked_aliases:
+                checked_aliases.add(t_name)
+                _validate_ffi_type(
+                    t_rhs,
+                    role="callback",
+                    context=f"type {t_name}",
+                    aliases=aliases,
+                    checked_aliases=checked_aliases,
+                    source_label=label,
+                )
+
+        for m in re.finditer(r'\bextern\s+"C"\s+fn\b', cleaned):
+            # Skip callback type positions inside `= ...` or `: ...` (validated by type check).
+            prefix = cleaned[max(0, m.start() - 32) : m.start()].rstrip()
+            if prefix.endswith((":", "<", "=", ",")) or re.search(
+                r"(?::|<|=|,)\s*unsafe\s*$", prefix
+            ):
+                continue
+            fn_name, params_str, ret_str, _ = _parse_fn_sig_at(cleaned, m.end())
+            _validate_fn_parts(
+                params_str,
+                ret_str,
+                fn_name=f"extern \"C\" fn {fn_name}",
+                is_callback=False,
+                aliases=aliases,
+                checked_aliases=checked_aliases,
+                source_label=label,
+            )
+            checked_symbols.append(f"{label}:{fn_name}")
+
+        for m in re.finditer(r'\bextern\s+"C"\s*\{', cleaned):
+            open_idx = m.end() - 1
+            close_idx = _matching_close(cleaned, open_idx, "{", "}")
+            block = cleaned[open_idx + 1 : close_idx]
+            for fm in re.finditer(r"\bfn\b", block):
+                fn_name, params_str, ret_str, _ = _parse_fn_sig_at(block, fm.end())
+                _validate_fn_parts(
+                    params_str,
+                    ret_str,
+                    fn_name=f"extern \"C\" block fn {fn_name}",
+                    is_callback=False,
+                    aliases=aliases,
+                    checked_aliases=checked_aliases,
+                    source_label=label,
+                )
+                checked_symbols.append(f"{label}:{fn_name}")
+
+    return checked_symbols
 
 
 def load_lock(path: Path = LOCK_PATH) -> dict[str, str]:
@@ -234,8 +699,13 @@ def build_rust_staticlib(
     rust_info: dict[str, str],
     target_path: Path,
     build_root: Path = BUILD_ROOT,
+    *,
+    preset: RustPreset = PRESETS["first-app-rust"],
 ) -> dict[str, object]:
-    crate_dir = root / "examples" / "SheepCountRust"
+    abi_paths = [root / rel for rel in preset.abi_sources]
+    checked_symbols = verify_rust_abi_surface(abi_paths, root=root)
+
+    crate_dir = root / preset.crate_rel
     manifest = crate_dir / "Cargo.toml"
     cargo_target_dir = build_root / "rust-target"
     cargo_home = Path(os.environ.get("CARGO_HOME", Path.home() / ".cargo")).resolve()
@@ -287,7 +757,7 @@ def build_rust_staticlib(
         subprocess.run(base_cmd, env=env, cwd=root, check=True)
 
     target_stem = target_path.stem
-    raw_archive = cargo_target_dir / target_stem / "release" / "libsheep_count_rust.a"
+    raw_archive = cargo_target_dir / target_stem / "release" / preset.raw_lib_name
     if not raw_archive.is_file():
         raise FileNotFoundError(f"Expected Rust staticlib missing: {raw_archive}")
 
@@ -295,6 +765,7 @@ def build_rust_staticlib(
         "raw_archive": raw_archive,
         "raw_archive_sha256": sha256_file(raw_archive),
         "path_remapping": remaps,
+        "abi_checked_symbols": checked_symbols,
     }
 
 
@@ -303,6 +774,8 @@ def repack_and_link_retro68(
     retro_info: dict[str, object],
     raw_archive: Path,
     build_root: Path = BUILD_ROOT,
+    *,
+    preset: RustPreset = PRESETS["first-app-rust"],
 ) -> dict[str, object]:
     build_root.mkdir(parents=True, exist_ok=True)
     resolved_root = root.resolve()
@@ -311,6 +784,7 @@ def repack_and_link_retro68(
     rel_raw = raw_archive.resolve().relative_to(resolved_root).as_posix()
     image = str(retro_info["image"])
 
+    cmake_targets = " ".join(app.cmake_target for app in preset.apps)
     docker_user = os.environ.get("DOCKER_USER", "").split()
     cmd = [
         "docker",
@@ -336,37 +810,51 @@ def repack_and_link_retro68(
             'bin=/Retro68-build/toolchain/bin; '
             'dups=$(/usr/bin/ar t "/src/$2" | sed "s|.*/||" | sort | uniq -d); '
             'if [ -n "$dups" ]; then echo "Duplicate archive member basename: $dups" >&2; exit 1; fi; '
-            'rm -rf "$1/rust-objs" "$1/libsheep_count_rust_retro.a"; '
+            'rm -rf "$1/rust-objs" "$1/$3"; '
             'mkdir -p "$1/rust-objs"; '
             '(cd "$1/rust-objs" && /usr/bin/ar x "/src/$2"); '
-            '"$bin/powerpc-apple-macos-ar" rcsD "$1/libsheep_count_rust_retro.a" "$1"/rust-objs/*.o; '
-            'cmake -S /src -B "$1/cmake" -DBUILD_FIRST_APP_RUST=ON '
-            '-DRUST_PPC_LIB="/src/$1/libsheep_count_rust_retro.a" '
+            '"$bin/powerpc-apple-macos-ar" rcsD "$1/$3" "$1"/rust-objs/*.o; '
+            'cmake -S /src -B "$1/cmake" "$4" '
+            '-DRUST_PPC_LIB="/src/$1/$3" '
             '-DCMAKE_TOOLCHAIN_FILE=/Retro68-build/toolchain/powerpc-apple-macos/cmake/retroppc.toolchain.cmake '
             '-DCMAKE_BUILD_TYPE=Release; '
-            'cmake --build "$1/cmake" --parallel 2 --target SheepCountRust_APPL'
+            'cmake --build "$1/cmake" --parallel 2 --target ' + cmake_targets
         ),
         "_",
         rel_build,
         rel_raw,
+        preset.retro_lib_name,
+        preset.cmake_flag,
     ]
     subprocess.run(cmd, check=True)
 
-    repacked = build_root / "libsheep_count_rust_retro.a"
-    built_bin = build_root / "cmake" / "SheepCountRust.bin"
-    built_pef = build_root / "cmake" / "SheepCountRust.pef"
-    built_xcoff = build_root / "cmake" / "SheepCountRust.xcoff"
-    for p in (repacked, built_bin, built_pef):
-        if not p.is_file():
-            raise FileNotFoundError(f"Missing Retro68 Rust build artifact: {p}")
+    repacked = build_root / preset.retro_lib_name
+    if not repacked.is_file():
+        raise FileNotFoundError(f"Missing repacked archive: {repacked}")
 
-    out_bin = build_root / "SheepCountRust.bin"
-    shutil.copy2(built_bin, out_bin)
+    artifacts: dict[str, dict[str, object]] = {}
+    for app in preset.apps:
+        built_bin = build_root / "cmake" / f"{app.name}.bin"
+        built_pef = build_root / "cmake" / f"{app.name}.pef"
+        built_xcoff = build_root / "cmake" / f"{app.name}.xcoff"
+        for p in (built_bin, built_pef):
+            if not p.is_file():
+                raise FileNotFoundError(f"Missing Retro68 Rust build artifact: {p}")
+        out_bin = build_root / f"{app.name}.bin"
+        shutil.copy2(built_bin, out_bin)
+        artifacts[app.name] = {
+            "pef_sha256": sha256_file(built_pef),
+            "xcoff_sha256": sha256_file(built_xcoff) if built_xcoff.is_file() else "",
+            "macbinary_path": out_bin,
+        }
+
+    primary = artifacts[preset.apps[0].name]
     return {
         "repacked_archive_sha256": sha256_file(repacked),
-        "pef_sha256": sha256_file(built_pef),
-        "xcoff_sha256": sha256_file(built_xcoff) if built_xcoff.is_file() else "",
-        "macbinary_path": out_bin,
+        "pef_sha256": primary["pef_sha256"],
+        "xcoff_sha256": primary["xcoff_sha256"],
+        "macbinary_path": primary["macbinary_path"],
+        "artifacts": artifacts,
     }
 
 
@@ -393,20 +881,36 @@ def write_build_receipt(
     rust_build: dict[str, object],
     link_build: dict[str, object],
     out_root: Path = OUT_ROOT,
+    *,
+    preset: RustPreset = PRESETS["first-app-rust"],
 ) -> Path:
     sys.path.insert(0, str(root / "tools"))
     from verify import inspect_app
 
-    mb_path = Path(str(link_build["macbinary_path"]))
-    mb_bytes = mb_path.read_bytes()
-    app_meta = inspect_app(mb_bytes, "SheepCountRust", b"ScR1")
-
-    dsk_path = out_root / "SheepCountRust.dsk"
-    dsk_sha = sha256_file(dsk_path) if dsk_path.is_file() else ""
     rev, dirty = _git_metadata(root)
-
     host_triple = rust_info.get("host", "")
-    receipt = {
+    raw_artifacts = link_build.get("artifacts", {})
+    app_receipts: dict[str, dict[str, object]] = {}
+
+    for app in preset.apps:
+        art = raw_artifacts.get(app.name, link_build)
+        mb_path = Path(str(art["macbinary_path"]))
+        mb_bytes = mb_path.read_bytes()
+        app_meta = inspect_app(mb_bytes, app.name, app.creator)
+        dsk_path = out_root / f"{app.name}.dsk"
+        app_receipts[app.name] = {
+            "pef_sha256": art["pef_sha256"],
+            "xcoff_sha256": art["xcoff_sha256"],
+            "macbinary_sha256": sha256_bytes(mb_bytes),
+            "dsk_sha256": sha256_file(dsk_path) if dsk_path.is_file() else "",
+            "application": app_meta,
+        }
+
+    primary_spec = preset.apps[0]
+    primary_rec = app_receipts[primary_spec.name]
+
+    receipt: dict[str, object] = {
+        "preset": preset.key,
         "apps_revision": rev,
         "dirty": dirty,
         "declared_host_os": lock["declared_host_os"],
@@ -424,17 +928,21 @@ def write_build_receipt(
         "target_spec": lock["target_spec"],
         "target_sha256": lock["target_sha256"],
         "path_remapping": rust_build["path_remapping"],
+        "abi_checked_symbols": rust_build.get("abi_checked_symbols", []),
         "retro68_lock": retro_info["image"],
         "retro68_image_id": retro_info["image_id"],
         "retro68_repo_digests": retro_info["repo_digests"],
         "rust_archive_raw_sha256": rust_build["raw_archive_sha256"],
         "rust_archive_retro_sha256": link_build["repacked_archive_sha256"],
-        "pef_sha256": link_build["pef_sha256"],
-        "xcoff_sha256": link_build["xcoff_sha256"],
-        "application": app_meta,
-        "macbinary_sha256": sha256_bytes(mb_bytes),
-        "dsk_sha256": dsk_sha,
+        "pef_sha256": primary_rec["pef_sha256"],
+        "xcoff_sha256": primary_rec["xcoff_sha256"],
+        "application": primary_rec["application"],
+        "macbinary_sha256": primary_rec["macbinary_sha256"],
+        "dsk_sha256": primary_rec["dsk_sha256"],
     }
+    if len(preset.apps) > 1:
+        receipt["applications"] = app_receipts
+
     out_root.mkdir(parents=True, exist_ok=True)
     receipt_path = out_root / "build-receipt.json"
     receipt_path.write_text(json.dumps(receipt, indent=2) + "\n", encoding="utf-8")
@@ -445,7 +953,13 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--check", action="store_true", help="Verify pinned Rust PPC and Retro68 toolchains")
-    mode.add_argument("--build", action="store_true", help="Build SheepCountRust MacBinary")
+    mode.add_argument("--build", action="store_true", help="Build opt-in native Rust PowerPC MacBinary targets")
+    parser.add_argument(
+        "--preset",
+        choices=sorted(PRESETS),
+        default="first-app-rust",
+        help="Build preset (default: first-app-rust)",
+    )
     parser.add_argument(
         "--rust-only",
         action="store_true",
@@ -477,18 +991,39 @@ def main(argv: list[str] | None = None) -> int:
         )
         return 0
 
-    rust_build = build_rust_staticlib(ROOT, lock, rust_info, target_path)
-    link_build = repack_and_link_retro68(
-        ROOT, retro_info, Path(str(rust_build["raw_archive"]))
+    preset = PRESETS[args.preset]
+    build_root = ROOT / preset.build_rel
+    out_root = ROOT / preset.out_rel
+
+    rust_build = build_rust_staticlib(
+        ROOT, lock, rust_info, target_path, build_root, preset=preset
     )
-    print(f"Built {link_build['macbinary_path']} (pef sha256={link_build['pef_sha256']})")
+    link_build = repack_and_link_retro68(
+        ROOT, retro_info, Path(str(rust_build["raw_archive"])), build_root, preset=preset
+    )
+    for app in preset.apps:
+        art = link_build["artifacts"][app.name]
+        print(f"Built {art['macbinary_path']} (pef sha256={art['pef_sha256']})")
     if not args.no_package:
-        subprocess.run(
-            [sys.executable, "-B", str(ROOT / "tools" / "first_app.py"), "--rust"],
-            check=True,
-        )
+        for app in preset.apps:
+            subprocess.run(
+                [
+                    sys.executable,
+                    "-B",
+                    str(ROOT / "tools" / "first_app.py"),
+                    "--app",
+                    app.name,
+                    "--creator",
+                    app.creator.decode("ascii"),
+                    "--build-dir",
+                    preset.build_rel,
+                    "--out-dir",
+                    preset.out_rel,
+                ],
+                check=True,
+            )
         receipt_path = write_build_receipt(
-            ROOT, lock, rust_info, retro_info, rust_build, link_build
+            ROOT, lock, rust_info, retro_info, rust_build, link_build, out_root, preset=preset
         )
         print(f"Wrote {receipt_path}")
     return 0

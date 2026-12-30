@@ -48,33 +48,23 @@ def verify(image, binary, name=NAME, creator=CREATOR):
         raise ValueError("Application Finder metadata or fork mismatch")
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    mode = parser.add_mutually_exclusive_group()
-    mode.add_argument("--harbor-watch", action="store_true")
-    mode.add_argument("--rust", action="store_true")
-    args = parser.parse_args()
-    if args.harbor_watch:
-        name, creator, target = "HarborWatch", b"HbW1", "harbor-watch"
-    elif args.rust:
-        name, creator, target = "SheepCountRust", b"ScR1", "first-app-rust"
-    else:
-        name, creator, target = NAME, CREATOR, "first-app"
-    root = Path(__file__).resolve().parents[1]
-    binary = (root / f"build/{target}/{name}.bin").read_bytes()
-    out = root / f"out/{target}"
+def package_app(root: Path, name: str, creator: bytes, build_rel: str,
+                out_rel: str | None = None, *, bundle: bool = False,
+                icon_source: Path | None = None) -> Path:
+    binary = (root / build_rel / f"{name}.bin").read_bytes()
+    out = root / (out_rel or f"out/{build_rel.removeprefix('build/')}")
     out.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=out) as work:
         # Keep hfsutils' current volume private even during concurrent builds.
         env = dict(os.environ, HOME=work)
         app = Path(work) / f"{name}.bin"
-        prepared = prepare(binary, name, bundle=args.harbor_watch)
+        prepared = prepare(binary, name, bundle=bundle)
         app.write_bytes(prepared)
-        if args.harbor_watch:
+        if bundle and icon_source is not None:
             meta = inspect_app(prepared, name, creator)
             if meta["flags"][0] & 0x21 != 0x20:
                 raise ValueError("Expected kHasBundle set and kHasBeenInited clear")
-            verify_icons(app, root / "apps/HarborWatch/Icons.r")
+            verify_icons(app, icon_source)
         disk = Path(work) / f"{name}.dsk"
         with disk.open("xb") as f:
             f.truncate(4 * 1024 * 1024)
@@ -86,8 +76,48 @@ def main():
         disk.write_bytes(wrap(disk.read_bytes(), f"{name} Demo"))
         image = disk.read_bytes()
         verify(image, prepared, name, creator)
-        disk.replace(out / disk.name)
-        print(f"Verified out/{target}/{name}.dsk SHA-256", sha(image))
+        dest = out / disk.name
+        disk.replace(dest)
+        print(f"Verified {dest.relative_to(root)} SHA-256", sha(image))
+        return dest
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--harbor-watch", action="store_true")
+    mode.add_argument("--rust", action="store_true")
+    mode.add_argument("--app", help="Custom application name inside build/<build-dir>/<APP>.bin")
+    parser.add_argument("--creator", help="4-byte creator code for --app")
+    parser.add_argument("--build-dir", help="Relative build directory for --app (default: build/rust-abi)")
+    parser.add_argument("--out-dir", help="Relative output directory for --app (default: out/rust-abi)")
+    args = parser.parse_args()
+    root = Path(__file__).resolve().parents[1]
+    if args.app:
+        if not args.creator or len(args.creator.encode("ascii")) != 4:
+            raise SystemExit("--app requires a 4-character ASCII --creator")
+        package_app(
+            root,
+            args.app,
+            args.creator.encode("ascii"),
+            args.build_dir or "build/rust-abi",
+            args.out_dir or "out/rust-abi",
+        )
+        return
+    if args.harbor_watch:
+        package_app(
+            root,
+            "HarborWatch",
+            b"HbW1",
+            "build/harbor-watch",
+            "out/harbor-watch",
+            bundle=True,
+            icon_source=root / "apps/HarborWatch/Icons.r",
+        )
+    elif args.rust:
+        package_app(root, "SheepCountRust", b"ScR1", "build/first-app-rust", "out/first-app-rust")
+    else:
+        package_app(root, NAME, CREATOR, "build/first-app", "out/first-app")
 
 
 if __name__ == "__main__":

@@ -85,6 +85,26 @@ if(BUILD_FIRST_APP_RUST)
     target_link_libraries(SheepCountRust LabKit "${RUST_PPC_LIB}")
 endif()
 
+option(BUILD_RUST_ABI "Build the opt-in Rust SheepKit ABI verification targets" OFF)
+if(BUILD_RUST_ABI)
+    if(NOT RUST_PPC_LIB OR NOT EXISTS "${RUST_PPC_LIB}")
+        message(FATAL_ERROR "Set RUST_PPC_LIB to the repacked Rust PowerPC static library")
+    endif()
+    add_application(SheepKitRust
+                    examples/SheepKitRust/SheepKitRust.c
+                    kit/SheepKit/RustRuntime.c
+                    kit/SheepKit/Standard.r TYPE APPL CREATOR SkR1)
+    target_include_directories(SheepKitRust PRIVATE examples/SheepKitRust kit/SheepKit)
+    target_link_libraries(SheepKitRust LabKit "${RUST_PPC_LIB}")
+
+    add_application(RustAbiProbe
+                    examples/SheepKitRust/RustAbiProbe.c
+                    kit/SheepKit/RustRuntime.c
+                    examples/SheepKitRust/RustAbiProbe.r TYPE APPL CREATOR RaP1)
+    target_include_directories(RustAbiProbe PRIVATE examples/SheepKitRust kit/SheepKit kit/GuestTools)
+    target_link_libraries(RustAbiProbe "${RUST_PPC_LIB}")
+endif()
+
 # A fresh token ties the guest result to this invocation of tools/ppc_probe.py.
 if(DEFINED PPC_PROBE_ID)
     if(NOT PPC_PROBE_ID MATCHES "^[0-9a-f]+$")
