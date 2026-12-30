@@ -111,15 +111,39 @@ def _resolve_toolchain_name(lock: dict[str, str]) -> str:
     proc = subprocess.run([rustup, "toolchain", "list"], capture_output=True, text=True, check=True)
     installed = [line.split()[0] for line in proc.stdout.splitlines() if line.strip()]
     pinned = lock["rust_toolchain"]
+    candidates: list[str] = []
     for tc in installed:
-        if tc == pinned or tc.startswith(pinned + "-"):
-            return tc
+        if (tc == pinned or tc.startswith(pinned + "-")) and tc not in candidates:
+            candidates.append(tc)
     for tc in installed:
-        if tc == "nightly" or tc.startswith("nightly-"):
+        if (tc == "nightly" or tc.startswith("nightly-")) and tc not in candidates:
+            candidates.append(tc)
+    if not candidates:
+        raise RuntimeError(
+            f"Missing pinned Rust toolchain {pinned}. "
+            f"Run: rustup toolchain install {pinned} --component rust-src"
+        )
+
+    working: list[str] = []
+    last_err = ""
+    for tc in candidates:
+        vv = subprocess.run(
+            ["rustc", "-Vv"],
+            env=_rust_env(tc),
+            capture_output=True,
+            text=True,
+        )
+        if vv.returncode != 0:
+            last_err = vv.stderr.strip() or vv.stdout.strip()
+            continue
+        working.append(tc)
+        if f"commit-hash: {lock['rust_commit']}" in vv.stdout:
             return tc
+    if working:
+        return working[0]
     raise RuntimeError(
-        f"Missing pinned Rust toolchain {pinned}. "
-        f"Run: rustup toolchain install {pinned} --component rust-src"
+        f"No usable Rust toolchain among {', '.join(candidates)}"
+        + (f": {last_err}" if last_err else "")
     )
 
 
