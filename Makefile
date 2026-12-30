@@ -27,6 +27,10 @@ test:
 	build/harbor_watch
 	python3 apps/HarborWatch/icon.py --check
 	python3 tests/compiler_pin.py
+	python3 -B tests/rust_ppc_pin.py
+	python3 -B tests/first_app_rust_forks.py --synthetic
+	cc -std=c11 -Wall -Wextra -Werror -DRUST_HOST_ORACLE_ONLY tests/sheep_count_rust.c -o build/sheep_count_rust_oracle
+	build/sheep_count_rust_oracle
 	python3 tests/volume_icons.py
 	python3 -B tests/test_guest_report_capacity.py
 	python3 -B tools/guest_contract.py --check
@@ -194,7 +198,7 @@ edge-test: doctor
 		-DCMAKE_BUILD_TYPE=Release && cmake --build build --parallel 2 --target EdgeTest_APPL'
 	python3 -B tools/warm.py build/edges/EdgeTest.bin
 
-.PHONY: first-app
+.PHONY: first-app check-rust-ppc-toolchain first-app-rust test-rust-ppc
 first-app: doctor
 	@mkdir -p build/first-app
 	docker run --rm --pull=never --platform linux/amd64 --network=none \
@@ -203,6 +207,15 @@ first-app: doctor
 		-DCMAKE_TOOLCHAIN_FILE=/Retro68-build/toolchain/powerpc-apple-macos/cmake/retroppc.toolchain.cmake \
 		-DCMAKE_BUILD_TYPE=Release && cmake --build build --parallel 2 --target SheepCount_APPL'
 	python3 -B tools/first_app.py
+
+check-rust-ppc-toolchain:
+	python3 -B tools/rust_ppc.py --check
+
+first-app-rust: doctor check-rust-ppc-toolchain
+	python3 -B tools/rust_ppc.py --build
+
+test-rust-ppc:
+	python3 -B tests/sheep_count_rust_host.py
 
 .PHONY: test-hybrid hybrid-app hybrid-sdk-snapshot
 test-hybrid:

@@ -72,6 +72,19 @@ if(BUILD_FIRST_APP)
     target_link_libraries(SheepCount LabKit)
 endif()
 
+option(BUILD_FIRST_APP_RUST "Build the opt-in native Rust PowerPC starter" OFF)
+if(BUILD_FIRST_APP_RUST)
+    if(NOT RUST_PPC_LIB OR NOT EXISTS "${RUST_PPC_LIB}")
+        message(FATAL_ERROR "Set RUST_PPC_LIB to the repacked Rust PowerPC static library")
+    endif()
+    add_application(SheepCountRust
+                    examples/SheepCountRust/SheepCountRust.c
+                    examples/SheepCountRust/rust_runtime.c
+                    kit/SheepKit/Standard.r TYPE APPL CREATOR ScR1)
+    target_include_directories(SheepCountRust PRIVATE examples/SheepCountRust)
+    target_link_libraries(SheepCountRust LabKit "${RUST_PPC_LIB}")
+endif()
+
 # A fresh token ties the guest result to this invocation of tools/ppc_probe.py.
 if(DEFINED PPC_PROBE_ID)
     if(NOT PPC_PROBE_ID MATCHES "^[0-9a-f]+$")

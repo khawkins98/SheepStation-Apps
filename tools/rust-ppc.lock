@@ -1,0 +1,13 @@
+# Pinned opt-in native Rust PowerPC toolchain and target metadata (Apps #47).
+# Ordinary C builds and `make test` do not require Rust.
+declared_host_os=macos
+declared_host_arch=arm64
+declared_host_triple=aarch64-apple-darwin
+rust_toolchain=nightly-2026-05-06
+rust_release=1.97.0-nightly
+rust_commit=e95e73209faf6ead2bc5c7636e45e589a751b79b
+llvm_version=22.1.4
+rust_src_lock_sha256=ff07b4da87eff71b25eea239516d290cda784f5aad2dfdd3d9616e5670dcd75d
+target_spec=tools/powerpc-classic-macos.json
+target_sha256=64abfb8a66a27207e815e5eb295079dc44bfc79dc343ca2588fd57d3515a52e0
+retro68_lock=tools/retro68.lock
