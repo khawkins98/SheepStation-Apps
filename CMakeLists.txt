@@ -105,6 +105,21 @@ if(BUILD_RUST_ABI)
     target_link_libraries(RustAbiProbe "${RUST_PPC_LIB}")
 endif()
 
+option(BUILD_BATCH_IMAGE "Build the opt-in native Rust PowerPC batch image converter" OFF)
+if(BUILD_BATCH_IMAGE)
+    if(NOT RUST_PPC_LIB OR NOT EXISTS "${RUST_PPC_LIB}")
+        message(FATAL_ERROR "Set RUST_PPC_LIB to the repacked Rust PowerPC static library")
+    endif()
+    add_application(SheepBatchImage
+                    apps/SheepBatchImage/SheepBatchImage.c
+                    kit/SheepKit/RustRuntime.c
+                    kit/SheepKit/Standard.r TYPE APPL CREATOR SbI1)
+    target_include_directories(SheepBatchImage PRIVATE
+                               apps/SheepBatchImage apps/SheepBatchImage/filter
+                               kit/SheepKit kit/GuestTools)
+    target_link_libraries(SheepBatchImage SheepKit "${RUST_PPC_LIB}")
+endif()
+
 # A fresh token ties the guest result to this invocation of tools/ppc_probe.py.
 if(DEFINED PPC_PROBE_ID)
     if(NOT PPC_PROBE_ID MATCHES "^[0-9a-f]+$")
