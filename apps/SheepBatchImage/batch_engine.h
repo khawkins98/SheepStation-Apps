@@ -28,7 +28,7 @@ typedef struct BatchTileTask {
     uint8_t *dst;
     uint32_t dst_len;
     uint32_t width;
-    uint32_t height;
+    uint32_t tile_rows;
     uint32_t stride;
     uint32_t y_start;
     uint32_t y_end;
@@ -61,6 +61,72 @@ static inline int batch_engine_can_reclaim(const BatchEngineState *eng)
     return (eng != NULL && eng->in_flight_tasks == 0u) ? 1 : 0;
 }
 
+typedef struct BatchInputSnapshot {
+    uint32_t vol;
+    uint32_t par_id;
+    uint32_t file_id;
+    uint32_t len;
+    uint32_t mtime;
+    uint8_t valid;
+} BatchInputSnapshot;
+
+static inline int batch_snapshot_unchanged(
+    const BatchInputSnapshot *snap,
+    uint32_t vol,
+    uint32_t par_id,
+    uint32_t file_id,
+    uint32_t len,
+    uint32_t mtime)
+{
+    if (snap == NULL || !snap->valid || snap->file_id == 0u) {
+        return 0;
+    }
+    return (snap->vol == vol && snap->par_id == par_id && snap->file_id == file_id &&
+            snap->len == len && snap->mtime == mtime) ? 1 : 0;
+}
+
+static inline int batch_publish_gate(
+    int dest_writable,
+    int input_unchanged,
+    int dest_exists)
+{
+    return (dest_writable && input_unchanged && !dest_exists) ? 1 : 0;
+}
+
+typedef void *(*BatchAllocFn)(unsigned long size, unsigned long align, void *ctx);
+typedef void (*BatchFreeFn)(void *ptr, void *ctx);
+
+static inline int batch_alloc_work_buffers(
+    BatchAllocFn alloc_fn,
+    BatchFreeFn free_fn,
+    void *ctx,
+    uint32_t buf_bytes,
+    uint8_t **out_src,
+    uint8_t **out_dst)
+{
+    uint8_t *s = NULL;
+    uint8_t *d = NULL;
+    if (alloc_fn == NULL || free_fn == NULL || out_src == NULL || out_dst == NULL || buf_bytes == 0u) {
+        return 0;
+    }
+    s = (uint8_t *)alloc_fn((unsigned long)buf_bytes, 16UL, ctx);
+    d = (s != NULL) ? (uint8_t *)alloc_fn((unsigned long)buf_bytes, 16UL, ctx) : NULL;
+    if (s == NULL || d == NULL) {
+        if (s != NULL) {
+            free_fn(s, ctx);
+        }
+        if (d != NULL) {
+            free_fn(d, ctx);
+        }
+        *out_src = NULL;
+        *out_dst = NULL;
+        return 0;
+    }
+    *out_src = s;
+    *out_dst = d;
+    return 1;
+}
+
 static inline int32_t batch_engine_plan_tiles(
     BatchEngineState *eng,
     const uint8_t *src,
@@ -77,7 +143,7 @@ static inline int32_t batch_engine_plan_tiles(
     if (eng == NULL || src == NULL || dst == NULL) {
         return BATCH_ERR_BUF;
     }
-    if (eng->in_flight_tasks != 0u || eng->active != 0u) {
+    if (eng->in_flight_tasks != 0u || eng->active != 0u || eng->quit_pending != 0u) {
         return BATCH_ERR_BUSY;
     }
     if (width == 0u || height == 0u || width > BATCH_MAX_DIM || height > BATCH_MAX_DIM) {
@@ -89,6 +155,14 @@ static inline int32_t batch_engine_plan_tiles(
     if (height > (BATCH_MAX_IMAGE_BYTES / stride) ||
         src_len < stride * height || dst_len < stride * height) {
         return BATCH_ERR_BUF;
+    }
+    {
+        uint32_t total_bytes = stride * height;
+        uintptr_t s_addr = (uintptr_t)src;
+        uintptr_t d_addr = (uintptr_t)dst;
+        if (s_addr < d_addr + total_bytes && d_addr < s_addr + total_bytes) {
+            return BATCH_ERR_BUF;
+        }
     }
 
     ntiles = requested_tiles;
@@ -117,15 +191,17 @@ static inline int32_t batch_engine_plan_tiles(
     y = 0u;
     for (uint32_t i = 0u; i < ntiles; ++i) {
         uint32_t span = rows_per_tile + ((i < rem) ? 1u : 0u);
+        uint32_t tile_off = y * stride;
+        uint32_t tile_bytes = span * stride;
         BatchTileTask *t = &eng->tiles[i];
         t->job_id = eng->current_job_id;
         t->tile_idx = i;
-        t->src = src;
-        t->src_len = src_len;
-        t->dst = dst;
-        t->dst_len = dst_len;
+        t->src = src + tile_off;
+        t->src_len = tile_bytes;
+        t->dst = dst + tile_off;
+        t->dst_len = tile_bytes;
         t->width = width;
-        t->height = height;
+        t->tile_rows = span;
         t->stride = stride;
         t->y_start = y;
         t->y_end = y + span;

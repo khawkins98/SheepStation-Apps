@@ -73,17 +73,19 @@ static int run_self_test(void)
 
         if (batch_c_ref_filter_tile(src + poff, flen - poff,
                                     dst + BATCH_BMP_HEADER_SIZE, flen - poff,
-                                    w, h, stride, 0u, h) != BATCH_OK) {
+                                    w, h, stride) != BATCH_OK) {
             free(src); free(dst); free(tiled);
             return 1;
         }
         uint32_t mid = h / 2u;
-        if (batch_c_ref_filter_tile(src + poff, flen - poff,
-                                    tiled + BATCH_BMP_HEADER_SIZE, flen - poff,
-                                    w, h, stride, 0u, mid) != BATCH_OK ||
-            batch_c_ref_filter_tile(src + poff, flen - poff,
-                                    tiled + BATCH_BMP_HEADER_SIZE, flen - poff,
-                                    w, h, stride, mid, h) != BATCH_OK) {
+        uint32_t top_bytes = mid * stride;
+        uint32_t bot_bytes = (h - mid) * stride;
+        if (batch_c_ref_filter_tile(src + poff, top_bytes,
+                                    tiled + BATCH_BMP_HEADER_SIZE, top_bytes,
+                                    w, mid, stride) != BATCH_OK ||
+            batch_c_ref_filter_tile(src + poff + top_bytes, bot_bytes,
+                                    tiled + BATCH_BMP_HEADER_SIZE + top_bytes, bot_bytes,
+                                    w, h - mid, stride) != BATCH_OK) {
             free(src); free(dst); free(tiled);
             return 1;
         }
@@ -149,7 +151,7 @@ static int filter_bmp_file(const char *in_path, const char *out_path)
         batch_c_ref_write_bmp(dst, (uint32_t)sz + 64u, w, h, td, &out_len) != BATCH_OK ||
         batch_c_ref_filter_tile(src + poff, (uint32_t)sz - poff,
                                 dst + BATCH_BMP_HEADER_SIZE, out_len - BATCH_BMP_HEADER_SIZE,
-                                w, h, stride, 0u, h) != BATCH_OK) {
+                                w, h, stride) != BATCH_OK) {
         free(src); free(dst);
         return 5;
     }

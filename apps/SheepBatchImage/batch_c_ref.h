@@ -162,23 +162,21 @@ static inline int32_t batch_c_ref_write_bmp(
 }
 
 static inline int32_t batch_c_ref_filter_tile(
-    const uint8_t *src,
-    uint32_t src_len,
-    uint8_t *dst,
-    uint32_t dst_len,
+    const uint8_t *src_tile,
+    uint32_t src_tile_len,
+    uint8_t *dst_tile,
+    uint32_t dst_tile_len,
     uint32_t width,
-    uint32_t height,
-    uint32_t stride,
-    uint32_t y_start,
-    uint32_t y_end)
+    uint32_t tile_rows,
+    uint32_t stride)
 {
-    uint32_t min_stride, total_bytes, row_pixel_bytes;
+    uint32_t min_stride, tile_bytes, row_pixel_bytes;
     uintptr_t s_addr, d_addr;
 
-    if (src == NULL || dst == NULL) {
+    if (src_tile == NULL || dst_tile == NULL) {
         return BATCH_ERR_BUF;
     }
-    if (width == 0u || height == 0u || width > BATCH_MAX_DIM || height > BATCH_MAX_DIM) {
+    if (width == 0u || tile_rows == 0u || width > BATCH_MAX_DIM || tile_rows > BATCH_MAX_DIM) {
         return BATCH_ERR_DIMS;
     }
     min_stride = batch_c_ref_row_stride(width);
@@ -188,26 +186,23 @@ static inline int32_t batch_c_ref_filter_tile(
     if (stride < min_stride || (stride & 3u) != 0u) {
         return BATCH_ERR_STRIDE;
     }
-    if (y_start >= y_end || y_end > height) {
-        return BATCH_ERR_TILE;
-    }
-    if (height > (BATCH_MAX_IMAGE_BYTES / stride)) {
+    if (tile_rows > (BATCH_MAX_IMAGE_BYTES / stride)) {
         return BATCH_ERR_DIMS;
     }
-    total_bytes = stride * height;
-    if (src_len < total_bytes || dst_len < total_bytes) {
+    tile_bytes = stride * tile_rows;
+    if (src_tile_len < tile_bytes || dst_tile_len < tile_bytes) {
         return BATCH_ERR_BUF;
     }
-    s_addr = (uintptr_t)src;
-    d_addr = (uintptr_t)dst;
-    if (s_addr < d_addr + total_bytes && d_addr < s_addr + total_bytes) {
+    s_addr = (uintptr_t)src_tile;
+    d_addr = (uintptr_t)dst_tile;
+    if (s_addr < d_addr + tile_bytes && d_addr < s_addr + tile_bytes) {
         return BATCH_ERR_BUF;
     }
 
     row_pixel_bytes = width * 3u;
-    for (uint32_t y = y_start; y < y_end; ++y) {
-        const uint8_t *srow = src + (size_t)y * (size_t)stride;
-        uint8_t *drow = dst + (size_t)y * (size_t)stride;
+    for (uint32_t y = 0u; y < tile_rows; ++y) {
+        const uint8_t *srow = src_tile + (size_t)y * (size_t)stride;
+        uint8_t *drow = dst_tile + (size_t)y * (size_t)stride;
         for (uint32_t x = 0u; x < width; ++x) {
             uint32_t xp = (x > 0u) ? (x - 1u) : 0u;
             uint32_t xn = (x + 1u < width) ? (x + 1u) : (width - 1u);

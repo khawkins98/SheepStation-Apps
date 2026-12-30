@@ -34,7 +34,7 @@ enum {
 
 enum {
     kPowerPCCFragArch = 0x70777063u, /* 'pwpc' */
-    kMaxBatchFiles = 12,
+    kMaxBatchFiles = 16,
     kMaxFileBytes = 512u * 1024u,
     kSourceChangedErr = -31882
 };
@@ -81,6 +81,8 @@ typedef enum FileRunState {
 typedef struct BatchFile {
     FSSpec spec;
     OwnedFile src_owner;
+    BatchInputSnapshot snap;
+    uint8_t scan_owner_ok;
     char name[32];
     uint32_t expected_len;
     uint32_t expected_mtime;
@@ -107,8 +109,9 @@ static MPQueueID g_reply_q = NULL;
 
 static uint8_t *g_src_buf = NULL;
 static uint8_t *g_dst_buf = NULL;
-static uint8_t *g_ref_buf = NULL;
 static int g_buffers_ready = 0;
+static short g_win_w = 624;
+static short g_win_h = 408;
 
 static Folder g_input_dir = {0, 0};
 static int g_input_valid = 0;
@@ -228,8 +231,7 @@ static OSStatus mp_tile_worker(void *arg)
     int32_t rc = sheep_batch_filter_tile(
         t->src, t->src_len,
         t->dst, t->dst_len,
-        t->width, t->height, t->stride,
-        t->y_start, t->y_end);
+        t->width, t->tile_rows, t->stride);
     t->status = rc;
     (void)g_mp.MPNotifyQueue(
         g_reply_q,
@@ -321,6 +323,13 @@ static void scanInputFolder(void)
         pstr_to_cstr(n, f->name, sizeof(f->name));
         f->expected_len = (uint32_t)pb.hFileInfo.ioFlLgLen;
         f->expected_mtime = (uint32_t)pb.hFileInfo.ioFlMdDat;
+        f->scan_owner_ok = (rememberFile(&f->src_owner, &f->spec) == noErr) ? 1u : 0u;
+        f->snap.vol = (uint32_t)(uint16_t)f->spec.vRefNum;
+        f->snap.par_id = (uint32_t)f->spec.parID;
+        f->snap.file_id = (uint32_t)f->src_owner.id;
+        f->snap.len = f->expected_len;
+        f->snap.mtime = f->expected_mtime;
+        f->snap.valid = f->scan_owner_ok;
         f->state = FilePending;
         snprintf(f->note, sizeof(f->note), "Pending (%lu B)", (unsigned long)f->expected_len);
     }
@@ -389,9 +398,10 @@ static void syncControls(void)
     LabEnable(CmdToggleMp, !busy && g_mp.ok);
     LabSet(CmdToggleMp, g_use_mp ? 1 : 0);
     LabTitle(CmdConvert, g_has_run ? "Retry" : "Convert");
-    LabEnable(CmdConvert, !busy && g_buffers_ready && g_input_valid && g_dest_valid && g_file_count > 0u);
+    LabEnable(CmdConvert, !busy && !g_engine.quit_pending && g_buffers_ready &&
+              g_input_valid && g_dest_valid && g_file_count > 0u);
     LabEnable(CmdCancel, busy);
-    LabEnable(CmdStressCancel, !busy && g_buffers_ready);
+    LabEnable(CmdStressCancel, !busy && !g_engine.quit_pending && g_buffers_ready);
     LabRefresh();
 }
 
@@ -443,15 +453,23 @@ static void publishCompletedFile(void)
         return;
     }
     e = checkFileOwner(&f->src_owner, &f->spec);
-    if (e != noErr || fileInfo(&f->spec, &pb) != noErr ||
-        (uint32_t)pb.hFileInfo.ioFlLgLen != f->expected_len ||
-        (uint32_t)pb.hFileInfo.ioFlMdDat != f->expected_mtime) {
-        failCurrentFile("Refused: source changed");
-        startNextFile();
-        return;
-    }
-    if (fileInfo(&g_final_spec, &pb) != fnfErr) {
-        failCurrentFile("Refused: dest exists");
+    if (!batch_publish_gate(
+            1,
+            (e == noErr && fileInfo(&f->spec, &pb) == noErr &&
+             batch_snapshot_unchanged(&f->snap, (uint32_t)(uint16_t)f->spec.vRefNum,
+                                      (uint32_t)f->spec.parID, (uint32_t)pb.hFileInfo.ioDirID,
+                                      (uint32_t)pb.hFileInfo.ioFlLgLen,
+                                      (uint32_t)pb.hFileInfo.ioFlMdDat)),
+            fileInfo(&g_final_spec, &pb) != fnfErr)) {
+        if (e != noErr || fileInfo(&f->spec, &pb) != noErr ||
+            !batch_snapshot_unchanged(&f->snap, (uint32_t)(uint16_t)f->spec.vRefNum,
+                                      (uint32_t)f->spec.parID, (uint32_t)pb.hFileInfo.ioDirID,
+                                      (uint32_t)pb.hFileInfo.ioFlLgLen,
+                                      (uint32_t)pb.hFileInfo.ioFlMdDat)) {
+            failCurrentFile("Refused: source changed");
+        } else {
+            failCurrentFile("Refused: dest exists");
+        }
         startNextFile();
         return;
     }
@@ -466,11 +484,15 @@ static void publishCompletedFile(void)
         startNextFile();
         return;
     }
-    g_tmp_created = 1;
     e = rememberFile(&g_tmp_owner, &g_tmp_spec);
-    if (e == noErr) {
-        e = FSpOpenDF(&g_tmp_spec, fsWrPerm, &ref);
+    if (e != noErr) {
+        (void)FSpDelete(&g_tmp_spec);
+        failCurrentFile("Err: temp owner");
+        startNextFile();
+        return;
     }
+    g_tmp_created = 1;
+    e = FSpOpenDF(&g_tmp_spec, fsWrPerm, &ref);
     if (e == noErr) {
         e = writeExact(ref, g_dst_buf, (LONGINT)g_out_file_size);
     }
@@ -497,6 +519,9 @@ static void publishCompletedFile(void)
 
 static void startNextFile(void)
 {
+    if (g_engine.in_flight_tasks > 0u || g_engine.quit_pending != 0u) {
+        return;
+    }
     while (g_batch_idx < g_file_count && g_batch_active) {
         BatchFile *f = &g_files[g_batch_idx];
         CInfoPBRec pb;
@@ -517,15 +542,17 @@ static void startNextFile(void)
             failCurrentFile("Refused: missing input");
             continue;
         }
-        if (pb.hFileInfo.ioFlLgLen < (long)BATCH_BMP_HEADER_SIZE ||
-            (uint32_t)pb.hFileInfo.ioFlLgLen > kMaxFileBytes) {
-            failCurrentFile("Refused: size out of range");
+        if (!f->scan_owner_ok ||
+            checkFileOwner(&f->src_owner, &f->spec) != noErr ||
+            !batch_snapshot_unchanged(&f->snap, (uint32_t)(uint16_t)f->spec.vRefNum,
+                                      (uint32_t)f->spec.parID, (uint32_t)pb.hFileInfo.ioDirID,
+                                      (uint32_t)pb.hFileInfo.ioFlLgLen,
+                                      (uint32_t)pb.hFileInfo.ioFlMdDat)) {
+            failCurrentFile("Refused: source changed");
             continue;
         }
-        f->expected_len = (uint32_t)pb.hFileInfo.ioFlLgLen;
-        f->expected_mtime = (uint32_t)pb.hFileInfo.ioFlMdDat;
-        if (rememberFile(&f->src_owner, &f->spec) != noErr) {
-            failCurrentFile("Refused: input owner");
+        if (f->expected_len < BATCH_BMP_HEADER_SIZE || f->expected_len > kMaxFileBytes) {
+            failCurrentFile("Refused: size out of range");
             continue;
         }
 
@@ -726,6 +753,7 @@ static unsigned onIdle(void)
 
     if (g_use_mp && g_mp.ok) {
         void *p1 = NULL, *p2 = NULL, *p3 = NULL;
+        int drained = 0;
         while (g_reply_q != NULL &&
                g_mp.MPWaitOnQueue(g_reply_q, &p1, &p2, &p3, 0) == noErr) {
             uint32_t msg_job = (uint32_t)(uintptr_t)p1;
@@ -733,6 +761,7 @@ static unsigned onIdle(void)
             int32_t msg_rc = (int32_t)(intptr_t)p3;
             int job_ready = 0;
             int32_t rc = batch_engine_on_completion(&g_engine, msg_job, msg_tile, msg_rc, &job_ready);
+            drained = 1;
             if (rc != BATCH_OK && g_batch_active && g_batch_idx < g_file_count) {
                 drainAllInFlightBounded();
                 failCurrentFile("Refused: tile error");
@@ -747,6 +776,9 @@ static unsigned onIdle(void)
             }
             LabRefresh();
         }
+        if (drained && g_engine.in_flight_tasks == 0u && !g_batch_active) {
+            syncControls();
+        }
         return (g_batch_active || g_engine.in_flight_tasks > 0u) ? 1u : 30u;
     }
 
@@ -758,7 +790,7 @@ static unsigned onIdle(void)
         batch_engine_mark_dispatched(&g_engine, 1u);
         rc = sheep_batch_filter_tile(
             t->src, t->src_len, t->dst, t->dst_len,
-            t->width, t->height, t->stride, t->y_start, t->y_end);
+            t->width, t->tile_rows, t->stride);
         rc = batch_engine_on_completion(&g_engine, t->job_id, t->tile_idx, rc, &job_ready);
         if (rc != BATCH_OK) {
             failCurrentFile("Refused: serial tile error");
@@ -780,39 +812,44 @@ static void drawWindow(void)
     unsigned long errColor = 0x992222UL;
     Rect bar;
 
-    boxFill(0, 0, 640, 480, LabSurface());
-    font(16, bold, textColor);
-    label(20, 30, "SheepBatchImage (Rust PPC)");
+    boxFill(0, 0, g_win_w, g_win_h, LabSurface());
+    font(15, bold, textColor);
+    label(16, 22, "SheepBatchImage (Rust PPC)");
 
     font(11, bold, (g_use_mp && g_mp.ok) ? okColor : textColor);
     snprintf(line, sizeof(line), "Mode: %s | Host: %s",
              (g_use_mp && g_mp.ok) ? "MP Workers" : "Serial",
              gt_host_present() ? "SheepStation" : "Classic");
-    label(375, 30, line);
+    label(360, 22, line);
 
     font(11, normal, textColor);
-    snprintf(line, sizeof(line), "Input: %-24s (%u files)   Dest: %s",
+    snprintf(line, sizeof(line), "Input: %-20s (%u files)   Dest: %s",
              g_input_name, g_file_count, g_dest_name);
-    label(20, 54, line);
+    label(16, 42, line);
 
     for (unsigned i = 0u; i < 8u; ++i) {
-        int y = 84 + (int)i * 25;
+        int y = 68 + (int)i * 22;
         if (i < g_file_count) {
             const BatchFile *f = &g_files[i];
             unsigned long col = (f->state == FileDone) ? okColor :
                                 (f->state == FileRefused || f->state == FileCancelled) ? errColor : textColor;
             font(11, bold, col);
-            label(20, y, f->name);
+            label(16, y, f->name);
             font(11, normal, col);
-            label(230, y, f->note);
+            label(220, y, f->note);
         } else if (i == 0u && g_file_count == 0u) {
             font(11, normal, textColor);
-            label(20, y, "No files found. Choose Input and writable Dest folders.");
+            label(16, y, "No files found. Choose Input and writable Dest folders.");
         }
+    }
+    if (g_file_count > 8u) {
+        font(11, normal, textColor);
+        snprintf(line, sizeof(line), "+%u more file(s) in queue", g_file_count - 8u);
+        label(16, 242, line);
     }
 
     /* Progress bar */
-    SetRect(&bar, 20, 294, 620, 310);
+    SetRect(&bar, 16, 256, 608, 272);
     ForeColor(blackColor);
     FrameRect(&bar);
     if (g_engine.tiles_total > 0u) {
@@ -820,14 +857,14 @@ static void drawWindow(void)
         if (done > g_engine.tiles_total) {
             done = g_engine.tiles_total;
         }
-        int fill_w = (int)((598u * done) / g_engine.tiles_total);
+        int fill_w = (int)((590u * done) / g_engine.tiles_total);
         if (fill_w > 0) {
-            boxFill(21, 295, fill_w, 14, okColor);
+            boxFill(17, 257, fill_w, 14, okColor);
         }
     }
 
     font(11, bold, textColor);
-    label(20, 330, g_status);
+    label(16, 294, g_status);
 
     font(11, normal, textColor);
     snprintf(line, sizeof(line),
@@ -839,12 +876,12 @@ static void drawWindow(void)
              (unsigned long)g_engine.stale_discarded,
              (unsigned long)g_engine.cancel_count,
              sheep_rt_live_allocs());
-    label(20, 354, line);
+    label(16, 316, line);
 
     if (g_stress_runs > 0u) {
         snprintf(line, sizeof(line), "Cancel Stress Runs: %u (last=%u/100)",
                  g_stress_runs, g_stress_ok);
-        label(20, 376, line);
+        label(16, 338, line);
     }
 }
 
@@ -912,6 +949,7 @@ static void onKey(int character)
 int LabMayClose(int interactive)
 {
     (void)interactive;
+    g_engine.quit_pending = 1u;
     if (g_batch_active || g_engine.active || g_engine.in_flight_tasks > 0u) {
         cancelBatch();
     }
@@ -925,6 +963,7 @@ void LabDocumentActivate(int active)
 
 void LabDocumentDispose(void)
 {
+    g_engine.quit_pending = 1u;
     cleanupOwnedTemp();
     drainAllInFlightBounded();
     if (batch_engine_can_reclaim(&g_engine)) {
@@ -936,10 +975,6 @@ void LabDocumentDispose(void)
             sheep_rt_free(g_dst_buf);
             g_dst_buf = NULL;
         }
-        if (g_ref_buf != NULL) {
-            sheep_rt_free(g_ref_buf);
-            g_ref_buf = NULL;
-        }
         if (g_reply_q != NULL && g_mp.ok && g_mp.MPDeleteQueue != NULL) {
             (void)g_mp.MPDeleteQueue(g_reply_q);
             g_reply_q = NULL;
@@ -948,33 +983,40 @@ void LabDocumentDispose(void)
     }
 }
 
+static void *batch_rt_alloc_cb(unsigned long size, unsigned long align, void *ctx)
+{
+    (void)ctx;
+    return sheep_rt_alloc(size, align);
+}
+
+static void batch_rt_free_cb(void *ptr, void *ctx)
+{
+    (void)ctx;
+    sheep_rt_free(ptr);
+}
+
 int main(void)
 {
     batch_engine_init(&g_engine);
     resolveMpLibrary();
     g_use_mp = g_mp.ok ? 1 : 0;
 
-    if (!LabBegin("SheepBatchImage", 640, 480, menu)) {
+    if (!LabBeginSized("SheepBatchImage", &g_win_w, &g_win_h, 624, 408, menu)) {
         return 1;
     }
-    if (!LabButton(CmdChooseInput, "Choose Input", 20, 404, 112) ||
-        !LabButton(CmdChooseDest, "Choose Dest", 140, 404, 108) ||
-        !LabCheck(CmdToggleMp, "MP Workers", 258, 406, 104) ||
-        !LabButton(CmdConvert, "Convert", 372, 404, 84) ||
-        !LabButton(CmdCancel, "Cancel", 464, 404, 72) ||
-        !LabButton(CmdStressCancel, "Stress", 544, 404, 76)) {
+    if (!LabButton(CmdChooseInput, "Choose Input", 16, 372, 108) ||
+        !LabButton(CmdChooseDest, "Choose Dest", 132, 372, 104) ||
+        !LabCheck(CmdToggleMp, "MP Workers", 246, 374, 100) ||
+        !LabButton(CmdConvert, "Convert", 356, 372, 82) ||
+        !LabButton(CmdCancel, "Cancel", 446, 372, 72) ||
+        !LabButton(CmdStressCancel, "Stress", 526, 372, 82)) {
         return 1;
     }
 
-    g_src_buf = (uint8_t *)sheep_rt_alloc(kMaxFileBytes, 16UL);
-    g_dst_buf = (uint8_t *)sheep_rt_alloc(kMaxFileBytes, 16UL);
-    g_ref_buf = (uint8_t *)sheep_rt_alloc(kMaxFileBytes, 16UL);
-    if (g_src_buf != NULL && g_dst_buf != NULL && g_ref_buf != NULL) {
-        g_buffers_ready = 1;
-    } else {
-        if (g_src_buf != NULL) { sheep_rt_free(g_src_buf); g_src_buf = NULL; }
-        if (g_dst_buf != NULL) { sheep_rt_free(g_dst_buf); g_dst_buf = NULL; }
-        if (g_ref_buf != NULL) { sheep_rt_free(g_ref_buf); g_ref_buf = NULL; }
+    g_buffers_ready = batch_alloc_work_buffers(
+        batch_rt_alloc_cb, batch_rt_free_cb, NULL,
+        kMaxFileBytes, &g_src_buf, &g_dst_buf);
+    if (!g_buffers_ready) {
         snprintf(g_status, sizeof(g_status), "Low memory: pre-allocation refused");
     }
 

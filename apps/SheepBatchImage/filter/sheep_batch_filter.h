@@ -49,15 +49,13 @@ int32_t sheep_batch_write_bmp_header(
     uint32_t *out_file_size);
 
 int32_t sheep_batch_filter_tile(
-    const uint8_t *src,
-    uint32_t src_len,
-    uint8_t *dst,
-    uint32_t dst_len,
+    const uint8_t *src_tile,
+    uint32_t src_tile_len,
+    uint8_t *dst_tile,
+    uint32_t dst_tile_len,
     uint32_t width,
-    uint32_t height,
-    uint32_t stride,
-    uint32_t y_start,
-    uint32_t y_end);
+    uint32_t tile_rows,
+    uint32_t stride);
 
 uint32_t sheep_batch_crc32(const uint8_t *buf, uint32_t len);
 

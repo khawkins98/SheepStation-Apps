@@ -54,14 +54,13 @@ Before creating `apps/SheepBatchImage/filter/`, we evaluated reusing
 
 ## Thread ownership and cancellation draining
 
-- **Application thread:** Owns all `LabKit`/`SheepKit` UI, QuickDraw painting,
-  Navigation Services dialogs, File Manager I/O (`Destination.h`, `Owned.h`,
-  `Forks.h`), and pre-allocated heap buffers (`sheep_rt_alloc` / `sheep_rt_free`).
+- **Application thread:** Owns all `LabKit`/`SheepKit` UI (`LabBeginSized` `624x408` fitting cleanly inside a `640x480` desktop), QuickDraw painting, Navigation Services dialogs, File Manager I/O (`Destination.h`, `Owned.h`, `Forks.h`), scan-time input snapshots (`BatchInputSnapshot` + `OwnedFile`), and pre-allocated heap buffers (`sheep_rt_alloc` / `sheep_rt_free`).
 - **MP workers (`MPLibrary`):** Resolved dynamically via CFM (`_MPIsFullyInitialized`,
   `MPCreateTask`, `MPExit`, `MPCreateQueue`, `MPDeleteQueue`, `MPNotifyQueue`,
   `MPWaitOnQueue`). Workers execute `sheep_batch_filter_tile` exclusively over
-  disjoint pre-allocated slices and post `(job_id, tile_idx, status)` to
-  `reply_q` before exiting.
+  strictly disjoint pre-allocated tile slices (`[y_start * stride .. y_end * stride)`,
+  so no `&mut [u8]` aliases across workers) and post `(job_id, tile_idx, status)`
+  to `reply_q` before exiting.
 - **Cancellation and quit drain (`apps/SheepBatchImage/batch_engine.h`):**
   Every dispatch and every cancellation (`Esc`, `Cmd-.`, **Cancel** button, or
   `Cmd-Q`/close/Finder Quit via `LabMayClose`) increments monotonic

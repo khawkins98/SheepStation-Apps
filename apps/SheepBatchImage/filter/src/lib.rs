@@ -226,20 +226,18 @@ pub unsafe extern "C" fn sheep_batch_write_bmp_header(
 
 #[no_mangle]
 pub unsafe extern "C" fn sheep_batch_filter_tile(
-    src: *const u8,
-    src_len: u32,
-    dst: *mut u8,
-    dst_len: u32,
+    src_tile: *const u8,
+    src_tile_len: u32,
+    dst_tile: *mut u8,
+    dst_tile_len: u32,
     width: u32,
-    height: u32,
+    tile_rows: u32,
     stride: u32,
-    y_start: u32,
-    y_end: u32,
 ) -> i32 {
-    if src.is_null() || dst.is_null() {
+    if src_tile.is_null() || dst_tile.is_null() {
         return BATCH_ERR_BUF;
     }
-    if width == 0 || height == 0 || width > BATCH_MAX_DIM || height > BATCH_MAX_DIM {
+    if width == 0 || tile_rows == 0 || width > BATCH_MAX_DIM || tile_rows > BATCH_MAX_DIM {
         return BATCH_ERR_DIMS;
     }
     let min_stride = match checked_min_stride(width) {
@@ -249,33 +247,31 @@ pub unsafe extern "C" fn sheep_batch_filter_tile(
     if stride < min_stride || (stride & 3) != 0 {
         return BATCH_ERR_STRIDE;
     }
-    if y_start >= y_end || y_end > height {
-        return BATCH_ERR_TILE;
-    }
-    let total_bytes = match stride.checked_mul(height) {
+    let tile_bytes = match stride.checked_mul(tile_rows) {
         Some(n) if n <= BATCH_MAX_IMAGE_BYTES => n,
         _ => return BATCH_ERR_DIMS,
     };
-    if src_len < total_bytes || dst_len < total_bytes {
+    if src_tile_len < tile_bytes || dst_tile_len < tile_bytes {
         return BATCH_ERR_BUF;
     }
-    // Verify disjoint non-overlapping caller buffers before creating &mut [u8].
-    let src_addr = src as usize;
-    let dst_addr = dst as usize;
-    let span = total_bytes as usize;
+    // Enforce disjoint caller tile slices before constructing &mut [u8] so
+    // concurrent tile workers never alias any byte of another worker's slice.
+    let src_addr = src_tile as usize;
+    let dst_addr = dst_tile as usize;
+    let span = tile_bytes as usize;
     if src_addr < dst_addr.saturating_add(span) && dst_addr < src_addr.saturating_add(span) {
         return BATCH_ERR_BUF;
     }
 
-    let src_slice = core::slice::from_raw_parts(src, span);
-    let dst_slice = core::slice::from_raw_parts_mut(dst, span);
+    let src_slice = core::slice::from_raw_parts(src_tile, span);
+    let dst_slice = core::slice::from_raw_parts_mut(dst_tile, span);
 
     let w_usize = width as usize;
     let stride_usize = stride as usize;
     let row_pixel_bytes = w_usize * 3;
 
-    let mut y = y_start;
-    while y < y_end {
+    let mut y = 0u32;
+    while y < tile_rows {
         let row_off = (y as usize) * stride_usize;
         let src_row = &src_slice[row_off..row_off + stride_usize];
         let dst_row = &mut dst_slice[row_off..row_off + stride_usize];
@@ -401,25 +397,48 @@ mod tests {
             let mut tiled = [0xAAu8; 16 * 6];
 
             assert_eq!(
-                sheep_batch_filter_tile(src.as_ptr(), len as u32, full.as_mut_ptr(), len as u32, w, h, stride, 0, h),
+                sheep_batch_filter_tile(src.as_ptr(), len as u32, full.as_mut_ptr(), len as u32, w, h, stride),
                 BATCH_OK
             );
-            assert_eq!(
-                sheep_batch_filter_tile(src.as_ptr(), len as u32, tiled.as_mut_ptr(), len as u32, w, h, stride, 0, 2),
-                BATCH_OK
-            );
-            assert_eq!(
-                sheep_batch_filter_tile(src.as_ptr(), len as u32, tiled.as_mut_ptr(), len as u32, w, h, stride, 2, 5),
-                BATCH_OK
-            );
-            assert_eq!(
-                sheep_batch_filter_tile(src.as_ptr(), len as u32, tiled.as_mut_ptr(), len as u32, w, h, stride, 5, 6),
-                BATCH_OK
-            );
+            let splits = [(0u32, 2u32), (2u32, 5u32), (5u32, 6u32)];
+            for &(ys, ye) in &splits {
+                let off = (ys * stride) as usize;
+                let rows = ye - ys;
+                let bytes = (rows * stride) as usize;
+                assert_eq!(
+                    sheep_batch_filter_tile(
+                        src.as_ptr().add(off),
+                        bytes as u32,
+                        tiled.as_mut_ptr().add(off),
+                        bytes as u32,
+                        w,
+                        rows,
+                        stride,
+                    ),
+                    BATCH_OK
+                );
+            }
             assert_eq!(full, tiled);
             for y in 0..h as usize {
                 assert_eq!(tiled[y * stride as usize + 15], 0);
             }
+
+            // Prove tile filter never writes outside its exact [0 .. rows*stride) slice.
+            let mut guarded = [0x5Au8; 16 + 16 * 2 + 16];
+            assert_eq!(
+                sheep_batch_filter_tile(
+                    src.as_ptr().add(16),
+                    32,
+                    guarded.as_mut_ptr().add(16),
+                    32,
+                    w,
+                    2,
+                    stride,
+                ),
+                BATCH_OK
+            );
+            assert!(guarded[..16].iter().all(|&b| b == 0x5A));
+            assert!(guarded[48..].iter().all(|&b| b == 0x5A));
         }
     }
 
@@ -428,11 +447,12 @@ mod tests {
         unsafe {
             let mut buf = [0u8; 64];
             let src = [0u8; 64];
-            assert_eq!(sheep_batch_filter_tile(src.as_ptr(), 64, buf.as_mut_ptr(), 64, 0, 2, 4, 0, 2), BATCH_ERR_DIMS);
-            assert_eq!(sheep_batch_filter_tile(src.as_ptr(), 64, buf.as_mut_ptr(), 64, 5, 2, 12, 0, 2), BATCH_ERR_STRIDE);
-            assert_eq!(sheep_batch_filter_tile(src.as_ptr(), 64, buf.as_mut_ptr(), 64, 5, 2, 17, 0, 2), BATCH_ERR_STRIDE);
-            assert_eq!(sheep_batch_filter_tile(src.as_ptr(), 64, buf.as_mut_ptr(), 64, 5, 2, 16, 2, 2), BATCH_ERR_TILE);
-            assert_eq!(sheep_batch_filter_tile(buf.as_ptr(), 64, buf.as_mut_ptr(), 64, 5, 2, 16, 0, 2), BATCH_ERR_BUF);
+            assert_eq!(sheep_batch_filter_tile(src.as_ptr(), 64, buf.as_mut_ptr(), 64, 0, 2, 4), BATCH_ERR_DIMS);
+            assert_eq!(sheep_batch_filter_tile(src.as_ptr(), 64, buf.as_mut_ptr(), 64, 5, 0, 16), BATCH_ERR_DIMS);
+            assert_eq!(sheep_batch_filter_tile(src.as_ptr(), 64, buf.as_mut_ptr(), 64, 5, 2, 12), BATCH_ERR_STRIDE);
+            assert_eq!(sheep_batch_filter_tile(src.as_ptr(), 64, buf.as_mut_ptr(), 64, 5, 2, 17), BATCH_ERR_STRIDE);
+            assert_eq!(sheep_batch_filter_tile(src.as_ptr(), 31, buf.as_mut_ptr(), 64, 5, 2, 16), BATCH_ERR_BUF);
+            assert_eq!(sheep_batch_filter_tile(buf.as_ptr(), 64, buf.as_mut_ptr(), 64, 5, 2, 16), BATCH_ERR_BUF);
         }
     }
 }
