@@ -43,6 +43,18 @@ extern "C" {
     fn sheep_rt_free(ptr: *mut u8);
     fn sheep_rt_abort() -> !;
     fn sheep_rt_live_allocs() -> usize;
+    fn sheep_c_interleaved_fp_sink(
+        i0: u32, f0: f64, i1: u32, f1: f64,
+        i2: u32, f2: f64, i3: u32, f3: f64,
+        i4: u32, f4: f64, i5: u32, f5: f64,
+        i6: u32, f6: f64, i7: u32, f7: f64,
+        i8: u32, f8: f64, i9: u32, f9: f64,
+        i10: u32, f10: f64, i11: u32, f11: f64,
+        i12: u32, f12: f64, i13: u32, f13: f64,
+        i14: u32, f14: f64, i15: u32, f15: f64,
+        out_fp_sum: *mut f64,
+        out_tag: *mut u64,
+    ) -> u32;
 }
 
 #[cfg(not(test))]
@@ -165,6 +177,44 @@ pub unsafe extern "C" fn sheep_abi_interleaved_fp(
     *out_fp_sum = sum;
     *out_tag = tag;
     ((tag >> 32) as u32) ^ (tag as u32)
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn sheep_abi_interleaved_fp_rust_to_c(
+    cycle: u32,
+    out_fp_sum: *mut f64,
+    out_tag: *mut u64,
+) -> u32 {
+    if out_fp_sum.is_null() || out_tag.is_null() {
+        return 0;
+    }
+    let mut ints = [0u32; 16];
+    let mut fps = [0.0f64; 16];
+    let mut idx = 0usize;
+    while idx < 16 {
+        let mag = 1.25f64 + 0.5f64 * (idx as f64) + 0.25f64 * ((cycle & 3) as f64);
+        ints[idx] = (0x100u32 + (idx as u32) * 17u32) ^ (cycle.wrapping_mul(13u32));
+        fps[idx] = if (idx & 1) != 0 { -mag } else { mag };
+        idx += 1;
+    }
+
+    #[cfg(not(test))]
+    let dig = sheep_c_interleaved_fp_sink(
+        ints[0], fps[0], ints[1], fps[1], ints[2], fps[2], ints[3], fps[3],
+        ints[4], fps[4], ints[5], fps[5], ints[6], fps[6], ints[7], fps[7],
+        ints[8], fps[8], ints[9], fps[9], ints[10], fps[10], ints[11], fps[11],
+        ints[12], fps[12], ints[13], fps[13], ints[14], fps[14], ints[15], fps[15],
+        out_fp_sum, out_tag,
+    );
+    #[cfg(test)]
+    let dig = sheep_abi_interleaved_fp(
+        ints[0], fps[0], ints[1], fps[1], ints[2], fps[2], ints[3], fps[3],
+        ints[4], fps[4], ints[5], fps[5], ints[6], fps[6], ints[7], fps[7],
+        ints[8], fps[8], ints[9], fps[9], ints[10], fps[10], ints[11], fps[11],
+        ints[12], fps[12], ints[13], fps[13], ints[14], fps[14], ints[15], fps[15],
+        out_fp_sum, out_tag,
+    );
+    dig
 }
 
 #[no_mangle]

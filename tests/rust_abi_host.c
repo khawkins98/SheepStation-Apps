@@ -29,6 +29,7 @@ typedef struct HostAllocSlot {
 static unsigned long g_host_alloc_calls = 0UL;
 static unsigned long g_host_live_allocs = 0UL;
 static unsigned long g_host_live_bytes = 0UL;
+static unsigned long g_host_slot_overflows = 0UL;
 static HostAllocSlot g_host_slots[kHostTrackedSlots];
 
 void rust_eh_personality(void)
@@ -49,16 +50,23 @@ void *sheep_rt_alloc(unsigned long size, unsigned long align)
     if (posix_memalign(&p, req_align, (size_t)size) != 0 || p == NULL) {
         return NULL;
     }
-    ++g_host_alloc_calls;
-    ++g_host_live_allocs;
+    size_t slot = kHostTrackedSlots;
     for (size_t i = 0; i < kHostTrackedSlots; ++i) {
         if (g_host_slots[i].ptr == NULL) {
-            g_host_slots[i].ptr = p;
-            g_host_slots[i].bytes = size;
-            g_host_live_bytes += size;
+            slot = i;
             break;
         }
     }
+    if (slot == kHostTrackedSlots) {
+        ++g_host_slot_overflows;
+        free(p);
+        return NULL;
+    }
+    g_host_slots[slot].ptr = p;
+    g_host_slots[slot].bytes = size;
+    g_host_live_bytes += size;
+    ++g_host_alloc_calls;
+    ++g_host_live_allocs;
     return p;
 }
 
@@ -100,6 +108,11 @@ unsigned long sheep_rt_live_allocs(void)
 unsigned long sheep_rt_live_bytes(void)
 {
     return g_host_live_bytes;
+}
+
+unsigned long sheep_rt_slot_overflows(void)
+{
+    return g_host_slot_overflows;
 }
 
 int32_t sheep_abi_fill_layout_desc(uint32_t kind, SheepLayoutDesc *out_desc)
@@ -238,9 +251,10 @@ int main(void)
             return 1;
         }
     }
-    if (sheep_rt_live_allocs() != 0UL || sheep_rt_live_bytes() != 0UL) {
-        fprintf(stderr, "Leaked host allocations: live_allocs=%lu live_bytes=%lu\n",
-                sheep_rt_live_allocs(), sheep_rt_live_bytes());
+    if (sheep_rt_live_allocs() != 0UL || sheep_rt_live_bytes() != 0UL ||
+        sheep_rt_slot_overflows() != 0UL) {
+        fprintf(stderr, "Leaked or overflowed host allocations: live_allocs=%lu live_bytes=%lu overflows=%lu\n",
+                sheep_rt_live_allocs(), sheep_rt_live_bytes(), sheep_rt_slot_overflows());
         return 1;
     }
     printf("Host C <-> Rust ABI differential checks passed (calls=%lu)\n",

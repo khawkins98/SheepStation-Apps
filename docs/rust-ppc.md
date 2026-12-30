@@ -160,8 +160,19 @@ C <-> Rust ABI contract for `SheepKit` and Classic Mac OS Toolbox calls:
   in C, plus `SheepLayoutDesc` validation at boundary entry before dereferencing.
 - **Toolbox shims and isolated `sret` probe:** `sheep_tb_pt_in_rect` wraps
   by-value `PtInRect(Point, const Rect *)` through explicit pointers. An
-  isolated `sret` probe (`examples/SheepKitRust/src/sret_probe.rs`) stays
-  excluded from `kit/SheepKit/RustAbi.h`.
+  isolated `sret` probe (`examples/SheepKitRust/src/sret_probe.rs` and
+  `examples/SheepKitRust/sheep_kit_sret_probe.h`) tests 4-byte (`Point`-sized),
+  8-byte (`Rect`-sized), and 16-byte struct returns in both directions
+  (`C -> Rust` and `Rust -> C`) while staying excluded from `kit/SheepKit/RustAbi.h`.
+  Measured PowerPC XCOFF (`rustc` `powerpc-ibm-aix` / Retro68 `powerpc-apple-macos-gcc`)
+  codegen passes a hidden `r3` output pointer for 4B, 8B, and 16B `sret` values,
+  whereas by-value 4B arguments pack into GPRs and non-AIX ABIs (such as `aarch64`
+  or SysV PPC) return small aggregates in registers. `kit/SheepKit/RustAbi.h`
+  therefore forbids by-value aggregate returns and arguments on public bindings.
+- **Bidirectional register/stack spill verification:** `INTERLEAVED_FP` passes 32
+  interleaved integer and `double` arguments (`16` pairs, exhausting `r3..r10` and
+  `f1..f13` onto the stack) in both `C -> Rust` (`sheep_abi_interleaved_fp`) and
+  `Rust -> C` (`sheep_abi_interleaved_fp_rust_to_c` -> `sheep_c_interleaved_fp_sink`).
 
 Build and verify the host and guest ABI targets (opt-in; ordinary `make test`
 and `make build` stay Rust-free):

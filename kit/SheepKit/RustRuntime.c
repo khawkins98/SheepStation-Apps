@@ -23,6 +23,7 @@ typedef struct RustAllocSlot {
 static unsigned long g_alloc_calls = 0UL;
 static unsigned long g_live_allocs = 0UL;
 static unsigned long g_live_bytes = 0UL;
+static unsigned long g_slot_overflows = 0UL;
 static RustAllocSlot g_slots[kTrackedSlots];
 
 /* AIX/XCOFF codegen lowers LLVM memory intrinsics to triple-underscore helpers
@@ -58,16 +59,18 @@ void ___bzero(void *dst, size_t n)
     memset(dst, 0, n);
 }
 
-static void track_alloc(void *ptr, unsigned long size)
+static int track_alloc(void *ptr, unsigned long size)
 {
     for (size_t i = 0; i < kTrackedSlots; ++i) {
         if (g_slots[i].ptr == NULL) {
             g_slots[i].ptr = ptr;
             g_slots[i].bytes = size;
             g_live_bytes += size;
-            return;
+            return 1;
         }
     }
+    ++g_slot_overflows;
+    return 0;
 }
 
 static void untrack_alloc(void *ptr)
@@ -102,10 +105,13 @@ void *sheep_rt_alloc(unsigned long size, unsigned long align)
         DisposePtr(p);
         return NULL;
     }
+    if (!track_alloc((void *)p, size)) {
+        DisposePtr(p);
+        return NULL;
+    }
 
     ++g_alloc_calls;
     ++g_live_allocs;
-    track_alloc((void *)p, size);
     return (void *)p;
 }
 
@@ -140,6 +146,11 @@ unsigned long sheep_rt_live_allocs(void)
 unsigned long sheep_rt_live_bytes(void)
 {
     return g_live_bytes;
+}
+
+unsigned long sheep_rt_slot_overflows(void)
+{
+    return g_slot_overflows;
 }
 
 int32_t sheep_abi_fill_layout_desc(uint32_t kind, SheepLayoutDesc *out_desc)

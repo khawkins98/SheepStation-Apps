@@ -26,6 +26,19 @@ uint32_t sheep_abi_interleaved_fp(
     uint32_t i14, double f14, uint32_t i15, double f15,
     double *out_fp_sum, uint64_t *out_tag);
 
+uint32_t sheep_c_interleaved_fp_sink(
+    uint32_t i0, double f0, uint32_t i1, double f1,
+    uint32_t i2, double f2, uint32_t i3, double f3,
+    uint32_t i4, double f4, uint32_t i5, double f5,
+    uint32_t i6, double f6, uint32_t i7, double f7,
+    uint32_t i8, double f8, uint32_t i9, double f9,
+    uint32_t i10, double f10, uint32_t i11, double f11,
+    uint32_t i12, double f12, uint32_t i13, double f13,
+    uint32_t i14, double f14, uint32_t i15, double f15,
+    double *out_fp_sum, uint64_t *out_tag);
+
+uint32_t sheep_abi_interleaved_fp_rust_to_c(uint32_t cycle, double *out_fp_sum, uint64_t *out_tag);
+
 int32_t sheep_abi_point_shim_probe(const Rect *r, const Point *hit_pt, const Point *miss_pt,
                                    uint8_t *out_hit, uint8_t *out_miss);
 

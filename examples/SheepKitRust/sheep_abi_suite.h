@@ -81,6 +81,70 @@ static int32_t abi_c_accum_cb(uint32_t step, const SheepAbiBundle *bundle,
     return (int32_t)((bundle->seq * 131u) ^ (uint32_t)io_rect->left);
 }
 
+uint32_t sheep_c_interleaved_fp_sink(
+    uint32_t i0, double f0, uint32_t i1, double f1,
+    uint32_t i2, double f2, uint32_t i3, double f3,
+    uint32_t i4, double f4, uint32_t i5, double f5,
+    uint32_t i6, double f6, uint32_t i7, double f7,
+    uint32_t i8, double f8, uint32_t i9, double f9,
+    uint32_t i10, double f10, uint32_t i11, double f11,
+    uint32_t i12, double f12, uint32_t i13, double f13,
+    uint32_t i14, double f14, uint32_t i15, double f15,
+    double *out_fp_sum, uint64_t *out_tag)
+{
+    uint32_t ints[16] = {
+        i0, i1, i2, i3, i4, i5, i6, i7,
+        i8, i9, i10, i11, i12, i13, i14, i15
+    };
+    double floats[16] = {
+        f0, f1, f2, f3, f4, f5, f6, f7,
+        f8, f9, f10, f11, f12, f13, f14, f15
+    };
+    double sum = 0.0;
+    uint64_t tag = 0x123456789ABCDEF0ULL;
+
+    if (out_fp_sum == NULL || out_tag == NULL) {
+        return 0u;
+    }
+    for (unsigned idx = 0u; idx < 16u; ++idx) {
+        double weight = (double)idx + 1.0;
+        sum += floats[idx] * weight;
+        int64_t q = (int64_t)(floats[idx] * 4.0);
+        tag = abi_rotl64(tag, 5u) ^ ((uint64_t)ints[idx] * 0x9E3779B9ULL) ^ (uint64_t)q;
+    }
+    *out_fp_sum = sum;
+    *out_tag = tag;
+    return (uint32_t)(tag >> 32) ^ (uint32_t)tag;
+}
+
+SheepIsolatedS4 sheep_c_sret4(int16_t v, int16_t h)
+{
+    SheepIsolatedS4 s;
+    s.v = (int16_t)(v + 11);
+    s.h = (int16_t)(h - 7);
+    return s;
+}
+
+SheepIsolatedS8 sheep_c_sret8(int16_t top, int16_t left, int16_t bottom, int16_t right)
+{
+    SheepIsolatedS8 s;
+    s.top = (int16_t)(top + 3);
+    s.left = (int16_t)(left + 5);
+    s.bottom = (int16_t)(bottom + 7);
+    s.right = (int16_t)(right + 9);
+    return s;
+}
+
+SheepIsolatedS16 sheep_c_sret16(uint32_t seed)
+{
+    SheepIsolatedS16 s;
+    s.a = seed ^ 0xA5A55A5Au;
+    s.b = abi_rotl32(s.a, 7u) + 0x13579BDFu;
+    s.c = abi_rotl32(s.b, 27u) ^ 0x2468ACE0u;
+    s.d = s.a + s.b + s.c;
+    return s;
+}
+
 static inline void abi_run_scalar(uint32_t cycle, SheepAbiProbeEntry *out)
 {
     uint32_t a = 0x80001234u ^ (cycle * 0x01010101u);
@@ -100,19 +164,19 @@ static inline void abi_run_scalar(uint32_t cycle, SheepAbiProbeEntry *out)
     out->tag = "SCALAR";
     out->passed = (got_u == exp_u && got_i == exp_i && got_dig == exp_dig);
     snprintf(out->detail, sizeof(out->detail),
-             "u64=%08lx%08lx i64_lo=%08lx dig=%08lx exp=%08lx",
+             "u64=%08lx%08lx i64_lo=%08lx dig=%08lx",
              (unsigned long)(got_u >> 32), (unsigned long)(got_u & 0xFFFFFFFFu),
              (unsigned long)((uint64_t)got_i & 0xFFFFFFFFu),
-             (unsigned long)got_dig, (unsigned long)exp_dig);
+             (unsigned long)got_dig);
 }
 
 static inline void abi_run_interleaved_fp(uint32_t cycle, SheepAbiProbeEntry *out)
 {
     uint32_t ints[16];
     double fps[16];
-    double exp_sum = 0.0, got_sum = 0.0;
-    uint64_t exp_tag = 0x123456789ABCDEF0ULL, got_tag = 0ULL;
-    uint32_t exp_dig, got_dig;
+    double exp_sum = 0.0, c2r_sum = 0.0, r2c_sum = 0.0;
+    uint64_t exp_tag = 0x123456789ABCDEF0ULL, c2r_tag = 0ULL, r2c_tag = 0ULL;
+    uint32_t exp_dig, c2r_dig, r2c_dig;
 
     for (unsigned idx = 0u; idx < 16u; ++idx) {
         double mag = 1.25 + 0.5 * (double)idx + 0.25 * (double)(cycle & 3u);
@@ -124,18 +188,21 @@ static inline void abi_run_interleaved_fp(uint32_t cycle, SheepAbiProbeEntry *ou
     }
     exp_dig = (uint32_t)(exp_tag >> 32) ^ (uint32_t)exp_tag;
 
-    got_dig = sheep_abi_interleaved_fp(
+    c2r_dig = sheep_abi_interleaved_fp(
         ints[0], fps[0], ints[1], fps[1], ints[2], fps[2], ints[3], fps[3],
         ints[4], fps[4], ints[5], fps[5], ints[6], fps[6], ints[7], fps[7],
         ints[8], fps[8], ints[9], fps[9], ints[10], fps[10], ints[11], fps[11],
         ints[12], fps[12], ints[13], fps[13], ints[14], fps[14], ints[15], fps[15],
-        &got_sum, &got_tag);
+        &c2r_sum, &c2r_tag);
+
+    r2c_dig = sheep_abi_interleaved_fp_rust_to_c(cycle, &r2c_sum, &r2c_tag);
 
     out->tag = "INTERLEAVED_FP";
-    out->passed = (got_sum == exp_sum && got_tag == exp_tag && got_dig == exp_dig);
+    out->passed = (c2r_sum == exp_sum && c2r_tag == exp_tag && c2r_dig == exp_dig &&
+                   r2c_sum == exp_sum && r2c_tag == exp_tag && r2c_dig == exp_dig);
     snprintf(out->detail, sizeof(out->detail),
-             "args=32 sum=%.2f exp=%.2f dig=%08lx",
-             got_sum, exp_sum, (unsigned long)got_dig);
+             "args=32 sum=%.2f c2r=%08lx r2c=%08lx",
+             c2r_sum, (unsigned long)c2r_dig, (unsigned long)r2c_dig);
 }
 
 static inline void abi_run_point_shim(uint32_t cycle, SheepAbiProbeEntry *out)
@@ -268,25 +335,54 @@ static inline void abi_run_cb_rust_to_c(uint32_t cycle, SheepAbiProbeEntry *out)
 static inline void abi_run_sret_isolated(uint32_t cycle, SheepAbiProbeEntry *out)
 {
     uint32_t seed = 0x2468ACE0u ^ (cycle * 0x11111111u);
-    SheepIsolatedS16 sret = sheep_isolated_sret16(seed);
-    SheepIsolatedS16 outp;
-    uint32_t exp_a = seed ^ 0xA5A55A5Au;
-    uint32_t exp_b = abi_rotl32(exp_a, 7u) + 0x13579BDFu;
-    uint32_t exp_c = abi_rotl32(exp_b, 27u) ^ 0x2468ACE0u;
-    uint32_t exp_d = exp_a + exp_b + exp_c;
+    int16_t v = (int16_t)(seed & 0x0FFFu);
+    int16_t h = (int16_t)((seed >> 12) & 0x0FFFu);
+    int16_t top = (int16_t)(seed & 0x03FFu);
+    int16_t left = (int16_t)((seed >> 8) & 0x03FFu);
+    int16_t bottom = (int16_t)(top + 120);
+    int16_t right = (int16_t)(left + 240);
 
-    memset(&outp, 0, sizeof(outp));
-    sheep_isolated_out16(seed, &outp);
+    SheepIsolatedS4 s4 = sheep_isolated_sret4(v, h);
+    SheepIsolatedS4 o4;
+    SheepIsolatedS8 s8 = sheep_isolated_sret8(top, left, bottom, right);
+    SheepIsolatedS8 o8;
+    SheepIsolatedS16 s16 = sheep_isolated_sret16(seed);
+    SheepIsolatedS16 o16;
+    uint32_t c2r_mask = 0u;
+    uint32_t r2c_mask = 0u;
+    int32_t r2c_rc;
+
+    memset(&o4, 0, sizeof(o4));
+    memset(&o8, 0, sizeof(o8));
+    memset(&o16, 0, sizeof(o16));
+    sheep_isolated_out4(v, h, &o4);
+    sheep_isolated_out8(top, left, bottom, right, &o8);
+    sheep_isolated_out16(seed, &o16);
+
+    if (s4.v == (int16_t)(v + 11) && s4.h == (int16_t)(h - 7) &&
+        memcmp(&s4, &o4, sizeof(s4)) == 0) {
+        c2r_mask |= 0x1u;
+    }
+    if (s8.top == (int16_t)(top + 3) && s8.left == (int16_t)(left + 5) &&
+        s8.bottom == (int16_t)(bottom + 7) && s8.right == (int16_t)(right + 9) &&
+        memcmp(&s8, &o8, sizeof(s8)) == 0) {
+        c2r_mask |= 0x2u;
+    }
+    if (s16.a == (seed ^ 0xA5A55A5Au) &&
+        s16.b == (abi_rotl32(s16.a, 7u) + 0x13579BDFu) &&
+        s16.c == (abi_rotl32(s16.b, 27u) ^ 0x2468ACE0u) &&
+        s16.d == (s16.a + s16.b + s16.c) &&
+        memcmp(&s16, &o16, sizeof(s16)) == 0) {
+        c2r_mask |= 0x4u;
+    }
+
+    r2c_rc = sheep_isolated_verify_rust_to_c_sret(seed, &r2c_mask);
 
     out->tag = "SRET_ISOLATED";
-    out->passed = (sret.a == outp.a && sret.b == outp.b &&
-                   sret.c == outp.c && sret.d == outp.d &&
-                   sret.a == exp_a && sret.b == exp_b &&
-                   sret.c == exp_c && sret.d == exp_d);
+    out->passed = (c2r_mask == 0x7u && r2c_rc == 0 && r2c_mask == 0x7u);
     snprintf(out->detail, sizeof(out->detail),
-             "a=%08lx d=%08lx match_out=%d",
-             (unsigned long)sret.a, (unsigned long)sret.d,
-             (int)(memcmp(&sret, &outp, sizeof(sret)) == 0));
+             "4B/8B/16B c2r=%lu r2c=%lu s16=%08lx",
+             (unsigned long)c2r_mask, (unsigned long)r2c_mask, (unsigned long)s16.d);
 }
 
 static inline void abi_run_layout_guard(SheepAbiProbeEntry *out)

@@ -64,7 +64,7 @@ static void drawWindow(void)
         label(24, y, line);
 
         font(11, normal, textColor);
-        label(248, y, e->detail);
+        label(236, y, e->detail);
     }
 
     font(11, normal, textColor);

@@ -32,6 +32,7 @@ test:
 	cc -std=c11 -Wall -Wextra -Werror -DRUST_HOST_ORACLE_ONLY tests/sheep_count_rust.c -o build/sheep_count_rust_oracle
 	build/sheep_count_rust_oracle
 	python3 -B tests/rust_abi_forks.py --synthetic
+	python3 -B tests/test_rust_abi_report.py --self-test
 	cc -std=c11 -Wall -Wextra -Werror -DRUST_ABI_HOST_ORACLE_ONLY -Ikit/SheepKit tests/rust_abi_host.c -o build/rust_abi_host_oracle
 	build/rust_abi_host_oracle
 	python3 tests/volume_icons.py

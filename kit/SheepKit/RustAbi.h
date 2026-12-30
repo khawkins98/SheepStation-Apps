@@ -202,6 +202,7 @@ void sheep_rt_abort(void);
 unsigned long sheep_rt_alloc_calls(void);
 unsigned long sheep_rt_live_allocs(void);
 unsigned long sheep_rt_live_bytes(void);
+unsigned long sheep_rt_slot_overflows(void);
 
 #ifdef __cplusplus
 }
