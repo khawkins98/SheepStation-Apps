@@ -128,6 +128,7 @@ static int g_batch_active = 0;
 static int g_has_run = 0;
 static int g_use_mp = 0;
 static unsigned g_serial_next_tile = 0u;
+static uint32_t g_serial_last_tick = 0u;
 
 static uint32_t g_pixel_offset = 0u;
 static uint32_t g_out_file_size = 0u;
@@ -594,6 +595,7 @@ static void startNextFile(void)
             continue;
         }
 
+        uint32_t target_tiles = (g_use_mp && g_mp.ok) ? kBatchDefaultWorkers : kBatchMaxTiles;
         rc = batch_engine_plan_tiles(
             &g_engine,
             g_src_buf + px_off,
@@ -603,7 +605,7 @@ static void startNextFile(void)
             w,
             h,
             stride,
-            kBatchDefaultWorkers);
+            target_tiles);
         if (rc != BATCH_OK) {
             failCurrentFile("Refused: tile plan");
             continue;
@@ -646,6 +648,7 @@ static void startNextFile(void)
             return;
         } else {
             g_serial_next_tile = 0u;
+            g_serial_last_tick = 0u;
             snprintf(g_status, sizeof(g_status), "Serial Job #%lu: %s (%lu tiles)",
                      (unsigned long)g_engine.current_job_id, f->name,
                      (unsigned long)g_engine.tiles_total);
@@ -782,8 +785,14 @@ static unsigned onIdle(void)
         return (g_batch_active || g_engine.in_flight_tasks > 0u) ? 1u : 30u;
     }
 
-    /* Serial mode: process one tile per cooperative tick so Cancel/Quit respond immediately. */
+    /* Serial mode: pace at least 3 ticks between tiles so updateEvt repaints
+       never starve WaitNextEvent sleep, Cancel/Quit, or background apps. */
     if (g_batch_active && g_engine.active && g_serial_next_tile < g_engine.tiles_total) {
+        uint32_t now = (uint32_t)TickCount();
+        if (g_serial_last_tick != 0u && (uint32_t)(now - g_serial_last_tick) < 3u) {
+            return (unsigned)(3u - (uint32_t)(now - g_serial_last_tick));
+        }
+        g_serial_last_tick = now;
         BatchTileTask *t = &g_engine.tiles[g_serial_next_tile++];
         int32_t rc;
         int job_ready = 0;
@@ -799,7 +808,7 @@ static unsigned onIdle(void)
             publishCompletedFile();
         }
         syncControls();
-        return 1u;
+        return 3u;
     }
     return 30u;
 }
@@ -807,12 +816,17 @@ static unsigned onIdle(void)
 static void drawWindow(void)
 {
     char line[160];
+    unsigned long surfaceColor = LabSurface();
     unsigned long textColor = LabText();
-    unsigned long okColor = grape;
-    unsigned long errColor = 0x992222UL;
+    unsigned long sr = (surfaceColor >> 16) & 0xFFu;
+    unsigned long sg = (surfaceColor >> 8) & 0xFFu;
+    unsigned long sb = surfaceColor & 0xFFu;
+    int darkSurface = (sr * 299u + sg * 587u + sb * 114u) < 128000u;
+    unsigned long okColor = darkSurface ? 0x5CD6A8UL : (unsigned long)grape;
+    unsigned long errColor = darkSurface ? 0xFF7A7AUL : 0x992222UL;
     Rect bar;
 
-    boxFill(0, 0, g_win_w, g_win_h, LabSurface());
+    boxFill(0, 0, g_win_w, g_win_h, surfaceColor);
     font(15, bold, textColor);
     label(16, 22, "SheepBatchImage (Rust PPC)");
 
@@ -850,7 +864,7 @@ static void drawWindow(void)
 
     /* Progress bar */
     SetRect(&bar, 16, 256, 608, 272);
-    ForeColor(blackColor);
+    color(textColor);
     FrameRect(&bar);
     if (g_engine.tiles_total > 0u) {
         uint32_t done = g_engine.tiles_done;
