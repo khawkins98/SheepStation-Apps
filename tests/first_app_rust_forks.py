@@ -1,6 +1,7 @@
 """Verify SheepCountRust forks, type, creator, and tamper rejection."""
 import argparse
 import binascii
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -15,6 +16,7 @@ from disc import wrap
 from first_app import verify
 from hybrid.rsrc import ResourceEntry, build_macbinary, build_resource_fork
 from macbinary import prepare
+from verify import inspect_app
 
 NAME = "SheepCountRust"
 CREATOR = b"ScR1"
@@ -92,11 +94,13 @@ def run_built() -> None:
     _assert_rejects_mutations(image, binary)
     if receipt_path.is_file():
         receipt = json.loads(receipt_path.read_text(encoding="utf-8"))
+        expected_app = inspect_app(binary, NAME, CREATOR)
         app = receipt.get("application", {})
-        if app.get("type") != "APPL" or app.get("creator") != CREATOR.decode("ascii"):
-            raise AssertionError(f"Unexpected receipt application identity: {app}")
-        if receipt.get("dsk_sha256") and binascii.hexlify:
-            import hashlib
+        if app != expected_app:
+            raise AssertionError(f"Receipt application mismatch: expected {expected_app}, got {app}")
+        if receipt.get("pef_sha256") != expected_app["data"]:
+            raise AssertionError("Receipt pef_sha256 does not match data fork")
+        if receipt.get("dsk_sha256"):
             actual_dsk = hashlib.sha256(image).hexdigest()
             if receipt["dsk_sha256"] != actual_dsk:
                 raise AssertionError("Receipt dsk_sha256 mismatch")

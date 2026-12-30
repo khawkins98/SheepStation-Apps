@@ -222,10 +222,21 @@ def build_rust_staticlib(
         f"{cargo_home}=/cargo",
         f"{sysroot}=/rustc-sysroot",
     ]
-    rustflags = " ".join(f"--remap-path-prefix={pair}" for pair in remaps) + " -C debuginfo=0"
+    encoded_flags = "\x1f".join(
+        [*(f"--remap-path-prefix={pair}" for pair in remaps), "-C", "debuginfo=0"]
+    )
 
     env = _rust_env(rust_info["toolchain"])
-    env["RUSTFLAGS"] = rustflags
+    for key in (
+        "RUSTFLAGS",
+        "CARGO_ENCODED_RUSTFLAGS",
+        "CARGO_INCREMENTAL",
+        "RUSTC_WRAPPER",
+        "RUSTC_WORKSPACE_WRAPPER",
+        "CARGO_BUILD_RUSTFLAGS",
+    ):
+        env.pop(key, None)
+    env["CARGO_ENCODED_RUSTFLAGS"] = encoded_flags
 
     base_cmd = [
         "cargo",
@@ -297,11 +308,14 @@ def repack_and_link_retro68(
         "-ec",
         (
             'set -eu; '
+            'export LC_ALL=C; '
             'bin=/Retro68-build/toolchain/bin; '
+            'dups=$(/usr/bin/ar t "/src/$2" | sed "s|.*/||" | sort | uniq -d); '
+            'if [ -n "$dups" ]; then echo "Duplicate archive member basename: $dups" >&2; exit 1; fi; '
             'rm -rf "$1/rust-objs" "$1/libsheep_count_rust_retro.a"; '
             'mkdir -p "$1/rust-objs"; '
             '(cd "$1/rust-objs" && /usr/bin/ar x "/src/$2"); '
-            'LC_ALL=C "$bin/powerpc-apple-macos-ar" rcsD "$1/libsheep_count_rust_retro.a" "$1"/rust-objs/*.o; '
+            '"$bin/powerpc-apple-macos-ar" rcsD "$1/libsheep_count_rust_retro.a" "$1"/rust-objs/*.o; '
             'cmake -S /src -B "$1/cmake" -DBUILD_FIRST_APP_RUST=ON '
             '-DRUST_PPC_LIB="/src/$1/libsheep_count_rust_retro.a" '
             '-DCMAKE_TOOLCHAIN_FILE=/Retro68-build/toolchain/powerpc-apple-macos/cmake/retroppc.toolchain.cmake '

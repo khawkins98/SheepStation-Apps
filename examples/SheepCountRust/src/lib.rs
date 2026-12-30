@@ -2,14 +2,13 @@
 
 extern crate alloc;
 
-use alloc::format;
+use alloc::string::String;
 use alloc::vec::Vec;
 
 #[cfg(not(test))]
 use core::alloc::{GlobalAlloc, Layout};
 #[cfg(not(test))]
 use core::panic::PanicInfo;
-use core::ptr::null_mut;
 
 pub const SHEEP_RUST_OK: i32 = 0;
 pub const SHEEP_RUST_ERR_ARG: i32 = -1;
@@ -95,7 +94,13 @@ pub extern "C" fn sheep_rust_alloc_tally(
         sum = sum.wrapping_add(item);
     }
 
-    let text = format!("n={} sum={:08x}", len, sum);
+    let mut text = String::new();
+    if text.try_reserve_exact(32).is_err() {
+        return SHEEP_RUST_ERR_OOM;
+    }
+    if core::fmt::write(&mut text, format_args!("n={} sum={:08x}", len, sum)).is_err() {
+        return SHEEP_RUST_ERR_ARG;
+    }
     let vec_bytes = len.saturating_mul(core::mem::size_of::<u32>());
     let total_bytes = vec_bytes.saturating_add(text.len());
 
@@ -118,13 +123,13 @@ pub extern "C" fn sheep_rust_alloc_oom_check(request_bytes: u32) -> i32 {
     }
     // Touch the first byte so an unexpected success cannot be elided.
     buf.push(0x5a);
-    let _ = null_mut::<u8>();
     SHEEP_RUST_OK
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use core::ptr::null_mut;
 
     #[test]
     fn core_tally_changes_with_input() {
