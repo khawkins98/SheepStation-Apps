@@ -142,3 +142,37 @@ WebView, networking, and host folder sharing disabled:
    its run count, reports `rc=-2 caught`, and leaves `Live Allocs: 0`.
 5. Press **Command-R** to reset to `0`, then quit with **Command-Q** and shut
    down Mac OS 9.2.2 cleanly.
+
+## SheepKit and Toolbox ABI verification (`#48`)
+
+`kit/SheepKit/RustAbi.h` and `kit/SheepKit/RustRuntime.c` define the opt-in
+C <-> Rust ABI contract for `SheepKit` and Classic Mac OS Toolbox calls:
+
+- **Scalar and explicit-pointer FFI:** Public `SheepKit` bindings only pass
+  scalars and explicit pointers across `extern "C"`. `tools/rust_ppc.py` checks
+  every `extern "C"` declaration and callback type alias (`tests/rust_abi_negative.py`
+  verifies compile-time/preflight rejection of by-value aggregate arguments,
+  by-value aggregate returns, callbacks taking/returning by-value aggregates,
+  and naturally aligned `FSSpec` structs).
+- **`mac68k` 2-byte packing:** Classic Toolbox structs (`Point`, `Rect`,
+  `RGBColor`, `EventRecord`, `FSSpec`, `CInfoPBRec`, `HParamBlockRec`) use
+  `#[repr(C, packed(2))]` in Rust and `_Static_assert` against `<Multiverse.h>`
+  in C, plus `SheepLayoutDesc` validation at boundary entry before dereferencing.
+- **Toolbox shims and isolated `sret` probe:** `sheep_tb_pt_in_rect` wraps
+  by-value `PtInRect(Point, const Rect *)` through explicit pointers. An
+  isolated `sret` probe (`examples/SheepKitRust/src/sret_probe.rs`) stays
+  excluded from `kit/SheepKit/RustAbi.h`.
+
+Build and verify the host and guest ABI targets (opt-in; ordinary `make test`
+and `make build` stay Rust-free):
+
+```sh
+make rust-abi
+make test-rust-abi
+make test-rust-abi-negative
+python3 -B tests/rust_abi_forks.py
+```
+
+This builds `SheepKitRust` (`SkR1`, interactive `640x480` `LabKit` UI) and
+`RustAbiProbe` (`RaP1`, headless `TestOut:rust_abi_report.txt` + nonce-matched
+`[SHEEPSTATION-TESTBENCH]` probe) under `out/rust-abi/`.
