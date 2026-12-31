@@ -1,0 +1,4 @@
+# Translator pin. MIT licence, copyright (c) 2021 Bastian Mueller.
+w2c2_url=https://github.com/turbolent/w2c2
+w2c2_commit=b0df88f5f877aed16eae32b1699c55cd0b4d2027
+w2c2_base_h_runtime_checks=W2C2_RUNTIME_CHECKS=1
