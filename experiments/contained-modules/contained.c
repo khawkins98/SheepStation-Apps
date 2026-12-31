@@ -123,6 +123,8 @@ void cm_close(cm_job *job) {
 
 int cm_run(cm_job *job, cm_export function, U32 a, U32 b, size_t stack_size, U32 *result) {
     unsigned long here = (unsigned long)__builtin_frame_address(0);
+    if (job->owner)
+        return CM_BUSY;
     job->owner = cm_port_self();
     job->entry_stack = here;
     job->context.stack_limit = here - stack_size + CM_STACK_RESERVE;

@@ -9,7 +9,7 @@ from unicorn import ppc_const as ppc
 
 ARMS = ("unchecked", "stock", "narrow", "entry", "all", "depth")
 # name, index in cost_bench.c, a, b, expected result from cases.txt
-WORK = (("work: loops, one call", 0, 1, 4, 0x708394), ("calls: 1973 tiny calls", 1, 15, 0, 610),
+WORK = (("work: loops, one call", 0, 1, 4, 0x708394), ("calls: 987 tiny calls", 1, 15, 0, 610),
         ("recurse: 201 nested calls", 2, 200, 1, 0xCF4A6539), ("edit: one short loop", 3, 4096, 1, 4096))
 STACK_TOP, STOP = 0x7FF00000, 0x7FF80000
 

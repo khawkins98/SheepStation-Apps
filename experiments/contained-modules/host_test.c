@@ -8,12 +8,17 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
-enum { STACK = 256 * 1024, COUNT = sizeof cm_cases / sizeof cm_cases[0] };
+/* STACK_SPARE is what must be left when the check fires: room for the largest
+ * frame guest_build.sh accepts (4096), the runtime helpers and longjmp. */
+enum { STACK = 256 * 1024, BUDGET = STACK - 16384, STACK_SPARE = 8192, COUNT = sizeof cm_cases / sizeof cm_cases[0] };
 
 void *cm_port_self(void) { return (void *)pthread_self(); }
 
+static int nested = CM_NOT_RUN; /* Set by nested_child: the import calls cm_run. */
+
 int cm_port_ask(cm_job *job, U32 value, U32 *answer) {
-    (void)job;
+    if (nested != CM_NOT_RUN)
+        nested = cm_run(job, m5_casesExport7_service, 1, value, BUDGET, answer);
     *answer = value * 2;
     return CM_OK;
 }
@@ -22,7 +27,7 @@ struct call { cm_job *job; cm_export function; U32 a, b, result; int reason; };
 
 static void *worker(void *p) {
     struct call *c = p;
-    c->reason = cm_run(c->job, c->function, c->a, c->b, STACK - 16384, &c->result);
+    c->reason = cm_run(c->job, c->function, c->a, c->b, BUDGET, &c->result);
     return NULL;
 }
 
@@ -94,6 +99,26 @@ static int allocation_child(void) {
     return 1;
 }
 
+/* The check must fire while there is still stack to recover with. */
+static int reserve_child(void) {
+    static cm_job job;
+    struct call c = {&job, m5_casesExport7_recurse, 0x7fffffff, 1, 0, 0};
+    if (cm_open(&job, block)) return 4;
+    on_thread(&c, 0);
+    return c.reason == CM_STACK && job.entry_stack - job.failed_stack <= BUDGET - STACK_SPARE ? 0 : 1;
+}
+
+/* A nested cm_run is refused, and the outer call still finishes. */
+static int nested_child(void) {
+    static cm_job job;
+    struct call c = {&job, m5_casesExport7_service, 5, 10, 0, 0};
+    if (cm_open(&job, block)) return 4;
+    alarm(10);
+    nested = CM_OK;
+    on_thread(&c, 0);
+    return nested == CM_BUSY && c.reason == CM_OK && c.result == 120 ? 0 : 1;
+}
+
 /* One job loops while another traps; only the second may end. */
 static int pair_child(void) {
     static cm_job job, other;
@@ -124,6 +149,7 @@ static int report(const char *name, int status) {
 static const struct { const char *name; int (*run)(void); } extra[] = {
     {"stop-request", stop_child}, {"guard-control", control_child},
     {"allocation-fails", allocation_child}, {"two-at-once", pair_child},
+    {"stack-reserve", reserve_child}, {"nested-run", nested_child},
 };
 
 int main(void) {

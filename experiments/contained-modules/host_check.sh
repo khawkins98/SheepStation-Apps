@@ -17,7 +17,21 @@ build() { # build ARM FLAGS...
 build checked -DW2C2_RUNTIME_CHECKS=1 -DCM_LOOP_CHECK
 build stock -DW2C2_RUNTIME_CHECKS=1 -DCM_NO_ENTRY_CHECK -DCM_WIDE_BOUNDS
 build unchecked -DW2C2_RUNTIME_CHECKS=0 -DCM_NO_ENTRY_CHECK
-# Controls: the arms without a check are expected to miss cases.
-"$out/host-stock" && { echo "stock arm missed nothing, so the stack cases prove nothing" >&2; exit 1; }
-"$out/host-unchecked" && { echo "unchecked arm missed nothing" >&2; exit 1; }
+# Controls: a build without a check must miss the cases that check is for. Ask
+# for them by name, because other cases also fail and would hide a deleted one.
+must_miss() { # must_miss ARM CASE...
+    local arm=$1 name; shift
+    "$out/host-$arm" >"$out/host-$arm.txt" || true
+    cat "$out/host-$arm.txt"
+    for name in "$@"; do
+        grep -q "^MISS $name " "$out/host-$arm.txt" ||
+            { echo "$arm build did not miss $name, so that case proves nothing" >&2; exit 1; }
+    done
+}
+must_miss stock recurse-runaway mutual-runaway stop-request
+must_miss unchecked load8-end store32-wild indirect-null
+# Control: the smallest valid module with a start function must be refused.
+printf '\0asm\1\0\0\0\1\4\1\140\0\0\3\2\1\0\10\1\0\12\4\1\2\0\13' >"$out/start.wasm"
+python3 -I "$here/refuse_start.py" "$out/start.wasm" 2>/dev/null &&
+    { echo "a module with a start function was accepted" >&2; exit 1; }
 "$out/host-checked"

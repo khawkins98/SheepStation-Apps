@@ -17,14 +17,16 @@ for f in "$out"/w2c2/w2c2/*.c; do case "$f" in *test*) ;; *) sources+=("$f") ;; 
 cc -O1 -w -DHAS_GETOPT=1 -DHAS_UNISTD=1 -DHAS_LIBGEN=1 -DHAS_STRDUP=1 -DHAS_STRNDUP=1 \
     -DHAS_GLOB=1 -DHAS_PTHREAD=0 "${sources[@]}" -o "$out/w2c2-bin"
 
-# --stack-first puts the C stack below static data, so overflowing it leaves the
-# module's memory and traps. With --no-stack-first the overflow lands in static
-# data and nothing reports it. Recent LLVM defaults to the former; ask anyway.
+# --stack-first puts the C stack at the bottom of the module's memory, so running
+# off it reaches addresses below zero, which trap. A large frame can still skip
+# past them (see README). With --no-stack-first the overflow lands in static data
+# and nothing reports it. Recent LLVM defaults to the former; ask anyway.
 "$CLANG" --target=wasm32 -mcpu=mvp -mbulk-memory -mbulk-memory-opt -O2 -ffreestanding -nostdlib \
     -fno-delete-null-pointer-checks -Wall -Wextra -Wno-int-to-pointer-cast -Wno-pointer-to-int-cast \
     -Wl,--no-entry -Wl,--stack-first -Wl,-z,stack-size=8192 \
     -Wl,--initial-memory=131072 -Wl,--max-memory=262144 -Wl,--strip-all \
     "$here/cases.c" -o "$out/cases.wasm"
+python3 -I "$here/refuse_start.py" "$out/cases.wasm"
 mkdir -p "$out/gen"
 cp "$out/cases.wasm" "$out/gen/"
 (cd "$out/gen" && "$out/w2c2-bin" -m cases.wasm cases.c 2>/dev/null)

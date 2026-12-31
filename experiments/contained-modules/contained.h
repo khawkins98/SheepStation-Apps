@@ -19,7 +19,8 @@ enum {
     CM_STOPPED = 101,   /* The app asked the job to stop. */
     CM_NO_MEMORY = 102, /* Could not create the instance. */
     CM_NOT_RUN = 103,
-    CM_SERVICE = 104    /* A request to the app could not be sent or answered. */
+    CM_SERVICE = 104,   /* A request to the app could not be sent or answered. */
+    CM_BUSY = 105       /* This job is already running. Nothing was changed. */
 };
 
 enum {
@@ -56,8 +57,13 @@ void *cm_port_self(void);
  * worker can still end itself. Returns CM_OK and sets *answer, or a reason. */
 int cm_port_ask(cm_job *job, U32 value, U32 *answer);
 
-int cm_open(cm_job *job, uint8_t *block); /* App side only. */
+/* App side only. Runs on the caller's thread with no stack limit, so the module
+ * must not have a start function. refuse_start.py checks that at build time. */
+int cm_open(cm_job *job, uint8_t *block);
 void cm_close(cm_job *job);               /* App side, after the worker has ended. */
+/* One call at a time per job. An import that calls this for the job it serves
+ * gets CM_BUSY: a second call would restart the stack budget and overwrite the
+ * place a trap returns to. */
 int cm_run(cm_job *job, cm_export function, U32 a, U32 b, size_t stack_size, U32 *result);
 void cm_stop(cm_job *job); /* App side, any time. */
 long cm_guard_damage(const cm_job *job);

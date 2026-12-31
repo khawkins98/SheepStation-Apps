@@ -26,7 +26,8 @@ cd experiments/contained-modules
 
 `host_check.sh` runs [cases.txt](cases.txt) in each engine it finds, then runs the
 same translated C natively in three builds. Two of them leave checks out on
-purpose and must miss cases, which shows that the cases can fail.
+purpose. Each must miss certain named cases, which shows that those cases can
+fail.
 
 The guest run also needs a built SheepStation checkout, a Python environment with
 its `SheepShaver/e2e/requirements.txt`, hfsutils and your own installed 9.2.2
@@ -68,9 +69,32 @@ Two small changes to the translator make this practical.
   bits instead of 64. It is only for memories smaller than 4 GiB. The offset carry
   is still checked.
 
-A C or Rust module also keeps a second stack inside its own memory. Link with
-`--stack-first` so that overflowing it traps. With `--no-stack-first` a test
-overflow went unreported.
+A C or Rust module also keeps a second stack inside its own memory, and nothing
+checks that one directly. Link with `--stack-first`, which puts it at the bottom
+of memory. Recursion that overflows it then usually reaches an address below zero
+and traps. One large frame can skip past those addresses. With an 8 KB stack and
+a 12,000-byte array, writes to the first 3,808 bytes trapped. Writes from index
+3,808 up landed on valid addresses in the module's own memory and were not
+noticed. The app's memory is not affected, but the module's answer may be wrong.
+With `--no-stack-first` a test overflow went unreported.
+
+## Rules for a module and its app
+
+- **No start function.** Creating an instance runs it on the app's own thread,
+  without a stack limit and with no way to stop it. Runaway recursion there
+  crashed the test program, and an endless loop never returned.
+  `module_build.sh` refuses such a module.
+- **An import must not call `cm_run` for the job it is serving.** The call returns
+  `CM_BUSY` and changes nothing. Before this was refused, it restarted the stack
+  budget each time and crashed.
+
+## What the evidence means
+
+The trap code is the evidence that a mistake was caught. The guard bytes are a
+second, weaker check. They sit in the 64 KB on each side of the module's memory,
+so they miss a write that lands further away and one that wraps to a valid
+address inside the module. Unchanged guard bytes alone do not show that nothing
+else was written.
 
 ## What the checks cost
 
@@ -83,7 +107,7 @@ check with a depth counter, for comparison.
 | Work | unchecked | stock | narrow | entry | all | depth |
 |---|---:|---:|---:|---:|---:|---:|
 | work: loops, one call | 342732 (-61%) | 885812 (+0%) | 502529 (-43%) | 502532 (-43%) | 575213 (-35%) | 502541 (-43%) |
-| calls: 1973 tiny calls | 12602 (+0%) | 12602 (+0%) | 12602 (+0%) | 39393 (+213%) | 37463 (+197%) | 45694 (+263%) |
+| calls: 987 tiny calls | 12602 (+0%) | 12602 (+0%) | 12602 (+0%) | 39393 (+213%) | 37463 (+197%) | 45694 (+263%) |
 | recurse: 201 nested calls | 2128 (+0%) | 2128 (+0%) | 2128 (+0%) | 3035 (+43%) | 3035 (+43%) | 6038 (+184%) |
 | edit: one short loop | 36905 (-38%) | 59449 (+0%) | 47149 (-21%) | 47152 (-21%) | 53303 (-10%) | 47160 (-21%) |
 
