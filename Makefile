@@ -36,6 +36,8 @@ test:
 	python3 -B tests/batch_image_forks.py --synthetic
 	cc -std=c11 -Wall -Wextra -Werror -Iapps/SheepBatchImage -Iapps/SheepBatchImage/filter tests/batch_image_c_ref.c -o build/batch_image_c_ref
 	build/batch_image_c_ref
+	cc -std=c11 -Wall -Wextra -Werror -Iapps/SheepBatchImage -Iapps/SheepBatchImage/filter tests/batch_engine_host.c -o build/batch_engine_host
+	build/batch_engine_host
 	cc -std=c11 -Wall -Wextra -Werror -DRUST_ABI_HOST_ORACLE_ONLY -Ikit/SheepKit tests/rust_abi_host.c -o build/rust_abi_host_oracle
 	build/rust_abi_host_oracle
 	cc -std=c11 -Wall -Wextra -Werror -ffp-contract=off tests/native_photo.c examples/NativePhoto/port.c -lm -o build/native_photo
@@ -209,7 +211,7 @@ edge-test: doctor
 		-DCMAKE_BUILD_TYPE=Release && cmake --build build --parallel 2 --target EdgeTest_APPL'
 	python3 -B tools/warm.py build/edges/EdgeTest.bin
 
-.PHONY: first-app check-rust-ppc-toolchain first-app-rust test-rust-ppc rust-abi test-rust-abi test-rust-abi-negative batch-image-rust test-batch-image
+.PHONY: first-app check-rust-ppc-toolchain first-app-rust test-rust-ppc rust-abi test-rust-abi test-rust-abi-negative batch-image-rust batch-image-faults test-batch-image
 first-app: doctor
 	@mkdir -p build/first-app
 	docker run --rm --pull=never --platform linux/amd64 --network=none \
@@ -239,6 +241,9 @@ test-rust-abi-negative:
 
 batch-image-rust: doctor check-rust-ppc-toolchain
 	python3 -B tools/rust_ppc.py --build --preset batch-image-rust
+
+batch-image-faults: doctor check-rust-ppc-toolchain
+	python3 -B tools/rust_ppc.py --build --preset batch-image-faults
 
 test-batch-image:
 	python3 -B tests/batch_image_host.py

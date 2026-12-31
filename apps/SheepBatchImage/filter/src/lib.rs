@@ -24,13 +24,22 @@ pub const BATCH_MAX_IMAGE_BYTES: u32 = 16 * 1024 * 1024;
 
 #[cfg(not(test))]
 extern "C" {
-    fn sheep_rt_abort() -> !;
+    fn sheep_batch_abort() -> !;
 }
 
 #[cfg(not(test))]
 #[panic_handler]
 fn on_panic(_info: &PanicInfo) -> ! {
-    unsafe { sheep_rt_abort() }
+    // A worker task may be running this, so the application decides how to stop.
+    // The usual sheep_rt_abort is only for the application thread.
+    unsafe { sheep_batch_abort() }
+}
+
+/// Test build only: a real panic, so a guest run can check how one ends.
+#[cfg(all(feature = "faults", not(test)))]
+#[no_mangle]
+pub extern "C" fn sheep_batch_fault_panic() {
+    panic!();
 }
 
 #[inline]

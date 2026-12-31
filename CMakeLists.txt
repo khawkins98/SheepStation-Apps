@@ -118,6 +118,11 @@ if(BUILD_BATCH_IMAGE)
                                apps/SheepBatchImage apps/SheepBatchImage/filter
                                kit/SheepKit kit/GuestTools)
     target_link_libraries(SheepBatchImage SheepKit "${RUST_PPC_LIB}")
+    # Test build whose workers fail on purpose. Set only by `make batch-image-faults`.
+    option(BATCH_IMAGE_FAULTS "Make some SheepBatchImage workers fail on purpose" OFF)
+    if(BATCH_IMAGE_FAULTS)
+        target_compile_definitions(SheepBatchImage PRIVATE BATCH_FAULTS=1)
+    endif()
 endif()
 
 option(BUILD_NATIVE_PHOTO "Build the standalone PowerPC photo editor" OFF)

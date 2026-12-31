@@ -88,7 +88,9 @@ Observe these limits for every native Rust guest crate:
   with Classic Mac OS `NewPtr` and `DisposePtr` (bounded per-allocation size
   and alignment). Never allocate from MP tasks, and always use fallible
   allocations (`try_reserve`, `try_reserve_exact`) where OOM can be handled.
-- **Abort on panic:** `panic = "abort"` routes panics to `ExitToShell()`.
+- **Abort on panic:** `panic = "abort"` routes panics to `ExitToShell()`, which
+  only the application thread may call. If MP tasks run the crate, give it its
+  own panic exit, like `sheep_batch_abort` in `SheepBatchImage`.
 - **Movable handles:** Never retain a raw pointer into a movable Classic `Handle`
   across any Toolbox call that can move memory.
 - **AIX memory intrinsics:** LLVM's `powerpc-ibm-aix` backend emits calls to

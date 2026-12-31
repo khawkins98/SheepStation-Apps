@@ -12,7 +12,9 @@
  *   3. Classic Memory Manager GlobalAlloc hooks (NewPtr/DisposePtr) run only on
  *      the application thread; never allocate from MP tasks, and never hold raw
  *      pointers into movable Classic Handles across calls that move memory.
- *   4. Rust builds use panic = "abort", routing panics to ExitToShell().
+ *   4. Rust builds use panic = "abort", routing panics to ExitToShell(). That is
+ *      only allowed on the application thread. A crate that MP tasks run must
+ *      end its panic another way; see sheep_batch_abort in SheepBatchImage.c.
  */
 #ifndef SHEEP_KIT_RUST_ABI_H
 #define SHEEP_KIT_RUST_ABI_H

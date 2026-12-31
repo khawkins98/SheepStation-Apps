@@ -6,8 +6,10 @@
  *   - Application thread owns LabKit/SheepKit UI, File Manager (OwnedFile/
  *     Destination.h), and heap allocations (sheep_rt_alloc/sheep_rt_free).
  *   - MP tasks (when enabled and MPIsFullyInitialized()) compute only pure
- *     sheep_batch_filter_tile() slices over pre-allocated caller buffers and
- *     notify reply_q before exiting via MPExit(0).
+ *     sheep_batch_filter_tile() slices over pre-allocated caller buffers, then
+ *     post one reply to g_reply_q and end. Mac OS posts a separate message to
+ *     g_ended_q when a task ends for any reason. The buffers and tile records
+ *     belong to the tasks until every one of those messages has arrived.
  */
 #include "LabKit.h"
 #include "Platinum.h"
@@ -39,6 +41,14 @@ enum {
     kSourceChangedErr = -31882
 };
 
+/* How long to wait, in ticks (60 per second), for a worker task to end. */
+enum {
+    kCancelWaitTicks = 60,      /* Pause after Cancel; idle time finishes the wait. */
+    kQuitWaitTicks = 120,       /* Quit goes ahead after this. */
+    kWorkerWaitTicks = 10 * 60, /* Then Mac OS is asked to end the task. */
+    kStopWaitTicks = 120        /* Then the job is set aside for good. */
+};
+
 typedef SInt32 OSStatus;
 typedef UInt32 ItemCount;
 typedef UInt32 ByteCount;
@@ -50,10 +60,13 @@ typedef OSStatus (*MpTaskProc)(void *parameter);
 typedef Boolean (*FnMPIsFullyInitialized)(void);
 typedef ItemCount (*FnMPProcessors)(void);
 typedef OSStatus (*FnMPCreateTask)(MpTaskProc, void *, ByteCount, MPQueueID, void *, void *, OptionBits, MPTaskID *);
+typedef OSStatus (*FnMPTerminateTask)(MPTaskID, OSStatus);
 typedef void (*FnMPExit)(OSStatus);
 typedef void (*FnMPYield)(void);
+typedef MPTaskID (*FnMPCurrentTaskID)(void);
 typedef OSStatus (*FnMPCreateQueue)(MPQueueID *);
 typedef OSStatus (*FnMPDeleteQueue)(MPQueueID);
+typedef OSStatus (*FnMPSetQueueReserve)(MPQueueID, ItemCount);
 typedef OSStatus (*FnMPNotifyQueue)(MPQueueID, void *, void *, void *);
 typedef OSStatus (*FnMPWaitOnQueue)(MPQueueID, void **, void **, void **, SInt32);
 
@@ -62,10 +75,13 @@ static struct {
     FnMPIsFullyInitialized MPIsFullyInitialized;
     FnMPProcessors MPProcessors;
     FnMPCreateTask MPCreateTask;
+    FnMPTerminateTask MPTerminateTask;
     FnMPExit MPExit;
     FnMPYield MPYield;
+    FnMPCurrentTaskID MPCurrentTaskID;
     FnMPCreateQueue MPCreateQueue;
     FnMPDeleteQueue MPDeleteQueue;
+    FnMPSetQueueReserve MPSetQueueReserve;
     FnMPNotifyQueue MPNotifyQueue;
     FnMPWaitOnQueue MPWaitOnQueue;
 } g_mp;
@@ -105,7 +121,11 @@ static const LabItem menu[] = {
 };
 
 static BatchEngineState g_engine;
-static MPQueueID g_reply_q = NULL;
+static MPQueueID g_reply_q = NULL; /* Written by workers. */
+static MPQueueID g_ended_q = NULL; /* Written by Mac OS when a worker ends. */
+static MPTaskID g_app_task = NULL;
+static MPTaskID g_tasks[kBatchMaxTiles]; /* By tile, for the current job. */
+static int g_stopping = 0; /* Mac OS has been asked to end the current job's tasks. */
 
 static uint8_t *g_src_buf = NULL;
 static uint8_t *g_dst_buf = NULL;
@@ -213,27 +233,54 @@ static void resolveMpLibrary(void)
             mpLookup(mp_conn, "_MPIsFullyInitialized", (void **)&g_mp.MPIsFullyInitialized) &&
             mpLookup(mp_conn, "MPProcessors", (void **)&g_mp.MPProcessors) &&
             mpLookup(mp_conn, "MPCreateTask", (void **)&g_mp.MPCreateTask) &&
+            mpLookup(mp_conn, "MPTerminateTask", (void **)&g_mp.MPTerminateTask) &&
             mpLookup(mp_conn, "MPExit", (void **)&g_mp.MPExit) &&
             mpLookup(mp_conn, "MPYield", (void **)&g_mp.MPYield) &&
+            mpLookup(mp_conn, "MPCurrentTaskID", (void **)&g_mp.MPCurrentTaskID) &&
             mpLookup(mp_conn, "MPCreateQueue", (void **)&g_mp.MPCreateQueue) &&
             mpLookup(mp_conn, "MPDeleteQueue", (void **)&g_mp.MPDeleteQueue) &&
+            mpLookup(mp_conn, "MPSetQueueReserve", (void **)&g_mp.MPSetQueueReserve) &&
             mpLookup(mp_conn, "MPNotifyQueue", (void **)&g_mp.MPNotifyQueue) &&
             mpLookup(mp_conn, "MPWaitOnQueue", (void **)&g_mp.MPWaitOnQueue);
     }
     if (g_mp.ok && !g_mp.MPIsFullyInitialized()) {
         g_mp.ok = false;
     }
+    if (g_mp.ok) {
+        g_app_task = g_mp.MPCurrentTaskID();
+    }
 }
 
-/* Pure compute MP worker: zero allocation, zero File Manager, zero Toolbox UI. */
+/* Where a Rust panic in the filter ends up. ExitToShell may only be called on
+   the application thread, so a worker ends just its own task, without a reply.
+   The exit status tells the application why. In Serial mode the filter runs on
+   the application thread, and a panic still quits the application. */
+void sheep_batch_abort(void)
+{
+    if (g_mp.ok && g_mp.MPCurrentTaskID() != g_app_task) {
+        g_mp.MPExit(BATCH_ERR_PANIC);
+    }
+    sheep_rt_abort();
+}
+
+#ifdef BATCH_FAULTS
+#include "batch_faults.h" /* Test build only; see docs/batch-image-converter.md. */
+#define FAULT_TEST(...) __VA_ARGS__
+#else
+#define FAULT_TEST(...) /* The released application contains none of these. */
+#endif
+
+/* Pure compute MP worker: zero allocation, zero File Manager, zero Toolbox UI.
+   It only reads the tile record. The application thread writes to it. */
 static OSStatus mp_tile_worker(void *arg)
 {
-    BatchTileTask *t = (BatchTileTask *)arg;
-    int32_t rc = sheep_batch_filter_tile(
+    const BatchTileTask *t = (const BatchTileTask *)arg;
+    int32_t rc;
+    FAULT_TEST(batch_fault_in_worker(t));
+    rc = sheep_batch_filter_tile(
         t->src, t->src_len,
         t->dst, t->dst_len,
         t->width, t->tile_rows, t->stride);
-    t->status = rc;
     (void)g_mp.MPNotifyQueue(
         g_reply_q,
         (void *)(uintptr_t)t->job_id,
@@ -251,34 +298,85 @@ static void cleanupOwnedTemp(void)
     }
 }
 
-static void drainQueueStep(void)
+static int openQueue(MPQueueID *q)
 {
-    void *p1 = NULL, *p2 = NULL, *p3 = NULL;
-    if (!g_mp.ok || g_reply_q == NULL) {
-        return;
+    if (*q == NULL) {
+        if (g_mp.MPCreateQueue(q) != noErr) {
+            *q = NULL;
+            return 0;
+        }
+        /* Room set aside now cannot run out when a worker needs to report. */
+        (void)g_mp.MPSetQueueReserve(*q, kBatchMaxTiles);
     }
-    while (g_mp.MPWaitOnQueue(g_reply_q, &p1, &p2, &p3, 0 /* kDurationImmediate */) == noErr) {
-        uint32_t msg_job = (uint32_t)(uintptr_t)p1;
-        uint32_t msg_tile = (uint32_t)(uintptr_t)p2;
-        int32_t msg_rc = (int32_t)(intptr_t)p3;
-        int job_ready = 0;
-        (void)batch_engine_on_completion(&g_engine, msg_job, msg_tile, msg_rc, &job_ready);
-        if (job_ready && g_batch_active && g_batch_idx < g_file_count) {
-            /* Publication handled in idle tick via state flag. */
-            g_engine.last_error = BATCH_OK;
+    return 1;
+}
+
+static int openQueues(void)
+{
+    return openQueue(&g_reply_q) && openQueue(&g_ended_q);
+}
+
+/* Starts one task per tile and returns how many started. */
+static uint32_t startWorkers(void)
+{
+    uint32_t started = 0u;
+    while (started < g_engine.tiles_total) {
+        BatchTileTask *t = &g_engine.tiles[started];
+        if (g_mp.MPCreateTask(mp_tile_worker, t, 64 * 1024, g_ended_q,
+                              (void *)(uintptr_t)t->job_id,
+                              (void *)(uintptr_t)t->tile_idx, 0, &g_tasks[started]) != noErr) {
+            break;
+        }
+        ++started;
+    }
+    g_stopping = 0;
+    batch_engine_mark_dispatched(&g_engine, started);
+    return started;
+}
+
+/* Records every waiting message and returns the job's outcome, if any. A worker
+   replies before it ends, so after taking a termination message the replies are
+   read again. Otherwise a reply that arrived in between would look missing. */
+static int collectMessages(void)
+{
+    int outcome = kBatchJobPending;
+    if (!g_mp.ok || g_reply_q == NULL || g_ended_q == NULL) {
+        return outcome;
+    }
+    for (;;) {
+        void *job = NULL, *tile = NULL, *status = NULL;
+        void *r1 = NULL, *r2 = NULL, *r3 = NULL;
+        int settled = kBatchJobPending;
+        int ended = g_mp.MPWaitOnQueue(g_ended_q, &job, &tile, &status,
+                                       0 /* kDurationImmediate */) == noErr;
+        while (g_mp.MPWaitOnQueue(g_reply_q, &r1, &r2, &r3, 0) == noErr) {
+            (void)batch_engine_on_completion(&g_engine, (uint32_t)(uintptr_t)r1,
+                                             (uint32_t)(uintptr_t)r2,
+                                             (int32_t)(intptr_t)r3, NULL);
+        }
+        if (!ended) {
+            return outcome;
+        }
+        (void)batch_engine_on_termination(&g_engine, (uint32_t)(uintptr_t)job,
+                                          (uint32_t)(uintptr_t)tile,
+                                          (int32_t)(intptr_t)status, &settled);
+        if (settled != kBatchJobPending) {
+            outcome = settled;
         }
     }
 }
 
-static void drainAllInFlightBounded(void)
+/* Waits for a cancelled job's workers to end, but never longer than `ticks`. */
+static void waitForWorkers(uint32_t ticks)
 {
-    unsigned spins = 0u;
-    while (g_engine.in_flight_tasks > 0u && spins < 50000u) {
-        drainQueueStep();
-        if (g_engine.in_flight_tasks > 0u && g_mp.ok && g_mp.MPYield != NULL) {
-            g_mp.MPYield();
+    uint32_t start = (uint32_t)TickCount();
+    for (;;) {
+        (void)collectMessages();
+        if (g_engine.in_flight_tasks == 0u || g_engine.quarantined ||
+            (uint32_t)TickCount() - start >= ticks) {
+            return;
         }
-        ++spins;
+        g_mp.MPYield();
     }
 }
 
@@ -393,16 +491,17 @@ static void autoDiscoverDefaults(void)
 
 static void syncControls(void)
 {
+    int stuck = g_engine.quarantined;
     int busy = g_batch_active || g_engine.active || g_engine.in_flight_tasks > 0u;
     LabEnable(CmdChooseInput, !busy);
     LabEnable(CmdChooseDest, !busy);
     LabEnable(CmdToggleMp, !busy && g_mp.ok);
     LabSet(CmdToggleMp, g_use_mp ? 1 : 0);
     LabTitle(CmdConvert, g_has_run ? "Retry" : "Convert");
-    LabEnable(CmdConvert, !busy && !g_engine.quit_pending && g_buffers_ready &&
+    LabEnable(CmdConvert, !busy && g_buffers_ready &&
               g_input_valid && g_dest_valid && g_file_count > 0u);
-    LabEnable(CmdCancel, busy);
-    LabEnable(CmdStressCancel, !busy && !g_engine.quit_pending && g_buffers_ready);
+    LabEnable(CmdCancel, busy && !stuck);
+    LabEnable(CmdStressCancel, !busy && g_buffers_ready);
     LabRefresh();
 }
 
@@ -430,11 +529,57 @@ static void makeOutputSpec(const BatchFile *f, FSSpec *out_spec)
 static void failCurrentFile(const char *reason)
 {
     BatchFile *f = &g_files[g_batch_idx];
+    FAULT_TEST(batch_fault_log("%s: %s", f->name, reason));
     f->state = FileRefused;
     snprintf(f->note, sizeof(f->note), "%s", reason);
     ++g_done_err;
     cleanupOwnedTemp();
     ++g_batch_idx;
+}
+
+static const char *failureText(int32_t error)
+{
+    switch (error) {
+    case BATCH_ERR_PANIC: return "Failed: filter crashed";
+    case BATCH_ERR_LOST: return "Failed: worker gave no result";
+    case BATCH_ERR_START: return "Failed: could not start workers";
+    case BATCH_ERR_STUCK: return "Failed: worker stopped responding";
+    default: return "Refused: tile error";
+    }
+}
+
+/* Gives up on a job whose workers should have ended long ago. A worker stuck in
+   a loop never ends by itself, and no other file can be converted until it has.
+   MPTerminateTask only asks. The buffers are used again only after Mac OS has
+   confirmed with a termination message that the worker ended. A worker holds no
+   memory or locks of its own, but ending one in the middle of its reply, inside
+   MPNotifyQueue, is untested on Mac OS. */
+static void stopWorkers(void)
+{
+    g_stopping = 1;
+    batch_engine_fail(&g_engine, BATCH_ERR_STUCK);
+    g_engine.wait_armed = 0u;
+    FAULT_TEST(if (batch_fault_refuses_to_stop()) return);
+    for (uint32_t i = 0u; i < g_engine.tiles_total; ++i) {
+        if (g_engine.tiles[i].dispatched && !g_engine.tiles[i].terminated) {
+            (void)g_mp.MPTerminateTask(g_tasks[i], BATCH_ERR_STUCK);
+        }
+    }
+}
+
+/* A worker never ended and may still write to the buffers, so nothing here can
+   use them again. Quitting ends the worker, and reopening starts fresh. */
+static void setJobAside(void)
+{
+    batch_engine_quarantine(&g_engine);
+    FAULT_TEST(batch_fault_log_pulse("quarantined"));
+    if (g_batch_active) {
+        failCurrentFile(failureText(BATCH_ERR_STUCK));
+        g_batch_active = 0;
+    }
+    snprintf(g_status, sizeof(g_status),
+             "A worker stopped responding. Quit and reopen to convert more.");
+    syncControls();
 }
 
 static void startNextFile(void);
@@ -512,6 +657,7 @@ static void publishCompletedFile(void)
     f->state = FileDone;
     snprintf(f->note, sizeof(f->note), "Done %lux%lu crc=%08lx",
              (unsigned long)f->width, (unsigned long)f->height, (unsigned long)f->out_crc);
+    FAULT_TEST(batch_fault_log("%s: Done", f->name));
     ++g_done_ok;
     ++g_engine.jobs_completed;
     ++g_batch_idx;
@@ -520,7 +666,7 @@ static void publishCompletedFile(void)
 
 static void startNextFile(void)
 {
-    if (g_engine.in_flight_tasks > 0u || g_engine.quit_pending != 0u) {
+    if (!batch_engine_can_reclaim(&g_engine)) {
         return;
     }
     while (g_batch_idx < g_file_count && g_batch_active) {
@@ -614,32 +760,22 @@ static void startNextFile(void)
         f->width = w;
         f->height = h;
         f->state = FileRunning;
+        FAULT_TEST(batch_fault_choose(f->name));
         g_pixel_offset = px_off;
         snprintf(f->note, sizeof(f->note), "Running %lux%lu...", (unsigned long)w, (unsigned long)h);
 
         if (g_use_mp && g_mp.ok) {
-            if (g_reply_q == NULL && g_mp.MPCreateQueue(&g_reply_q) != noErr) {
+            if (!openQueues()) {
                 g_engine.active = 0u;
                 failCurrentFile("Err: MPCreateQueue");
                 continue;
             }
-            uint32_t launched = 0u;
-            OSStatus mp_err = noErr;
-            for (uint32_t i = 0u; i < g_engine.tiles_total; ++i) {
-                MPTaskID tid = NULL;
-                mp_err = g_mp.MPCreateTask(
-                    mp_tile_worker, &g_engine.tiles[i], 64 * 1024,
-                    NULL, NULL, NULL, 0, &tid);
-                if (mp_err != noErr || tid == NULL) {
-                    break;
+            if (startWorkers() < g_engine.tiles_total) {
+                batch_engine_fail(&g_engine, BATCH_ERR_START);
+                if (g_engine.in_flight_tasks > 0u) {
+                    return; /* onIdle settles the file when they have ended. */
                 }
-                ++launched;
-            }
-            batch_engine_mark_dispatched(&g_engine, launched);
-            if (launched < g_engine.tiles_total) {
-                batch_engine_begin_cancel(&g_engine);
-                drainAllInFlightBounded();
-                failCurrentFile("Err: MPCreateTask");
+                failCurrentFile(failureText(BATCH_ERR_START));
                 continue;
             }
             snprintf(g_status, sizeof(g_status), "MP Job #%lu: %s (%lu tiles)",
@@ -665,7 +801,8 @@ static void startNextFile(void)
 
 static void cancelBatch(void)
 {
-    if (!g_batch_active && !g_engine.active && g_engine.in_flight_tasks == 0u) {
+    if (g_engine.quarantined ||
+        (!g_batch_active && !g_engine.active && g_engine.in_flight_tasks == 0u)) {
         return;
     }
     batch_engine_begin_cancel(&g_engine);
@@ -675,7 +812,7 @@ static void cancelBatch(void)
         snprintf(g_files[g_batch_idx].note, sizeof(g_files[g_batch_idx].note), "Cancelled");
     }
     g_batch_active = 0;
-    drainAllInFlightBounded();
+    waitForWorkers(kCancelWaitTicks);
     snprintf(g_status, sizeof(g_status),
              "Cancelled (job=%lu in_flight=%lu stale=%lu)",
              (unsigned long)g_engine.current_job_id,
@@ -695,7 +832,7 @@ static void runStress100Cancels(void)
     if (!g_buffers_ready || !batch_engine_can_reclaim(&g_engine)) {
         return;
     }
-    if (use_mp && g_reply_q == NULL && g_mp.MPCreateQueue(&g_reply_q) != noErr) {
+    if (use_mp && !openQueues()) {
         snprintf(g_status, sizeof(g_status), "Stress fail: MPCreateQueue");
         syncControls();
         return;
@@ -709,16 +846,7 @@ static void runStress100Cancels(void)
             break;
         }
         if (use_mp) {
-            uint32_t launched = 0u;
-            for (uint32_t t = 0u; t < g_engine.tiles_total; ++t) {
-                MPTaskID tid = NULL;
-                if (g_mp.MPCreateTask(mp_tile_worker, &g_engine.tiles[t], 64 * 1024,
-                                      NULL, NULL, NULL, 0, &tid) != noErr || tid == NULL) {
-                    break;
-                }
-                ++launched;
-            }
-            batch_engine_mark_dispatched(&g_engine, launched);
+            (void)startWorkers();
         } else {
             batch_engine_mark_dispatched(&g_engine, g_engine.tiles_total);
         }
@@ -726,11 +854,12 @@ static void runStress100Cancels(void)
         batch_engine_begin_cancel(&g_engine);
 
         if (use_mp) {
-            drainAllInFlightBounded();
+            waitForWorkers(kWorkerWaitTicks);
         } else {
             for (uint32_t t = 0u; t < g_engine.tiles_total; ++t) {
                 BatchTileTask *task = &g_engine.tiles[t];
                 (void)batch_engine_on_completion(&g_engine, task->job_id, task->tile_idx, BATCH_OK, NULL);
+                (void)batch_engine_on_termination(&g_engine, task->job_id, task->tile_idx, BATCH_OK, NULL);
             }
         }
         if (g_engine.in_flight_tasks == 0u && g_engine.cancelling == 0u) {
@@ -750,37 +879,33 @@ static void runStress100Cancels(void)
 
 static unsigned onIdle(void)
 {
-    if (!g_batch_active && g_engine.in_flight_tasks == 0u) {
+    if (g_engine.quarantined || (!g_batch_active && g_engine.in_flight_tasks == 0u)) {
         return 30u;
     }
 
     if (g_use_mp && g_mp.ok) {
-        void *p1 = NULL, *p2 = NULL, *p3 = NULL;
-        int drained = 0;
-        while (g_reply_q != NULL &&
-               g_mp.MPWaitOnQueue(g_reply_q, &p1, &p2, &p3, 0) == noErr) {
-            uint32_t msg_job = (uint32_t)(uintptr_t)p1;
-            uint32_t msg_tile = (uint32_t)(uintptr_t)p2;
-            int32_t msg_rc = (int32_t)(intptr_t)p3;
-            int job_ready = 0;
-            int32_t rc = batch_engine_on_completion(&g_engine, msg_job, msg_tile, msg_rc, &job_ready);
-            drained = 1;
-            if (rc != BATCH_OK && g_batch_active && g_batch_idx < g_file_count) {
-                drainAllInFlightBounded();
-                failCurrentFile("Refused: tile error");
-                startNextFile();
-                syncControls();
-                break;
-            }
-            if (job_ready && g_batch_active) {
-                publishCompletedFile();
-                syncControls();
-                break;
-            }
-            LabRefresh();
-        }
-        if (drained && g_engine.in_flight_tasks == 0u && !g_batch_active) {
+        uint32_t running = g_engine.in_flight_tasks;
+        uint32_t done = g_engine.tiles_done;
+        int outcome = collectMessages();
+        if (outcome == kBatchJobReady) {
+            publishCompletedFile();
             syncControls();
+        } else if (outcome == kBatchJobFailed) {
+            FAULT_TEST(if (g_stopping) batch_fault_log_pulse("stopped"));
+            failCurrentFile(failureText(g_engine.last_error));
+            startNextFile();
+            syncControls();
+        } else if (batch_engine_wait_expired(&g_engine, (uint32_t)TickCount(),
+                                             g_stopping ? kStopWaitTicks : kWorkerWaitTicks)) {
+            if (g_stopping) {
+                setJobAside();
+                return 30u;
+            }
+            stopWorkers();
+        } else if (g_engine.in_flight_tasks == 0u) {
+            syncControls(); /* A cancelled job has settled. */
+        } else if (g_engine.in_flight_tasks != running || g_engine.tiles_done != done) {
+            LabRefresh();
         }
         return (g_batch_active || g_engine.in_flight_tasks > 0u) ? 1u : 30u;
     }
@@ -795,16 +920,18 @@ static unsigned onIdle(void)
         g_serial_last_tick = now;
         BatchTileTask *t = &g_engine.tiles[g_serial_next_tile++];
         int32_t rc;
-        int job_ready = 0;
+        int outcome = kBatchJobPending;
         batch_engine_mark_dispatched(&g_engine, 1u);
         rc = sheep_batch_filter_tile(
             t->src, t->src_len, t->dst, t->dst_len,
             t->width, t->tile_rows, t->stride);
-        rc = batch_engine_on_completion(&g_engine, t->job_id, t->tile_idx, rc, &job_ready);
-        if (rc != BATCH_OK) {
+        /* The call has returned, so the tile has both replied and ended. */
+        (void)batch_engine_on_completion(&g_engine, t->job_id, t->tile_idx, rc, NULL);
+        (void)batch_engine_on_termination(&g_engine, t->job_id, t->tile_idx, BATCH_OK, &outcome);
+        if (outcome == kBatchJobFailed) {
             failCurrentFile("Refused: serial tile error");
             startNextFile();
-        } else if (job_ready) {
+        } else if (outcome == kBatchJobReady) {
             publishCompletedFile();
         }
         syncControls();
@@ -960,14 +1087,22 @@ static void onKey(int character)
     }
 }
 
+/* Always agrees, because refusing would also stop Shut Down. Workers that are
+   still running after Cancel's wait are asked to end first. If one does not end
+   in time, quitting goes ahead and leaves it to Mac OS. */
 int LabMayClose(int interactive)
 {
     (void)interactive;
-    g_engine.quit_pending = 1u;
-    if (g_batch_active || g_engine.active || g_engine.in_flight_tasks > 0u) {
-        cancelBatch();
+    FAULT_TEST(batch_fault_log("asked to quit"));
+    cancelBatch();
+    if (g_engine.in_flight_tasks > 0u && !g_engine.quarantined) {
+        if (!g_stopping) {
+            stopWorkers();
+        }
+        waitForWorkers(kQuitWaitTicks);
+        FAULT_TEST(batch_fault_log_pulse("quit"));
     }
-    return batch_engine_can_reclaim(&g_engine);
+    return 1;
 }
 
 void LabDocumentActivate(int active)
@@ -977,9 +1112,10 @@ void LabDocumentActivate(int active)
 
 void LabDocumentDispose(void)
 {
-    g_engine.quit_pending = 1u;
+    FAULT_TEST(batch_fault_log("quitting"));
     cleanupOwnedTemp();
-    drainAllInFlightBounded();
+    /* While a worker may still be running, its buffers and queues stay as they
+       are. LabMayClose has already asked it to end and waited. */
     if (batch_engine_can_reclaim(&g_engine)) {
         if (g_src_buf != NULL) {
             sheep_rt_free(g_src_buf);
@@ -989,9 +1125,13 @@ void LabDocumentDispose(void)
             sheep_rt_free(g_dst_buf);
             g_dst_buf = NULL;
         }
-        if (g_reply_q != NULL && g_mp.ok && g_mp.MPDeleteQueue != NULL) {
+        if (g_reply_q != NULL) {
             (void)g_mp.MPDeleteQueue(g_reply_q);
             g_reply_q = NULL;
+        }
+        if (g_ended_q != NULL) {
+            (void)g_mp.MPDeleteQueue(g_ended_q);
+            g_ended_q = NULL;
         }
         g_buffers_ready = 0;
     }
@@ -1039,6 +1179,7 @@ int main(void)
         snprintf(g_status, sizeof(g_status), "Ready: %u input file(s), %s",
                  g_file_count, g_use_mp ? "MP Workers ON" : "Serial");
     }
+    FAULT_TEST(batch_fault_begin());
     syncControls();
     LabRun((LabActions){
         .paint = drawWindow,

@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import argparse
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import hashlib
 import json
 import os
@@ -76,6 +76,7 @@ class RustPreset:
     apps: tuple[AppSpec, ...]
     abi_sources: tuple[str, ...]
     build_std: tuple[str, ...] = ("core", "alloc")
+    cargo_features: tuple[str, ...] = ()
 
 
 PRESETS: dict[str, RustPreset] = {
@@ -120,6 +121,15 @@ PRESETS: dict[str, RustPreset] = {
         build_std=("core",),
     ),
 }
+# A test build in its own folders, so it cannot be mistaken for the released one.
+PRESETS["batch-image-faults"] = replace(
+    PRESETS["batch-image-rust"],
+    key="batch-image-faults",
+    build_rel="build/batch-image-faults",
+    out_rel="out/batch-image-faults",
+    cmake_flag="-DBUILD_BATCH_IMAGE=ON -DBATCH_IMAGE_FAULTS=ON",
+    cargo_features=("faults",),
+)
 
 
 def sha256_bytes(data: bytes) -> str:
@@ -759,6 +769,7 @@ def build_rust_staticlib(
         "-Zjson-target-spec",
         f"-Zbuild-std={','.join(preset.build_std)}",
         "-Zbuild-std-features=compiler-builtins-mem",
+        *(f"--features={name}" for name in preset.cargo_features),
     ]
 
     strict_offline = os.environ.get("RUST_PPC_OFFLINE", "").strip() == "1"
@@ -827,7 +838,7 @@ def repack_and_link_retro68(
             'mkdir -p "$1/rust-objs"; '
             '(cd "$1/rust-objs" && /usr/bin/ar x "/src/$2"); '
             '"$bin/powerpc-apple-macos-ar" rcsD "$1/$3" "$1"/rust-objs/*.o; '
-            'cmake -S /src -B "$1/cmake" "$4" '
+            'cmake -S /src -B "$1/cmake" $4 '
             '-DRUST_PPC_LIB="/src/$1/$3" '
             '-DCMAKE_TOOLCHAIN_FILE=/Retro68-build/toolchain/powerpc-apple-macos/cmake/retroppc.toolchain.cmake '
             '-DCMAKE_BUILD_TYPE=Release; '

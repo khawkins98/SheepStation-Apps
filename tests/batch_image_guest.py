@@ -15,6 +15,11 @@ networking/host-shares OFF) on private disposable disk clones:
   4. boot4-mp-sanity: Full 14-file MP Workers sanity (100x cancel stress,
      mid-work ``Esc`` cancel, ``Cmd-Q`` quit-during-work, relaunch ``Retry``,
      and C11 oracle parity).
+  5. boot5-worker-faults: ``make batch-image-faults`` build only. Workers that
+     give no reply, panic, reply three times, loop or never end. Quits while a
+     worker loops and again after a job was set aside, and checks each time that
+     the worker ended. Then chooses Shut Down once, while a worker that never
+     sleeps is left over from a job that was set aside.
 """
 from __future__ import annotations
 
@@ -25,6 +30,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import secrets
 import shutil
 import struct
@@ -1310,6 +1316,214 @@ def _run_boot4_mp_sanity(
         (boot_dir / "system.dsk").unlink(missing_ok=True)
 
 
+# What the test build's Faults.txt must say, without tick counts. "+" means the
+# worker's count moved during one second, "=" that it stood still above zero.
+FAULT_RUN_1 = [
+    "launched: gestalt err 0",
+    "asked to quit",  # While the first file's worker is looping.
+    "stopping +",
+    "quit =",  # The worker ended before the application did.
+    "quitting",
+]
+FAULT_RUN_2 = [
+    "relaunched =",
+    "a_spin1.bmp: Done",
+    "b_noreply.bmp: Failed: worker gave no result",
+    "c_panic.bmp: Failed: filter crashed",
+    "d_repeat.bmp: Done",
+    "stopping +",
+    "stopped =",
+    "e_spin.bmp: Failed: worker stopped responding",
+    "f_ok.bmp: Done",
+    "refusing +",
+    "quarantined +",
+    "g_hang2.bmp: Failed: worker stopped responding",
+    "asked to quit",
+    "quitting",
+]
+FAULT_RUN_3 = [
+    "relaunched =",  # Quitting ended the worker that was left over.
+    "a_spin1.bmp: Refused: dest collision",
+    "b_noreply.bmp: Failed: worker gave no result",
+    "c_panic.bmp: Failed: filter crashed",
+    "d_repeat.bmp: Refused: dest collision",
+    "stopping +",
+    "stopped =",
+    "e_spin.bmp: Failed: worker stopped responding",
+    "f_ok.bmp: Refused: dest collision",
+    "g_hang2.bmp: Done",
+    "h_ok.bmp: Done",
+    "refusing +",
+    "quarantined +",
+    "z_busyhang.bmp: Failed: worker stopped responding",
+    "asked to quit",
+    "quitting",
+]
+PULSE = re.compile(r"(\w+): pulse (\d+) then (\d+), in flight \d+, app thread id same 1")
+
+
+def _fault_events(text: str) -> list[str]:
+    events = []
+    for line in text.splitlines():
+        event = line.partition(" ")[2]
+        if match := PULSE.fullmatch(event):
+            first, second = int(match[2]), int(match[3])
+            event = f"{match[1]} {'+' if second != first else '=' if first else '0'}"
+        events.append(event)
+    return events
+
+
+def _run_boot5_worker_faults(
+    *,
+    artifacts: Path,
+    system_disk: Path,
+    oracle_cli: Path,
+    emulator_binary: Path,
+) -> dict[str, Any]:
+    from sse2e import finder as finder_ui, ocr, waits
+
+    boot_dir = artifacts / "boot5-worker-faults"
+    if boot_dir.exists():
+        shutil.rmtree(boot_dir)
+    work = boot_dir / "work"
+    work.mkdir(parents=True)
+
+    # The released application must not contain any of this.
+    released = (APPS_ROOT / "build" / "batch-image-rust" / "cmake" / "SheepBatchImage.pef").read_bytes()
+    faulty = (APPS_ROOT / "build" / "batch-image-faults" / "cmake" / "SheepBatchImage.pef").read_bytes()
+    markers = (b"TEST BUILD", b"Faults.txt", b"noreply")
+    faults_only_in_test_build = all(m in faulty and m not in released for m in markers)
+
+    names = [event.split(":")[0][:-4] for event in FAULT_RUN_3 if ".bmp" in event]
+    inputs = {f"{n}.bmp": _make_bmp(255, 255, top_down=(i % 2 == 1), seed=i + 40) for i, n in enumerate(names)}
+    failing = {"b_noreply", "c_panic", "e_spin", "z_busyhang"}
+    oracle_outputs = {
+        f"{n}_out.bmp": _oracle_convert(oracle_cli, work, n, inputs[f"{n}.bmp"]) for n in names if n not in failing
+    }
+    batchwork_dsk = _create_batchwork_disk(work, inputs=inputs)
+
+    try:
+        with ExitStack() as stack:
+            guest, console, driver = _start_boot(
+                stack,
+                system_disk=system_disk,
+                optical_dsk=APPS_ROOT / "out" / "batch-image-faults" / "SheepBatchImage.dsk",
+                batchwork_dsk=batchwork_dsk,
+                boot_dir=boot_dir,
+                emulator_binary=emulator_binary,
+            )
+
+            def convert() -> None:
+                _open_app(
+                    driver,
+                    "SheepBatchImage",
+                    folder_path=("SheepBatchImage Demo",),
+                    title_contains="SheepBatchImage",
+                    timeout=60.0,
+                )
+                console.key("super-r")
+
+            def quit_app() -> None:
+                finder_ui.quit_to_finder(driver, app_name="SheepBatchImage", timeout=45.0, qualified=True)
+
+            def convert_until_stuck(shot: str) -> str:
+                convert()
+                # Only a job that was set aside leaves both buttons unavailable.
+                waits.wait_for_snapshot(
+                    guest.snapshot,
+                    lambda s: all(
+                        _control_by_title(s, t) is not None and not _control_by_title(s, t).actionable
+                        for t in ("Cancel", "Retry", "Stress")
+                    ),
+                    step="stuck worker set aside",
+                    timeout=90.0,
+                    snapshot_timeout=15.0,
+                    lease=guest.runner,
+                    alive=guest.runner.is_running,
+                    capture_bundle_on_failure=False,
+                )
+                console.capture(boot_dir / shot)
+                try:
+                    return ocr.read_region(boot_dir / shot, (20, 332, 620, 362)).text
+                except ocr.OcrUnmeasured:
+                    return ""
+
+            convert()
+            time.sleep(3.0)  # Well inside the 10 seconds a looping worker gets.
+            console.capture(boot_dir / "00-quit-while-looping.png")
+            quit_app()
+            first_status = convert_until_stuck("01-stuck.png")
+            quit_app()
+            console.capture(boot_dir / "02-finder-after-quit.png")
+            second_status = convert_until_stuck("03-stuck-after-relaunch.png")
+
+            # Leave the application open with its stuck worker, and shut down. Click
+            # what shows of the Finder's own window above this one. Go there by way of
+            # the middle: in SheepStation, a first move from the startup position to
+            # the screen's left edge can leave the pointer at -1,-1 with any program
+            # in front, and then the Special menu does not open.
+            console.wait_pointer_converged(300, 300, timeout=30.0)
+            console.wait_pointer_converged(60, 26, timeout=30.0)
+            console.click(60, 26, settle=0.5)
+            waits.wait_for_snapshot(
+                guest.snapshot,
+                finder_ui.is_finder_owner,
+                step="Finder in front of the stuck application",
+                timeout=20.0,
+                snapshot_timeout=10.0,
+                lease=guest.runner,
+                alive=guest.runner.is_running,
+                capture_bundle_on_failure=False,
+            )
+            console.capture(boot_dir / "04-before-shutdown.png")
+            console.wait_pointer_converged(230, 10, timeout=30.0)
+            final_log, shutdown_info = _shutdown_from_finder(guest, console)
+
+            disk_check = _inspect_batchwork_disk(
+                batchwork_dsk,
+                work,
+                expected_outputs=oracle_outputs,
+                forbidden_outputs=[f"{n}_out.bmp" for n in failing],
+            )
+            env = dict(os.environ, HOME=str(work))
+            log_path = boot_dir / "Faults.txt"
+            subprocess.run(["hmount", str(batchwork_dsk)], env=env, check=True, stdout=subprocess.DEVNULL)
+            try:
+                subprocess.run(["hcopy", "-t", ":Faults.txt", str(log_path)], env=env, check=True)
+            finally:
+                subprocess.run(["humount"], env=env, check=True)
+            events = _fault_events(log_path.read_text(encoding="ascii", errors="replace"))
+
+            verdict = (
+                faults_only_in_test_build
+                and events == FAULT_RUN_1 + FAULT_RUN_2 + FAULT_RUN_3
+                and all("stopped responding" in text.lower() for text in (first_status, second_status))
+                and shutdown_info["powerdown"]
+                and not disk_check["stray_temp_files"]
+                and not disk_check["parity_mismatches"]
+                and not disk_check["forbidden_present"]
+                and failure_bundle_clean(final_log)
+            )
+            return _finalize_boot_receipt(
+                boot_name="boot5-worker-faults",
+                guest=guest,
+                final_log=final_log,
+                shutdown_info=shutdown_info,
+                boot_dir=boot_dir,
+                extra={
+                    "test_build_pef_sha256": _sha256_bytes(faulty),
+                    "faults_only_in_test_build": faults_only_in_test_build,
+                    "fault_events": events,
+                    "status_ocr": [first_status, second_status],
+                    "disk_verification": disk_check,
+                    "verdict": "PASS" if verdict else "FAIL",
+                },
+            )
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+        (boot_dir / "system.dsk").unlink(missing_ok=True)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--e2e-dir", type=Path, default=DEFAULT_E2E_DIR)
@@ -1318,8 +1532,8 @@ def main() -> int:
     parser.add_argument("--artifacts", type=Path, default=DEFAULT_ARTIFACTS)
     parser.add_argument(
         "--boots",
-        default="boot1,boot2,boot3,boot4",
-        help="Comma-separated subset of boot1,boot2,boot3,boot4",
+        default="boot1,boot2,boot3,boot4,boot5",
+        help="Comma-separated subset of boot1 to boot5; boot5 needs `make batch-image-faults`",
     )
     args = parser.parse_args()
 
@@ -1377,6 +1591,13 @@ def main() -> int:
             artifacts=artifacts,
             system_disk=args.system.resolve(strict=True),
             optical_dsk=optical_dsk,
+            oracle_cli=oracle_cli,
+            emulator_binary=emulator_binary,
+        )
+    if "boot5" in selected:
+        results["boot5-worker-faults"] = _run_boot5_worker_faults(
+            artifacts=artifacts,
+            system_disk=args.system.resolve(strict=True),
             oracle_cli=oracle_cli,
             emulator_binary=emulator_binary,
         )
