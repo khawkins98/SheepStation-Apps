@@ -87,6 +87,7 @@ def main():
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--harbor-watch", action="store_true")
     mode.add_argument("--rust", action="store_true")
+    mode.add_argument("--native-photo", action="store_true")
     mode.add_argument("--app", help="Custom application name inside build/<build-dir>/<APP>.bin")
     parser.add_argument("--creator", help="4-byte creator code for --app")
     parser.add_argument("--build-dir", help="Relative build directory for --app (default: build/rust-abi)")
@@ -116,6 +117,8 @@ def main():
         )
     elif args.rust:
         package_app(root, "SheepCountRust", b"ScR1", "build/first-app-rust", "out/first-app-rust")
+    elif args.native_photo:
+        package_app(root, "NativePhoto", b"NPh9", "build/native-photo", "out/native-photo")
     else:
         package_app(root, NAME, CREATOR, "build/first-app", "out/first-app")
 
