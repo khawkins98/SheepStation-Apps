@@ -118,6 +118,14 @@ EXPORT(work)(u32 seed, u32 rounds) {
     return h;
 }
 
+/* A request the app must answer while the module waits. The app doubles it. */
+__attribute__((import_module("env"), import_name("ask"))) u32 ask(u32 value);
+EXPORT(service)(u32 n, u32 x) {
+    u32 i, sum = 0;
+    for (i = 0; i < n; i++) sum += ask(x + i);
+    return sum;
+}
+
 /* A document edit that can fail halfway. The app copies text in and, only on
  * success, copies the result out. divisor == 0 fails after half the bytes. */
 static u8 document[4096];

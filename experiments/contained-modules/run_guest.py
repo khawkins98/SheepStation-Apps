@@ -16,8 +16,8 @@ import tempfile
 
 APP = "ContainedModule"
 JOURNAL = "contained.txt"
-REQUIRED = ("recurse-runaway", "stop-request", "events-during-loop", "two-at-once",
-            "document-survives", "guard-control", "mixed-cycles")
+REQUIRED = ("recurse-runaway", "stop-request", "events-during-loop", "two-at-once", "service-stop",
+            "service-missing", "document-survives", "guard-control", "mixed-cycles")
 
 
 def main():

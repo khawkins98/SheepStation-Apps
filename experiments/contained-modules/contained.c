@@ -36,6 +36,16 @@ void cm_check_failed(struct wasmModuleInstance *instance) {
     leave(job, job->stop ? CM_STOPPED : CM_STACK);
 }
 
+/* The module's one import. */
+U32 m5_casesImport3_env3_ask(wasmModuleInstance *instance, U32 value) {
+    cm_job *job = (cm_job *)(void *)((char *)instance - offsetof(cm_job, instance));
+    U32 answer = 0;
+    int reason = cm_port_ask(job, value, &answer);
+    if (reason != CM_OK)
+        leave(job, reason);
+    return answer;
+}
+
 void cm_abort(void) { leave(current_job(), CM_NO_MEMORY); }
 
 /* Linear memory comes from the job's own block at full capacity, so growing

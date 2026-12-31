@@ -108,5 +108,6 @@ frames-runaway    shadow     0x7fffffff  1           oob
 calls             calls      15          0           =610
 work-short        work       1           4           =0x708394
 work-long         work       0xdeadbeef  40          =0x1091c75
+service           service    5           10          =120
 edit              edit       4096        1           =4096
 edit-fails-midway edit       4096        0           div0

@@ -13,6 +13,8 @@ extern int32_t MPDeleteQueue(void *queue);
 extern int32_t MPWaitOnQueue(void *queue, void **p1, void **p2, void **p3, int32_t timeout);
 extern int32_t MPCreateTask(int32_t (*entry)(void *), void *parameter, uint32_t stack_size, void *notify,
                             void *p1, void *p2, uint32_t options, void **task);
+extern int32_t MPNotifyQueue(void *queue, void *p1, void *p2, void *p3);
+extern int32_t MPSetQueueReserve(void *queue, uint32_t count);
 extern void *MPCurrentTaskID(void);
 extern uint32_t MPProcessors(void);
 
@@ -22,9 +24,27 @@ void *cm_port_self(void) { return MPCurrentTaskID(); }
 
 static TbLog journal;
 static uint8_t *block;
-static void *queue;
+static void *queue, *requests, *replies;
+static volatile U32 issued, stale_replies; /* Written by the worker. */
 static cm_job job;
-static unsigned long turns, longest_gap, failures, jobs_run;
+static unsigned long turns, longest_gap, failures, jobs_run, requests_served;
+
+/* Worker side. Only messages cross; the worker never calls the Toolbox. */
+int cm_port_ask(cm_job *asking, U32 value, U32 *answer) {
+    void *id, *status, *result;
+    U32 mine = ++issued;
+    if (MPNotifyQueue(requests, asking, (void *)mine, (void *)value) != noErr)
+        return CM_SERVICE;
+    for (;;) {
+        if (MPWaitOnQueue(replies, &id, &status, &result, 0x7fffffff) != noErr)
+            return CM_SERVICE;
+        if ((U32)id == mine)
+            break;
+        stale_replies++; /* An answer to an earlier request. */
+    }
+    *answer = (U32)result;
+    return (int)(int32_t)status;
+}
 
 typedef struct { cm_export function; U32 a, b, result; int reason; cm_job *job; } Call;
 
@@ -52,6 +72,10 @@ static long run(Call *c, long stop_after) {
     }
     while (MPWaitOnQueue(queue, &p1, &p2, &p3, 0) != noErr) {
         EventRecord event;
+        while (MPWaitOnQueue(requests, &p1, &p2, &p3, 0) == noErr) {
+            (void)MPNotifyQueue(replies, p2, (void *)CM_OK, (void *)((U32)p3 * 2u));
+            requests_served++;
+        }
         (void)WaitNextEvent(everyEvent, &event, 1, NULL);
         now = TickCount();
         turns++;
@@ -67,6 +91,13 @@ static long run(Call *c, long stop_after) {
     if (p1 != c || (int32_t)p3 != 4242)
         return -1;
     return asked ? (long)(TickCount() - asked) : 0;
+}
+
+static void idle(unsigned long ticks) {
+    unsigned long start = TickCount();
+    EventRecord event;
+    while (TickCount() - start < ticks)
+        (void)WaitNextEvent(everyEvent, &event, 1, NULL);
 }
 
 static void check(const char *name, int ok, const char *detail) {
@@ -147,6 +178,63 @@ static void responsive(void) { /* App events while a module loops. */
     sprintf(detail, "turns=%lu longest_gap_ticks=%lu in 300 ticks", turns, longest_gap);
     check("events-during-loop", turns >= 100 && longest_gap <= 30, detail);
     cm_close(&job);
+}
+
+/* Stops a job while one of its requests is known to be unanswered.
+ * Returns 0 only if every step was observed; otherwise the step that failed. */
+static int stop_with_request_open(unsigned long hold) {
+    void *task, *p1, *p2, *p3;
+    unsigned long start;
+    U32 stale_before = stale_replies, issued_before = issued;
+    Call c = {m5_casesExport7_service, 3, 21, 0, CM_NOT_RUN, NULL};
+    int step = 0;
+    if (cm_open(&job, block) != CM_OK) return 1;
+    if (MPCreateTask(worker, &c, STACK, queue, &c, NULL, 0, &task) != noErr) return 2;
+    jobs_run++;
+    for (start = TickCount(); MPWaitOnQueue(requests, &p1, &p2, &p3, 0) != noErr;) {
+        if (TickCount() - start > 600) lost("service-stop");
+        idle(1);
+    }
+    if (p1 != &job || (U32)p2 != issued_before + 1 || (U32)p3 != 21) step = 3;
+    cm_stop(&job);
+    if (hold) {
+        idle(hold);
+        if (c.reason != CM_NOT_RUN) step = 4; /* It must still be waiting. */
+    }
+    /* An answer to an older request must not satisfy this one. */
+    if (MPNotifyQueue(replies, (void *)issued_before, (void *)CM_OK, (void *)999) != noErr) step = 5;
+    if (hold) {
+        idle(5);
+        if (c.reason != CM_NOT_RUN || stale_replies != stale_before + 1) step = 6;
+    }
+    if (MPNotifyQueue(replies, (void *)(issued_before + 1), (void *)CM_STOPPED, NULL) != noErr) lost("service-stop");
+    for (start = TickCount(); MPWaitOnQueue(queue, &p1, &p2, &p3, 0) != noErr;) {
+        if (TickCount() - start > 600) lost("service-stop");
+        idle(1);
+    }
+    if (p1 != &c || (int32_t)p3 != 4242 || c.reason != CM_STOPPED) step = 7;
+    if (issued != issued_before + 1 || stale_replies != stale_before + 1) step = 8;
+    /* Count each queue separately: nothing may be left in any of them. */
+    if (MPWaitOnQueue(requests, &p1, &p2, &p3, 0) == noErr) step = 9;
+    if (MPWaitOnQueue(replies, &p1, &p2, &p3, 0) == noErr) step = 10;
+    if (MPWaitOnQueue(queue, &p1, &p2, &p3, 0) == noErr) step = 11;
+    if (cm_guard_damage(&job)) step = 12;
+    cm_close(&job);
+    return step;
+}
+
+static void service_stop(void) {
+    char detail[96];
+    Call silent = {m5_casesExport4_work, 1, 4, 0, 0, NULL};
+    unsigned long served = requests_served;
+    int step = stop_with_request_open(30);
+    int ok = recovers() && step == 0;
+    sprintf(detail, "failed_step=%d stale_discarded=%lu", step, (unsigned long)stale_replies);
+    check("service-stop", ok, detail);
+    /* Control: a job that asks for nothing must not look like one that did. */
+    ok = cm_open(&job, block) == CM_OK && run(&silent, -1) == 0 && requests_served == served;
+    cm_close(&job);
+    check("service-missing", ok, "no request seen from a job that makes none");
 }
 
 /* w2c2 reports a trap without saying which instance trapped. While one job
@@ -246,16 +334,21 @@ static void cycles(void) {
         {m5_casesExport7_recurse, 0x7fffffff, 1, -1, CM_STACK},
         {m5_casesExport7_forever, 1, 1, 1, CM_STOPPED},
         {m5_casesExport7_forever, 1, 1, 0, CM_STOPPED},
-    };
+    }; /* Every fifth cycle stops a job with an unanswered request. */
     long free_before = FreeMem(), free_after, bad = 0, slowest = 0, i;
     for (i = 0; i < 1000; i++) {
-        Call c = {mix[i % 4].function, mix[i % 4].a, mix[i % 4].b, 0, 0};
+        int kind = (int)(i % 5);
+        Call c = {mix[kind % 4].function, mix[kind % 4].a, mix[kind % 4].b, 0, 0, NULL};
         long delay;
+        if (kind == 4) {
+            bad += stop_with_request_open(0) != 0;
+            continue;
+        }
         if (cm_open(&job, block) != CM_OK) { bad++; break; }
-        delay = run(&c, mix[i % 4].stop);
+        delay = run(&c, mix[kind].stop);
         if (delay < 0) lost("cycles");
         if (delay > slowest) slowest = delay;
-        bad += c.reason != mix[i % 4].reason || cm_guard_damage(&job) != 0;
+        bad += c.reason != mix[kind].reason || cm_guard_damage(&job) != 0;
         cm_close(&job);
     }
     free_after = FreeMem();
@@ -270,8 +363,10 @@ int main(void) {
     tb_log_line(&journal, "BEGIN contained-modules arm=%s cases=%d processors=%lu", ARM, COUNT,
                 (unsigned long)MPProcessors());
     block = (uint8_t *)NewPtr(CM_BLOCK);
-    if (!block || MPCreateQueue(&queue) != noErr) {
-        check("setup", 0, "no memory or no queue");
+    if (!block || MPCreateQueue(&queue) != noErr || MPCreateQueue(&requests) != noErr ||
+        MPCreateQueue(&replies) != noErr || MPSetQueueReserve(queue, 2) != noErr ||
+        MPSetQueueReserve(requests, 2) != noErr || MPSetQueueReserve(replies, 4) != noErr) {
+        check("setup", 0, "no memory or no queues");
         return finish();
     }
 #ifdef CM_NO_ENTRY_CHECK
@@ -290,10 +385,13 @@ int main(void) {
     stop_request();
     responsive();
     two_at_once();
+    service_stop();
     document();
     guard_control();
     cycles();
 #endif
     (void)MPDeleteQueue(queue);
+    (void)MPDeleteQueue(requests);
+    (void)MPDeleteQueue(replies);
     return finish();
 }

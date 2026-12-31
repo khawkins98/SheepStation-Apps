@@ -29,7 +29,7 @@ for (const line of readFileSync(table, "utf8").split("\n")) {
   const fields = line.split("#")[0].trim().split(/\s+/);
   if (fields.length < 5) continue;
   const [name, entry, a, b, expected] = fields;
-  const { exports } = new WebAssembly.Instance(module);
+  const { exports } = new WebAssembly.Instance(module, { env: { ask: (v) => v * 2 } });
   let got;
   try {
     got = ["=" + (exports[entry](Number(a) | 0, Number(b) | 0) >>> 0)];

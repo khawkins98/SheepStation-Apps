@@ -12,6 +12,12 @@ enum { STACK = 256 * 1024, COUNT = sizeof cm_cases / sizeof cm_cases[0] };
 
 void *cm_port_self(void) { return (void *)pthread_self(); }
 
+int cm_port_ask(cm_job *job, U32 value, U32 *answer) {
+    (void)job;
+    *answer = value * 2;
+    return CM_OK;
+}
+
 struct call { cm_job *job; cm_export function; U32 a, b, result; int reason; };
 
 static void *worker(void *p) {

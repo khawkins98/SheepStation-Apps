@@ -18,7 +18,8 @@ cc -O1 -w -DHAS_GETOPT=1 -DHAS_UNISTD=1 -DHAS_LIBGEN=1 -DHAS_STRDUP=1 -DHAS_STRN
     -DHAS_GLOB=1 -DHAS_PTHREAD=0 "${sources[@]}" -o "$out/w2c2-bin"
 
 # --stack-first puts the C stack below static data, so overflowing it leaves the
-# module's memory and traps. Without it, the overflow silently rewrites globals.
+# module's memory and traps. With --no-stack-first the overflow lands in static
+# data and nothing reports it. Recent LLVM defaults to the former; ask anyway.
 "$CLANG" --target=wasm32 -mcpu=mvp -mbulk-memory -mbulk-memory-opt -O2 -ffreestanding -nostdlib \
     -fno-delete-null-pointer-checks -Wall -Wextra -Wno-int-to-pointer-cast -Wno-pointer-to-int-cast \
     -Wl,--no-entry -Wl,--stack-first -Wl,-z,stack-size=8192 \

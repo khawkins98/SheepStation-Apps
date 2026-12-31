@@ -18,7 +18,8 @@ enum {
     CM_STACK = 100,     /* Too little native stack left. */
     CM_STOPPED = 101,   /* The app asked the job to stop. */
     CM_NO_MEMORY = 102, /* Could not create the instance. */
-    CM_NOT_RUN = 103
+    CM_NOT_RUN = 103,
+    CM_SERVICE = 104    /* A request to the app could not be sent or answered. */
 };
 
 enum {
@@ -49,6 +50,11 @@ typedef struct cm_job {
 
 /* Supplied by the platform: identifies the running thread or task. */
 void *cm_port_self(void);
+
+/* Supplied by the platform: sends one request to the app and waits. The app
+ * must always reply, with CM_STOPPED if it has stopped the job, so a waiting
+ * worker can still end itself. Returns CM_OK and sets *answer, or a reason. */
+int cm_port_ask(cm_job *job, U32 value, U32 *answer);
 
 int cm_open(cm_job *job, uint8_t *block); /* App side only. */
 void cm_close(cm_job *job);               /* App side, after the worker has ended. */

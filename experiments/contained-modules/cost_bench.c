@@ -27,6 +27,8 @@ void *cm_calloc(size_t n, size_t size) {
 void *cm_realloc(void *old, size_t size) { (void)old; (void)size; return 0; }
 void cm_free(void *p) { (void)p; }
 
+U32 m5_casesImport3_env3_ask(wasmModuleInstance *i, U32 value) { (void)i; return value * 2; }
+
 void bench_open(void) { m5_casesInstantiate(&job.instance, 0); }
 void bench_call(void) {
     static U32 (*const functions[])(m5_casesInstance *, U32, U32) = {
