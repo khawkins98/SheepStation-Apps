@@ -68,5 +68,7 @@ jobs:
           docker pull --quiet --platform linux/amd64 "$IMAGE"
           docker tag "$IMAGE" "$(cat tools/retro68.lock)"
           DOCKER_USER="--user $(id -u):$(id -g) -e HOME=/tmp" \
-            python3 -B tools/batch_image_repro.py link | tee "$RUNNER_TEMP/result"
-          grep -A2 -E '^(MATCH|DIFFERENT)' "$RUNNER_TEMP/result" >> "$GITHUB_STEP_SUMMARY"
+            python3 -B tools/batch_image_repro.py link | tee "$RUNNER_TEMP/result" || result=$?
+          # Show both hashes in the run summary even when they differ.
+          grep -A2 -E '^(MATCH|DIFFERENT)' "$RUNNER_TEMP/result" >> "$GITHUB_STEP_SUMMARY" || true
+          exit "${result:-0}"
