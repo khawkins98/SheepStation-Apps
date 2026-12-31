@@ -105,6 +105,7 @@ mutual            ping       100         1           =0x27c1eb92
 mutual-runaway    ping       0x7fffffff  1           stack
 frames            shadow     20          1           =0xe7
 frames-runaway    shadow     0x7fffffff  1           oob
+calls             calls      15          0           =610
 work-short        work       1           4           =0x708394
 work-long         work       0xdeadbeef  40          =0x1091c75
 edit              edit       4096        1           =4096

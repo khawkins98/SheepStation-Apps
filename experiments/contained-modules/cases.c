@@ -95,6 +95,9 @@ EXPORT(shadow)(u32 n, u32 x) {
     return n ? shadow(n - 1u, x + 1u) + frame[n & 255u] : x;
 }
 
+/* Many tiny calls: the worst case for a check at every function entry. */
+EXPORT(calls)(u32 n, u32 x) { return n < 2u ? n + x : calls(n - 1u, x) + calls(n - 2u, x); }
+
 /* Correct work, used after every failure. Integer only, so all targets agree. */
 static u8 pixels[64 * 64], blurred[64 * 64];
 EXPORT(work)(u32 seed, u32 rounds) {

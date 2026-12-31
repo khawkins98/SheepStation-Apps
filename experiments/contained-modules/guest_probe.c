@@ -26,11 +26,11 @@ static void *queue;
 static cm_job job;
 static unsigned long turns, longest_gap, failures, jobs_run;
 
-typedef struct { cm_export function; U32 a, b, result; int reason; } Call;
+typedef struct { cm_export function; U32 a, b, result; int reason; cm_job *job; } Call;
 
 static int32_t worker(void *p) {
     Call *c = p;
-    c->reason = cm_run(&job, c->function, c->a, c->b, STACK - STACK_HEADROOM, &c->result);
+    c->reason = cm_run(c->job ? c->job : &job, c->function, c->a, c->b, STACK - STACK_HEADROOM, &c->result);
     return 4242;
 }
 
@@ -139,7 +139,7 @@ static void stop_request(void) {
     check("stop-request", ok, detail);
 }
 
-static void responsive(void) { /* Same loop, measured separately from recovery. */
+static void responsive(void) { /* App events while a module loops. */
     char detail[96];
     Call c = {m5_casesExport7_forever, 1, 1, 0, 0};
     (void)cm_open(&job, block);
@@ -147,6 +147,54 @@ static void responsive(void) { /* Same loop, measured separately from recovery. 
     sprintf(detail, "turns=%lu longest_gap_ticks=%lu in 300 ticks", turns, longest_gap);
     check("events-during-loop", turns >= 100 && longest_gap <= 30, detail);
     cm_close(&job);
+}
+
+/* w2c2 reports a trap without saying which instance trapped. While one job
+ * loops, let another fail: the first must keep running until asked to stop. */
+static void two_at_once(void) {
+    static cm_job other;
+    char detail[96];
+    void *task, *p1, *p2, *p3;
+    volatile uint32_t *counter;
+    uint32_t seen;
+    Call loop = {m5_casesExport7_forever, 1, 1, 0, CM_NOT_RUN, &other};
+    Call bad = {m5_casesExport7_store32, 0x21000, 1, 0, 0, NULL};
+    uint8_t *second = (uint8_t *)NewPtr(CM_BLOCK);
+    unsigned long start;
+    int ok = second && cm_open(&other, second) == CM_OK && cm_open(&job, block) == CM_OK;
+    if (!ok) {
+        check("two-at-once", 0, "could not create both instances");
+        return;
+    }
+    counter = (volatile uint32_t *)(void *)(other.instance.m0->data + 0x10000);
+    if (MPCreateTask(worker, &loop, STACK, queue, &loop, NULL, 0, &task) != noErr) lost("two-at-once");
+    jobs_run++;
+    for (start = TickCount(); !*counter && TickCount() - start < 300;) {
+        EventRecord event;
+        (void)WaitNextEvent(everyEvent, &event, 1, NULL);
+    }
+    ok = *counter != 0;
+    if (run(&bad, -1) < 0) lost("two-at-once"); /* Also fails if the loop ended first. */
+    ok = ok && bad.reason == CM_TRAP + trapMemoryOutOfBounds && loop.reason == CM_NOT_RUN;
+    seen = *counter;
+    for (start = TickCount(); *counter == seen && TickCount() - start < 300;) {
+        EventRecord event;
+        (void)WaitNextEvent(everyEvent, &event, 1, NULL);
+    }
+    ok = ok && *counter != seen; /* Still running after its neighbour failed. */
+    cm_stop(&other);
+    for (start = TickCount(); MPWaitOnQueue(queue, &p1, &p2, &p3, 0) != noErr;) {
+        EventRecord event;
+        (void)WaitNextEvent(everyEvent, &event, 1, NULL);
+        if (TickCount() - start > 1800) lost("two-at-once");
+    }
+    ok = ok && p1 == &loop && loop.reason == CM_STOPPED;
+    ok = ok && !cm_guard_damage(&job) && !cm_guard_damage(&other);
+    sprintf(detail, "failed=%d stopped=%d", bad.reason, loop.reason);
+    cm_close(&job);
+    cm_close(&other);
+    DisposePtr((Ptr)second);
+    check("two-at-once", ok, detail);
 }
 
 /* The document lives in the app. The module edits a copy. */
@@ -241,6 +289,7 @@ int main(void) {
     all_cases();
     stop_request();
     responsive();
+    two_at_once();
     document();
     guard_control();
     cycles();

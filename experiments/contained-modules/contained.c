@@ -15,6 +15,10 @@ static cm_job *current_job(void) {
     return NULL;
 }
 
+#ifdef CM_TEST_ALLOCATION
+int cm_allocations_left = -1; /* Host test: fail the call that finds zero. */
+#endif
+
 static void leave(cm_job *job, int reason) __attribute__((noreturn));
 static void leave(cm_job *job, int reason) {
     if (!job)
@@ -46,6 +50,10 @@ void *cm_calloc(size_t count, size_t size) {
         job->arena_used = 1;
         return memset(job->block + CM_GUARD, 0, count);
     }
+#ifdef CM_TEST_ALLOCATION
+    if (cm_allocations_left-- == 0)
+        cm_abort();
+#endif
     made = calloc(count, size);
     if (!made && count && size)
         cm_abort(); /* wasmTableAllocate does not check for failure. */
@@ -86,6 +94,7 @@ int cm_open(cm_job *job, uint8_t *block) {
     }
     job->owner = NULL;
     if (!job->live) {
+        m5_casesFreeInstance(&job->instance); /* Accepts a half-built instance. */
         jobs[i] = NULL;
         return job->reason;
     }

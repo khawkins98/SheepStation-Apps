@@ -68,6 +68,45 @@ static int control_child(void) {
     return cm_guard_damage(&job) == 1 ? 0 : 1;
 }
 
+/* Creating an instance allocates on the app side. Fail each allocation in turn. */
+extern int cm_allocations_left;
+static int allocation_child(void) {
+    static cm_job job;
+    int allowed, refused = 0;
+    for (allowed = 0; allowed < 8; allowed++) {
+        int reason;
+        cm_allocations_left = allowed;
+        reason = cm_open(&job, block);
+        cm_allocations_left = -1;
+        if (reason == CM_OK) {
+            cm_close(&job);
+            return refused >= 2 ? 0 : 1;
+        }
+        if (reason != CM_NO_MEMORY) return 1;
+        refused++;
+    }
+    return 1;
+}
+
+/* One job loops while another traps; only the second may end. */
+static int pair_child(void) {
+    static cm_job job, other;
+    static uint8_t second[CM_BLOCK];
+    struct call loop = {&other, m5_casesExport7_forever, 1, 1, 0, CM_NOT_RUN};
+    struct call bad = {&job, m5_casesExport7_store32, 0x21000, 1, 0, 0};
+    pthread_t thread;
+    int ok;
+    if (cm_open(&job, block) || cm_open(&other, second)) return 4;
+    alarm(10);
+    if (pthread_create(&thread, NULL, worker, &loop)) return 4;
+    usleep(20000);
+    on_thread(&bad, 0);
+    ok = bad.reason == CM_TRAP + trapMemoryOutOfBounds && loop.reason == CM_NOT_RUN;
+    cm_stop(&other);
+    pthread_join(thread, NULL);
+    return ok && loop.reason == CM_STOPPED ? 0 : 1;
+}
+
 static int report(const char *name, int status) {
     static const char *const why[] = {"ok", "wrong outcome", "guard damage", "retry failed", "open failed"};
     if (WIFEXITED(status) && WEXITSTATUS(status) == 0) return 0;
@@ -76,16 +115,22 @@ static int report(const char *name, int status) {
     return 1;
 }
 
+static const struct { const char *name; int (*run)(void); } extra[] = {
+    {"stop-request", stop_child}, {"guard-control", control_child},
+    {"allocation-fails", allocation_child}, {"two-at-once", pair_child},
+};
+
 int main(void) {
+    enum { EXTRA = sizeof extra / sizeof extra[0] };
     int i, status, missed = 0;
-    for (i = 0; i < COUNT + 2; i++) {
+    for (i = 0; i < COUNT + EXTRA; i++) {
         pid_t pid;
         fflush(stdout);
         pid = fork();
-        if (!pid) _exit(i < COUNT ? child(&cm_cases[i]) : i == COUNT ? stop_child() : control_child());
+        if (!pid) _exit(i < COUNT ? child(&cm_cases[i]) : extra[i - COUNT].run());
         waitpid(pid, &status, 0);
-        missed += report(i < COUNT ? cm_cases[i].name : i == COUNT ? "stop-request" : "guard-control", status);
+        missed += report(i < COUNT ? cm_cases[i].name : extra[i - COUNT].name, status);
     }
-    printf("HOST %s cases=%d missed=%d\n", ARM, COUNT + 2, missed);
+    printf("HOST %s cases=%d missed=%d\n", ARM, COUNT + EXTRA, missed);
     return missed != 0;
 }

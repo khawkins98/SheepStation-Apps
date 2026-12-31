@@ -11,7 +11,7 @@ for engine in node bun "deno run --allow-read"; do
 done
 build() { # build ARM FLAGS...
     local arm=$1; shift
-    cc -std=gnu11 -O2 -w -I"$here" -I"$out/gen" -include contained_entry.h "$@" -DARM="\"$arm\"" \
+    cc -std=gnu11 -O2 -w -I"$here" -I"$out/gen" -include contained_entry.h -DCM_TEST_ALLOCATION "$@" -DARM="\"$arm\"" \
         "$out/gen/cases.c" "$here/contained.c" "$here/host_test.c" -o "$out/host-$arm"
 }
 build checked -DW2C2_RUNTIME_CHECKS=1 -DCM_LOOP_CHECK
