@@ -16,8 +16,10 @@ networking/host-shares OFF) on private disposable disk clones:
      mid-work ``Esc`` cancel, ``Cmd-Q`` quit-during-work, relaunch ``Retry``,
      and C11 oracle parity).
   5. boot5-worker-faults: ``make batch-image-faults`` build only. Workers that
-     give no reply, panic, reply three times, loop or never end; then quit,
-     relaunch, and Shut Down with a stuck worker. Checks that quitting ended it.
+     give no reply, panic, reply three times, loop or never end. Quits while a
+     worker loops and again after a job was set aside, and checks each time that
+     the worker ended. Then chooses Shut Down once, while a worker that never
+     sleeps is left over from a job that was set aside.
 """
 from __future__ import annotations
 
@@ -1318,7 +1320,14 @@ def _run_boot4_mp_sanity(
 # worker's count moved during one second, "=" that it stood still above zero.
 FAULT_RUN_1 = [
     "launched: gestalt err 0",
-    "a_ok.bmp: Done",
+    "asked to quit",  # While the first file's worker is looping.
+    "stopping +",
+    "quit =",  # The worker ended before the application did.
+    "quitting",
+]
+FAULT_RUN_2 = [
+    "relaunched =",
+    "a_spin1.bmp: Done",
     "b_noreply.bmp: Failed: worker gave no result",
     "c_panic.bmp: Failed: filter crashed",
     "d_repeat.bmp: Done",
@@ -1328,13 +1337,13 @@ FAULT_RUN_1 = [
     "f_ok.bmp: Done",
     "refusing +",
     "quarantined +",
-    "g_hangonce.bmp: Failed: worker stopped responding",
+    "g_hang2.bmp: Failed: worker stopped responding",
     "asked to quit",
     "quitting",
 ]
-FAULT_RUN_2 = [
+FAULT_RUN_3 = [
     "relaunched =",  # Quitting ended the worker that was left over.
-    "a_ok.bmp: Refused: dest collision",
+    "a_spin1.bmp: Refused: dest collision",
     "b_noreply.bmp: Failed: worker gave no result",
     "c_panic.bmp: Failed: filter crashed",
     "d_repeat.bmp: Refused: dest collision",
@@ -1342,11 +1351,11 @@ FAULT_RUN_2 = [
     "stopped =",
     "e_spin.bmp: Failed: worker stopped responding",
     "f_ok.bmp: Refused: dest collision",
-    "g_hangonce.bmp: Done",
+    "g_hang2.bmp: Done",
     "h_ok.bmp: Done",
     "refusing +",
     "quarantined +",
-    "z_hang.bmp: Failed: worker stopped responding",
+    "z_busyhang.bmp: Failed: worker stopped responding",
     "asked to quit",
     "quitting",
 ]
@@ -1385,9 +1394,9 @@ def _run_boot5_worker_faults(
     markers = (b"TEST BUILD", b"Faults.txt", b"noreply")
     faults_only_in_test_build = all(m in faulty and m not in released for m in markers)
 
-    names = [event.split(":")[0][:-4] for event in FAULT_RUN_2 if ".bmp" in event]
+    names = [event.split(":")[0][:-4] for event in FAULT_RUN_3 if ".bmp" in event]
     inputs = {f"{n}.bmp": _make_bmp(255, 255, top_down=(i % 2 == 1), seed=i + 40) for i, n in enumerate(names)}
-    failing = {"b_noreply", "c_panic", "e_spin", "z_hang"}
+    failing = {"b_noreply", "c_panic", "e_spin", "z_busyhang"}
     oracle_outputs = {
         f"{n}_out.bmp": _oracle_convert(oracle_cli, work, n, inputs[f"{n}.bmp"]) for n in names if n not in failing
     }
@@ -1404,7 +1413,7 @@ def _run_boot5_worker_faults(
                 emulator_binary=emulator_binary,
             )
 
-            def convert_until_stuck(shot: str) -> str:
+            def convert() -> None:
                 _open_app(
                     driver,
                     "SheepBatchImage",
@@ -1413,6 +1422,12 @@ def _run_boot5_worker_faults(
                     timeout=60.0,
                 )
                 console.key("super-r")
+
+            def quit_app() -> None:
+                finder_ui.quit_to_finder(driver, app_name="SheepBatchImage", timeout=45.0, qualified=True)
+
+            def convert_until_stuck(shot: str) -> str:
+                convert()
                 # Only a job that was set aside leaves both buttons unavailable.
                 waits.wait_for_snapshot(
                     guest.snapshot,
@@ -1433,14 +1448,23 @@ def _run_boot5_worker_faults(
                 except ocr.OcrUnmeasured:
                     return ""
 
+            convert()
+            time.sleep(3.0)  # Well inside the 10 seconds a looping worker gets.
+            console.capture(boot_dir / "00-quit-while-looping.png")
+            quit_app()
             first_status = convert_until_stuck("01-stuck.png")
-            finder_ui.quit_to_finder(driver, app_name="SheepBatchImage", timeout=45.0, qualified=True)
+            quit_app()
             console.capture(boot_dir / "02-finder-after-quit.png")
             second_status = convert_until_stuck("03-stuck-after-relaunch.png")
 
-            # Leave the application open with its stuck worker, and shut down. The
-            # window covers the desktop except for a strip at the left edge.
-            console.click(3, 250, settle=0.5)
+            # Leave the application open with its stuck worker, and shut down. Click
+            # what shows of the Finder's own window above this one. Go there by way of
+            # the middle: in SheepStation, a first move from the startup position to
+            # the screen's left edge can leave the pointer at -1,-1 with any program
+            # in front, and then the Special menu does not open.
+            console.wait_pointer_converged(300, 300, timeout=30.0)
+            console.wait_pointer_converged(60, 26, timeout=30.0)
+            console.click(60, 26, settle=0.5)
             waits.wait_for_snapshot(
                 guest.snapshot,
                 finder_ui.is_finder_owner,
@@ -1452,6 +1476,7 @@ def _run_boot5_worker_faults(
                 capture_bundle_on_failure=False,
             )
             console.capture(boot_dir / "04-before-shutdown.png")
+            console.wait_pointer_converged(230, 10, timeout=30.0)
             final_log, shutdown_info = _shutdown_from_finder(guest, console)
 
             disk_check = _inspect_batchwork_disk(
@@ -1471,7 +1496,7 @@ def _run_boot5_worker_faults(
 
             verdict = (
                 faults_only_in_test_build
-                and events == FAULT_RUN_1 + FAULT_RUN_2
+                and events == FAULT_RUN_1 + FAULT_RUN_2 + FAULT_RUN_3
                 and all("stopped responding" in text.lower() for text in (first_status, second_status))
                 and shutdown_info["powerdown"]
                 and not disk_check["stray_temp_files"]

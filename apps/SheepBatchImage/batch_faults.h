@@ -8,8 +8,10 @@
  *   panic      panics in the Rust filter
  *   repeat     replies three times
  *   spin       loops forever and uses all the time it can get
- *   hang       never ends, and this build does not ask Mac OS to end it
- *   hangonce   like hang, but only until the application is reopened
+ *   busyhang   like spin, but this build does not ask Mac OS to end it
+ *   hang       like busyhang, but sleeps 10 ms in each turn of its loop
+ * A digit in the name limits the fault to that launch of the application, so
+ * spin2 loops only the second time.
  *
  * The last three count in system memory, which outlives this application. The
  * count shows whether the worker still runs, even after a relaunch. Results go
@@ -28,11 +30,11 @@ extern void sheep_batch_fault_panic(void);
 static Boolean findNamedVolumeRoot(const char *target_name, Folder *out_root);
 
 enum { kFaultSelector = 0x53624674 /* 'SbFt' */ };
-typedef enum { FaultNone, FaultNoReply, FaultPanic, FaultRepeat, FaultSpin, FaultHang } BatchFault;
+typedef enum { FaultNone, FaultNoReply, FaultPanic, FaultRepeat, FaultSpin,
+               FaultBusyHang, FaultHang } BatchFault;
 
 static BatchFault g_fault = FaultNone;
-static volatile unsigned long *g_pulse = NULL;
-static int g_found_leftover = 0;
+static volatile unsigned long *g_pulse = NULL; /* The count, then the number of launches. */
 static MPQueueID g_silent_q = NULL; /* Nothing is ever sent here. */
 
 static void batch_fault_log(const char *format, ...)
@@ -87,10 +89,13 @@ static void batch_fault_begin(void)
     }
     if (Gestalt(kFaultSelector, &address) == noErr) {
         g_pulse = (volatile unsigned long *)address;
-        g_found_leftover = 1;
+        ++g_pulse[1];
         batch_fault_log_pulse("relaunched");
     } else {
-        g_pulse = (volatile unsigned long *)NewPtrSysClear(sizeof(*g_pulse));
+        g_pulse = (volatile unsigned long *)NewPtrSysClear(2 * sizeof(*g_pulse));
+        if (g_pulse != NULL) {
+            g_pulse[1] = 1ul;
+        }
         batch_fault_log("launched: gestalt err %d",
                         g_pulse ? (int)NewGestaltValue(kFaultSelector, (long)g_pulse) : memFullErr);
     }
@@ -98,18 +103,22 @@ static void batch_fault_begin(void)
 
 static void batch_fault_choose(const char *name)
 {
-    g_fault = strstr(name, "noreply")    ? FaultNoReply :
+    const char *launch = strpbrk(name, "123456789");
+    g_fault = (launch != NULL && (g_pulse == NULL || (unsigned long)(*launch - '0') != g_pulse[1]))
+                                         ? FaultNone :
+              strstr(name, "noreply")    ? FaultNoReply :
               strstr(name, "panic")      ? FaultPanic :
               strstr(name, "repeat")     ? FaultRepeat :
               strstr(name, "spin")       ? FaultSpin :
-              strstr(name, "hangonce")   ? (g_found_leftover ? FaultNone : FaultHang) :
+              strstr(name, "busyhang")   ? FaultBusyHang :
               strstr(name, "hang")       ? FaultHang : FaultNone;
 }
 
 static int batch_fault_refuses_to_stop(void)
 {
-    batch_fault_log_pulse(g_fault == FaultHang ? "refusing" : "stopping");
-    return g_fault == FaultHang;
+    int refuse = g_fault == FaultHang || g_fault == FaultBusyHang;
+    batch_fault_log_pulse(refuse ? "refusing" : "stopping");
+    return refuse;
 }
 
 /* Runs in the worker task, so it must not call the Toolbox. */
@@ -132,6 +141,7 @@ static void batch_fault_in_worker(const BatchTileTask *t)
         }
         break;
     case FaultSpin:
+    case FaultBusyHang:
         for (;;) {
             ++*g_pulse;
         }
