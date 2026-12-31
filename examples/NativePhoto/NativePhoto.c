@@ -258,17 +258,17 @@ static void drawEditor(void) {
     label(12, 371 + extraY, status);
 }
 static OSErr openBitmap(int layer) {
-    LabOptions opt = {0};
+    NavDialogOptions opt = {0};
     LabReply reply = {0};
     GrafPtr port;
     FSSpec file;
-    OSErr err = NavGetDefaultDialogOptions(&opt.api);
+    OSErr err = NavGetDefaultDialogOptions(&opt);
     if (err)
         return err;
-    opt.api.dialogOptionFlags &= ~(1UL << 7);
-    LabPString(opt.api.windowTitle, layer ? "Add a same-size image" : "Open JPEG, PNG or BMP");
+    opt.dialogOptionFlags &= ~(1UL << 7);
+    LabPString(opt.windowTitle, layer ? "Add a same-size image" : "Open JPEG, PNG or BMP");
     GetPort(&port);
-    err = NavGetFile(NULL, &reply.api, &opt.api, NULL, NULL, NULL, NULL, NULL);
+    err = NavGetFile(NULL, &reply.api, &opt, NULL, NULL, NULL, NULL, NULL);
     SetPort(port);
     if (err)
         return err;
@@ -336,22 +336,22 @@ static OSErr openBitmap(int layer) {
     return noErr;
 }
 static OSErr saveBitmap(int format) {
-    LabOptions opt = {0};
+    NavDialogOptions opt = {0};
     LabReply reply = {0};
     GrafPtr port;
     FSSpec file;
-    OSErr err = NavGetDefaultDialogOptions(&opt.api);
+    OSErr err = NavGetDefaultDialogOptions(&opt);
     if (err)
         return err;
-    opt.api.dialogOptionFlags |= 1UL;
+    opt.dialogOptionFlags |= 1UL;
     int jpg = format == SaveJPEG, bmp = format == SaveBMP;
-    LabPString(opt.api.savedFileName, jpg ? "Edited.jpg" : bmp ? "Edited.bmp" : "Edited.png");
+    LabPString(opt.savedFileName, jpg ? "Edited.jpg" : bmp ? "Edited.bmp" : "Edited.png");
     OSType type = jpg ? 'JPEG' : bmp ? 'BMPf' : 'PNGf';
-    LabPString(opt.api.windowTitle, jpg   ? "Save JPEG on white"
-                                    : bmp ? "Save BMP on white"
-                                          : "Save PNG with transparency");
+    LabPString(opt.windowTitle, jpg   ? "Save JPEG on white"
+                                : bmp ? "Save BMP on white"
+                                      : "Save PNG with transparency");
     GetPort(&port);
-    err = NavPutFile(NULL, &reply.api, &opt.api, NULL, type, 'NPh9', NULL);
+    err = NavPutFile(NULL, &reply.api, &opt, NULL, type, 'NPh9', NULL);
     SetPort(port);
     if (err)
         return err;
