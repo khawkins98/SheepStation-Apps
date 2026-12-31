@@ -136,6 +136,9 @@ static void all_cases(void) {
     for (i = 0; i < COUNT; i++) {
         const struct cm_case *k = &cm_cases[i];
         Call c = {k->function, k->a, k->b, 0, 0};
+#ifdef CM_NO_ENTRY_CHECK
+        if (k->reason == CM_STACK) continue; /* Left to the control at the end. */
+#endif
         long damage;
         unsigned long used;
         if (cm_open(&job, block) != CM_OK) {
@@ -362,6 +365,14 @@ int main(void) {
     (void)tb_log_open(&journal, "contained.txt", 1u);
     tb_log_line(&journal, "BEGIN contained-modules arm=%s cases=%d processors=%lu", ARM, COUNT,
                 (unsigned long)MPProcessors());
+    { /* Ask Mac OS itself whether virtual memory is running in this boot. */
+        long vm = 0, logical = 0, physical = 0;
+        OSErr err = Gestalt('vm  ', &vm);
+        (void)Gestalt('lram', &logical);
+        (void)Gestalt('ram ', &physical);
+        tb_log_line(&journal, "GUEST-VM err=%d attributes=%08lx running=%ld logical_mb=%ld physical_mb=%ld",
+                    err, (unsigned long)vm, vm & 1, logical >> 20, physical >> 20);
+    }
     block = (uint8_t *)NewPtr(CM_BLOCK);
     if (!block || MPCreateQueue(&queue) != noErr || MPCreateQueue(&requests) != noErr ||
         MPCreateQueue(&replies) != noErr || MPSetQueueReserve(queue, 2) != noErr ||
@@ -373,6 +384,7 @@ int main(void) {
     { /* Control: w2c2 as shipped, with recursion 16 times deeper than the stack. */
         char detail[96];
         Call c = {m5_casesExport7_recurse, 16384, 1, 0, 0};
+        all_cases();
         (void)cm_open(&job, block);
         tb_log_line(&journal, "NOTE starting unbounded recursion on a %d byte stack", STACK);
         tb_log_flush(&journal);
