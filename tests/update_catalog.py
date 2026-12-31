@@ -44,6 +44,16 @@ for digest in old_vault:
 for old in (
     *old_vault,
     'a29b86692a17bf0abe523c9f9aa23ef6a8d37d7e61793b7d1dcdeb17044585c6',
+    # Local receipts from 4101d2e.
+    '5b0db3f844f7d8f5e73045cc808880653389f715387984ade6ea5a26fd200525',
+    'ae4d44685c0d9235bc15b8e98b8cd4cb91501097b444c13b87e7b02bbf4b8fd4',
+    'b55dff54f056939a37c60553dcce7636218660dd262f2f671974a34245b64391',
+    'd3c4380b316a989877796fd4d7622de04a5431e730931f00079ab814cd066288',
+    'e1abbca9a070037c167f0704b064a635a139cdd5fc9824490ac189f0193c8b77',
+    '81383339af153026e71bdad0519f7057567b2e5ea5ff7220b76424008e402b1d',
+    'dc085ab0d347274efeab7709b6fa40a754a888dc51a7012f741a493ff40c83c9',
+    'bf5cbcf58d4c5d5eda4f5684e06e1307281489ac8562af799f7b55f4a4228b00',
+    '25ef71b617ba2c3441b792e92e6eb7206666908291a6d99e7f3c62094d8ce159',
     # Previous versions from 4ba91f9.
     '374577a5f7725274a69547d948bb58e1b13c2fdd863d5b925f092c0c89cd096e',
     '1a147ac989112112c02308eda67879cc979ddcef370742bd630d4d6c2865c279',
@@ -142,10 +152,10 @@ for key, size in [(b'ICN#',256),(b'icl4',512),(b'icl8',1024),
 
 # Managed release versions are independent of the two practice slots.
 versions = {
-    'SheepMonitor': 7, 'SheepDisk': 8, 'SheepEdit': 6, 'SheepShell': 5,
-    'SheepCommander': 7, 'SheepArchive': 8, 'SheepFetch': 10, 'Scout': 6,
-    'ScriptDeck': 7, 'WaveDeck': 6, 'CueSheet': 7, 'PressCheck': 5,
-    'PressView': 3, 'TimeCapsule': 8,
+    'SheepMonitor': 7, 'SheepDisk': 9, 'SheepEdit': 7, 'SheepShell': 5,
+    'SheepCommander': 8, 'SheepArchive': 9, 'SheepFetch': 10, 'Scout': 7,
+    'ScriptDeck': 8, 'WaveDeck': 7, 'CueSheet': 8, 'PressCheck': 5,
+    'PressView': 3, 'TimeCapsule': 9,
 }
 assert set(versions) == (set(APPS) - {'SheepPkg'}) | {'PressView'}
 expected = {(n, v): 'MonitorLive' if n == 'SheepMonitor' else n for n, v in versions.items()}

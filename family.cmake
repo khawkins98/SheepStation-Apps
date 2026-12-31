@@ -4,17 +4,8 @@ add_library(LabKit STATIC ${kit}/LabKit.c ${kit}/Edit.c)
 target_include_directories(LabKit PUBLIC ${kit})
 target_link_libraries(LabKit PUBLIC AppearanceLib NavigationLib)
 
-# Retro68 derives each Rez output name from the basename alone. Give each
-# target a separate input, so independent parallel recipes never share an output.
-function(family_icons name)
-    configure_file("apps/${name}/Icons.r" "${CMAKE_CURRENT_BINARY_DIR}/${name}Icons.r" COPYONLY)
-endfunction()
-
 function(family_app name src signature)
-    set(rez "${CMAKE_CURRENT_BINARY_DIR}/${name}Size.r")
-    configure_file("${kit}/Standard.r" "${rez}" COPYONLY)
-    family_icons(${name})
-    add_application(${name} apps/${name}/${src}.c "${rez}" "${CMAKE_CURRENT_BINARY_DIR}/${name}Icons.r" ${ARGN} TYPE APPL CREATOR ${signature})
+    add_application(${name} apps/${name}/${src}.c "${kit}/Standard.r" "apps/${name}/Icons.r" ${ARGN} TYPE APPL CREATOR ${signature})
     if(name STREQUAL "SheepEdit")
         target_link_libraries(${name} SheepKit)
     else()
@@ -22,20 +13,17 @@ function(family_app name src signature)
     endif()
 endfunction()
 
-family_icons(SheepShell)
-add_application(SheepShell "${CMAKE_CURRENT_BINARY_DIR}/SheepShellIcons.r" apps/SheepShell/Shell.c apps/SheepShell/Shell.r
+add_application(SheepShell apps/SheepShell/Icons.r apps/SheepShell/Shell.c apps/SheepShell/Shell.r
     apps/SheepShell/Engine.c ${kit}/Reveal.c ${kit}/LabKit.c TYPE APPL CREATOR ShL1)
 target_link_libraries(SheepShell LabKit ObjectSupportLib DragLib WindowsLib)
 target_compile_definitions(SheepShell PRIVATE LAB_PALETTE LAB_GROUP_FIELD)
-family_icons(SheepDisk)
-add_application(SheepDisk "${CMAKE_CURRENT_BINARY_DIR}/SheepDiskIcons.r" apps/SheepDisk/Atlas.c apps/SheepDisk/Disk.r
+add_application(SheepDisk apps/SheepDisk/Icons.r apps/SheepDisk/Atlas.c apps/SheepDisk/Disk.r
     ${kit}/Reveal.c ${kit}/LabKit.c TYPE APPL CREATOR AtL1)
 target_link_libraries(SheepDisk LabKit ObjectSupportLib DragLib WindowsLib)
 # A cold themed Finder exceeded two seconds in the nested ScriptDeck request.
 # Bound the reveal and the single alias selection readback.
 target_compile_definitions(SheepDisk PRIVATE LAB_PALETTE LAB_FINDER_WAIT=300 LAB_SELECTION_ALIAS=1)
-family_icons(Scout)
-add_application(Scout "${CMAKE_CURRENT_BINARY_DIR}/ScoutIcons.r" apps/Scout/Scout.c apps/Scout/Scout.r ${kit}/Reveal.c ${kit}/LabKit.c TYPE APPL CREATOR ScOt)
+add_application(Scout apps/Scout/Icons.r apps/Scout/Scout.c apps/Scout/Scout.r ${kit}/Reveal.c ${kit}/LabKit.c TYPE APPL CREATOR ScOt)
 target_link_libraries(Scout LabKit ObjectSupportLib WindowsLib)
 target_compile_definitions(Scout PRIVATE LAB_PALETTE LAB_GROUP_FIELD LAB_SELECTION_ALIAS=1)
 family_app(SheepCommander Commander CmD1 apps/SheepCommander/Commander.r ${kit}/LabKit.c)
@@ -97,17 +85,8 @@ target_compile_definitions(WaveDeck PRIVATE LAB_PALETTE)
 target_link_libraries(WaveDeck WindowsLib)
 
 # The second Monitor build is only a local upgrade fixture for TimeCapsule.
-# Rez only tracks its primary input. Reconfigure when generated icons change,
-# keeping each output distinct from CueTest's Monitor.r.
-set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
-    apps/SheepMonitor/Monitor.r apps/SheepMonitor/Icons.r)
-file(READ apps/SheepMonitor/Monitor.r monitor_base)
-file(READ apps/SheepMonitor/Icons.r monitor_icons)
-string(REPLACE "#include \"Icons.r\"" "${monitor_icons}" monitor_source "${monitor_base}")
 foreach(name IN ITEMS SheepMonitor MonitorUpdate MonitorLive)
-    set(monitor_rez "${CMAKE_CURRENT_BINARY_DIR}/${name}Application.r")
-    file(GENERATE OUTPUT "${monitor_rez}" CONTENT "${monitor_source}")
-    add_application(${name} apps/SheepMonitor/Monitor.c "${monitor_rez}" TYPE APPL CREATOR MnL1)
+    add_application(${name} apps/SheepMonitor/Monitor.c apps/SheepMonitor/Monitor.r TYPE APPL CREATOR MnL1)
     target_link_libraries(${name} LabKit)
 endforeach()
 target_sources(MonitorLive PRIVATE ${kit}/LabKit.c)
@@ -154,9 +133,8 @@ if(BUILD_SHEEP_UPDATE)
         VERBATIM)
     add_custom_target(UpdateCatalog DEPENDS updates/Releases.h updates/catalog.json ${catalog_files})
     # The launcher has no package buffers and exits after the handoff.
-    configure_file("updates/Launcher.r" "${update_dir}/UpdateSize.r" COPYONLY)
     add_application(SheepUpdate updates/Launcher.c updates/UpdateIcons.r
-                    "${update_dir}/UpdateSize.r" TYPE APPL CREATOR SUd1)
+                    updates/Launcher.r TYPE APPL CREATOR SUd1)
     add_dependencies(SheepPkg UpdateCatalog)
     add_dependencies(SheepUpdate SheepPkg_APPL)
     target_include_directories(SheepPkg PRIVATE "${update_dir}")

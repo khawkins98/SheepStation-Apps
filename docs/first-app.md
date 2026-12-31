@@ -21,7 +21,7 @@ Python 3.10+, hfsutils (`brew install hfsutils` with Homebrew) and Docker
 with linux/amd64 support. Start Docker. Run all commands from the Apps root.
 
 ```sh
-docker pull --platform linux/amd64 "$(cat tools/retro68.lock)"
+make toolchain
 make doctor
 make test
 make first-app
@@ -33,6 +33,9 @@ Expect **Verified out/first-app/SheepCount.dsk** and its SHA-256. The
 inspection command prints `APPL`, creator `Sct1`, and nonzero lengths and
 digests for both forks. The last test must reject a one-byte change in
 each fork separately. Stop on any failure. A prior successful image may still exist.
+
+For the opt-in native Rust PowerPC starter built on this baseline, see
+[Native Rust PowerPC Applications](rust-ppc.md) (`make first-app-rust`).
 
 ## Write the app
 

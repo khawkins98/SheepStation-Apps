@@ -1,3 +1,4 @@
+#define PARCEL_PREVIEW
 #include "LabKit.h"
 #include "PackageList.h"
 #include "Install.h"
@@ -147,9 +148,10 @@ static void result(OSErr e,const char *success){
  if(e==Interrupted)staged=written=extracted=0;else if(e)cleanup();
  if(e==Interrupted)strcpy(message,"Rename recovery incomplete. Inspect the retained folders before continuing.");
  else if(job.cleanup)strcpy(message,"Check the staging folder. Temporary files could not be removed.");
- else if(e==WrongVersion)strcpy(message,"Version or creator conflict. Choose a newer release or use Roll Back.");
+ else if(e==WrongVersion)strcpy(message,reviewHash[0]?"Check the installed version and review a newer release from the same creator.":"Version or creator conflict. Choose a newer release or use Roll Back.");
  else if(reviewHash[0]&&(e==BadDigest||e==SourceChanged))
   strcpy(message,"Package changed or damaged. Verify it in SheepArchive and reopen for review.");
+ else if(e==SourceChanged)strcpy(message,"Package changed. Refresh the catalog and verify again.");
  else if(e==BadDigest)strcpy(message,"Checksum mismatch. No release changed.");
  else if(e==Unmanaged)strcpy(message,"Receipt or file identity mismatch. Existing folder preserved.");
  else if(e==TooLarge)strcpy(message,"This release exceeds the 4 MiB readback limit.");
@@ -245,6 +247,9 @@ static void action(int id){
  }
  e=parcelStart(&job,id==Install?ExtractOne:CheckOne,p->file,stage,0);
  if(!e&&memcmp(job.head,p->head,96))e=parcelEnd(&job,SourceChanged);
+ /* A replaced package can have the same header and a valid new trailer.
+    Reject it before the staging file is named and marked as an app. */
+ if(!e&&id==Install&&p->verified.present)job.expected=p->verified.hash;
  if(e){result(e,"");return;}
  strcpy(message,id==Install?"Staging and checking both forks...":"Checking the selected package...");update();
 }

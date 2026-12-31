@@ -3,7 +3,6 @@
 #ifndef LAB_FINDER_WAIT
 #define LAB_FINDER_WAIT 120
 #endif
-extern pascal OSErr CreateObjSpecifier(DescType,AEDesc *,DescType,AEDesc *,Boolean,AEDesc *);
 static OSErr request(AEAddressDesc *finder,OSType suite,OSType verb,AEDesc *direct,AppleEvent *reply,DescType requested){
  AppleEvent ev={typeNull,NULL};
  OSErr e=AECreateAppleEvent(suite,verb,finder,kAutoGenerateReturnID,kAnyTransactionID,&ev);

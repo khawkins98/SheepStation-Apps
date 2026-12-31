@@ -5,16 +5,8 @@ add_library(SheepKit STATIC kit/SheepKit/LabKit.c kit/SheepKit/Edit.c)
 target_include_directories(SheepKit PUBLIC kit/SheepKit)
 target_compile_definitions(SheepKit PRIVATE LAB_DOCUMENT=1)
 target_link_libraries(SheepKit PUBLIC AppearanceLib NavigationLib)
-# Retro68 Rez only tracks the primary input. Refresh embedded resources on edit.
-set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
-  apps/CueSheet/CueSheet.r apps/CueSheet/Icons.r apps/CueSheet/Dictionary.r)
-file(READ apps/CueSheet/CueSheet.r cue_resources)
-foreach(part IN ITEMS Icons Dictionary)
-    file(READ apps/CueSheet/${part}.r component)
-    string(REPLACE "#include \"${part}.r\"" "${component}" cue_resources "${cue_resources}")
-endforeach()
-file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/CueResources.r" CONTENT "${cue_resources}")
-add_application(CueSheet apps/CueSheet/CueSheet.c kit/SheepKit/LabKit.c "${CMAKE_CURRENT_BINARY_DIR}/CueResources.r" TYPE APPL CREATOR CuSh)
+# The forked Retro68 build rules track nested Rez includes and isolate outputs.
+add_application(CueSheet apps/CueSheet/CueSheet.c kit/SheepKit/LabKit.c apps/CueSheet/CueSheet.r TYPE APPL CREATOR CuSh)
 target_compile_definitions(CueSheet PRIVATE LAB_DOCUMENT LAB_PALETTE LAB_PALETTE_FIELD)
 target_link_libraries(CueSheet SheepKit DragLib WindowsLib)
 
@@ -27,8 +19,7 @@ include(family.cmake)
 
 option(RUNTIME_PROBES "Build private classic runtime probes" OFF)
 if(RUNTIME_PROBES)
-configure_file(kit/SheepKit/Standard.r EdgeTestSize.r COPYONLY)
-add_application(EdgeTest tests/EdgeTest.c "${CMAKE_CURRENT_BINARY_DIR}/EdgeTestSize.r" TYPE APPL CREATOR EdT1)
+add_application(EdgeTest tests/EdgeTest.c kit/SheepKit/Standard.r TYPE APPL CREATOR EdT1)
 target_link_libraries(EdgeTest LabKit)
 
 add_application(SystemProfile tests/SystemProfile.c tests/Monitor.r kit/SheepKit/LabKit.c kit/SheepKit/Edit.c TYPE APPL CREATOR SyP1)
@@ -50,9 +41,8 @@ endif()
 
 # Only the installer build has the fork digests exported from its own HFS disc.
 if(BUILD_SUITE_SETUP)
-    configure_file(kit/SheepKit/Standard.r SheepSetupSize.r COPYONLY)
     add_application(SheepSetup installer/Setup.c kit/SheepKit/Reveal.c
-                    "${CMAKE_CURRENT_BINARY_DIR}/SetupIcons.r" "${CMAKE_CURRENT_BINARY_DIR}/SheepSetupSize.r"
+                    "${CMAKE_CURRENT_BINARY_DIR}/SetupIcons.r" kit/SheepKit/Standard.r
                     TYPE APPL CREATOR SsU1)
     target_include_directories(SheepSetup PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
     target_link_libraries(SheepSetup LabKit ObjectSupportLib)
@@ -60,32 +50,74 @@ endif()
 
 option(BUILD_OVERVIEW "Build the private cooperative switcher and provider" OFF)
 if(BUILD_OVERVIEW)
-    foreach(target IN ITEMS PaperDesk SheepOverview SheepEditLab)
-        configure_file(kit/SheepKit/Standard.r "${target}Size.r" COPYONLY)
-    endforeach()
-    # CMake caches options. A reused lab build tree must still produce a
-    # standard SheepEdit.bin for the suite and the managed catalog.
-    configure_file(apps/SheepEdit/Icons.r SheepEditLabIcons.r COPYONLY)
+    # Keep the optional editor separate from the suite's standard build.
     add_application(SheepEditLab apps/SheepEdit/Editor.c
-                    "${CMAKE_CURRENT_BINARY_DIR}/SheepEditLabSize.r"
-                    "${CMAKE_CURRENT_BINARY_DIR}/SheepEditLabIcons.r" TYPE APPL CREATOR ShE1)
+                    kit/SheepKit/Standard.r
+                    apps/SheepEdit/Icons.r TYPE APPL CREATOR ShE1)
     target_link_libraries(SheepEditLab SheepKit)
     editor_windows(SheepEditLab)
     target_compile_definitions(SheepEditLab PRIVATE SHEEP_OVERVIEW=1)
     add_application(SheepOverview apps/SheepOverview/Overview.c
-                    "${CMAKE_CURRENT_BINARY_DIR}/SheepOverviewSize.r" TYPE APPL CREATOR Ov91)
+                    kit/SheepKit/Standard.r TYPE APPL CREATOR Ov91)
     target_link_libraries(SheepOverview LabKit IconServicesLib)
     add_application(PaperDesk tests/Overview/PaperDesk.c
-                    "${CMAKE_CURRENT_BINARY_DIR}/PaperDeskSize.r" TYPE APPL CREATOR Pd91)
+                    kit/SheepKit/Standard.r TYPE APPL CREATOR Pd91)
     target_include_directories(PaperDesk PRIVATE kit/SheepKit)
 endif()
 
 option(BUILD_FIRST_APP "Build the standalone SheepKit tutorial" OFF)
 if(BUILD_FIRST_APP)
-    configure_file(kit/SheepKit/Standard.r SheepCountSize.r COPYONLY)
     add_application(SheepCount examples/SheepCount/SheepCount.c
-                    "${CMAKE_CURRENT_BINARY_DIR}/SheepCountSize.r" TYPE APPL CREATOR Sct1)
+                    kit/SheepKit/Standard.r TYPE APPL CREATOR Sct1)
     target_link_libraries(SheepCount LabKit)
+endif()
+
+option(BUILD_FIRST_APP_RUST "Build the opt-in native Rust PowerPC starter" OFF)
+if(BUILD_FIRST_APP_RUST)
+    if(NOT RUST_PPC_LIB OR NOT EXISTS "${RUST_PPC_LIB}")
+        message(FATAL_ERROR "Set RUST_PPC_LIB to the repacked Rust PowerPC static library")
+    endif()
+    add_application(SheepCountRust
+                    examples/SheepCountRust/SheepCountRust.c
+                    examples/SheepCountRust/rust_runtime.c
+                    kit/SheepKit/Standard.r TYPE APPL CREATOR ScR1)
+    target_include_directories(SheepCountRust PRIVATE examples/SheepCountRust)
+    target_link_libraries(SheepCountRust LabKit "${RUST_PPC_LIB}")
+endif()
+
+option(BUILD_RUST_ABI "Build the opt-in Rust SheepKit ABI verification targets" OFF)
+if(BUILD_RUST_ABI)
+    if(NOT RUST_PPC_LIB OR NOT EXISTS "${RUST_PPC_LIB}")
+        message(FATAL_ERROR "Set RUST_PPC_LIB to the repacked Rust PowerPC static library")
+    endif()
+    add_application(SheepKitRust
+                    examples/SheepKitRust/SheepKitRust.c
+                    kit/SheepKit/RustRuntime.c
+                    kit/SheepKit/Standard.r TYPE APPL CREATOR SkR1)
+    target_include_directories(SheepKitRust PRIVATE examples/SheepKitRust kit/SheepKit)
+    target_link_libraries(SheepKitRust LabKit "${RUST_PPC_LIB}")
+
+    add_application(RustAbiProbe
+                    examples/SheepKitRust/RustAbiProbe.c
+                    kit/SheepKit/RustRuntime.c
+                    examples/SheepKitRust/RustAbiProbe.r TYPE APPL CREATOR RaP1)
+    target_include_directories(RustAbiProbe PRIVATE examples/SheepKitRust kit/SheepKit kit/GuestTools)
+    target_link_libraries(RustAbiProbe "${RUST_PPC_LIB}")
+endif()
+
+option(BUILD_BATCH_IMAGE "Build the opt-in native Rust PowerPC batch image converter" OFF)
+if(BUILD_BATCH_IMAGE)
+    if(NOT RUST_PPC_LIB OR NOT EXISTS "${RUST_PPC_LIB}")
+        message(FATAL_ERROR "Set RUST_PPC_LIB to the repacked Rust PowerPC static library")
+    endif()
+    add_application(SheepBatchImage
+                    apps/SheepBatchImage/SheepBatchImage.c
+                    kit/SheepKit/RustRuntime.c
+                    kit/SheepKit/Standard.r TYPE APPL CREATOR SbI1)
+    target_include_directories(SheepBatchImage PRIVATE
+                               apps/SheepBatchImage apps/SheepBatchImage/filter
+                               kit/SheepKit kit/GuestTools)
+    target_link_libraries(SheepBatchImage SheepKit "${RUST_PPC_LIB}")
 endif()
 
 option(BUILD_NATIVE_PHOTO "Build the standalone PowerPC photo editor" OFF)
@@ -105,4 +137,12 @@ if(DEFINED PPC_PROBE_ID)
     endif()
     add_application(Probe tests/Probe.c TYPE APPL CREATOR SkP1)
     target_compile_definitions(Probe PRIVATE RUN_ID="${PPC_PROBE_ID}")
+endif()
+
+option(BUILD_HARBOR_WATCH "Build the standalone Harbor Watch game" OFF)
+if(BUILD_HARBOR_WATCH)
+    add_application(HarborWatch apps/HarborWatch/HarborWatch.c
+                    apps/HarborWatch/Icons.r kit/SheepKit/Standard.r
+                    TYPE APPL CREATOR HbW1)
+    target_link_libraries(HarborWatch LabKit)
 endif()

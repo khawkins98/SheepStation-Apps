@@ -1,19 +1,20 @@
 #pragma once
 #include "Forks.h"
+#include <URLAccess.h>
 /* Resolve the public classic URLAccessLib entry points at runtime. The app
    can still verify local files on machines where the extension is absent. */
 typedef struct {
  ConnectionID connection;
- LONGINT (*create)(const char*,void**);
- LONGINT (*open)(void*,FSSpec*,UInt32,void*,UInt32,void*);
- LONGINT (*idle)(void);
- LONGINT (*available)(void*,Size*);
- LONGINT (*buffer)(void*,void**,Size*);
- LONGINT (*release)(void*,void*);
- LONGINT (*state)(void*,UInt32*);
- LONGINT (*error)(void*,LONGINT*);
- LONGINT (*abort)(void*);
- LONGINT (*dispose)(void*);
+ __typeof__(&URLNewReference) create;
+ __typeof__(&URLOpen) open;
+ __typeof__(&URLIdle) idle;
+ __typeof__(&URLGetDataAvailable) available;
+ __typeof__(&URLGetBuffer) buffer;
+ __typeof__(&URLReleaseBuffer) release;
+ __typeof__(&URLGetCurrentState) state;
+ __typeof__(&URLGetError) error;
+ __typeof__(&URLAbort) abort;
+ __typeof__(&URLDisposeReference) dispose;
 } URLClient;
 static int bindClient(URLClient *c){
  Ptr mainAddr=NULL;Str255 name,err;LabPString(name,"URLAccessLib");

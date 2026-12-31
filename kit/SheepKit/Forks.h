@@ -70,10 +70,10 @@ static OSErr appFolder(Folder *dir){
  return e;
 }
 static OSErr chooseFolderSpec(FSSpec *file,const char *label){
- LabOptions options={0};LabReply reply={0};GrafPtr port;
- OSErr e=NavGetDefaultDialogOptions(&options.api);if(e)return e;
- options.api.dialogOptionFlags&=~(1UL<<7);LabPString(options.api.windowTitle,label);
- GetPort(&port);e=NavChooseFolder(NULL,&reply.api,&options.api,NULL,NULL,NULL);SetPort(port);
+ NavDialogOptions options={0};LabReply reply={0};GrafPtr port;
+ OSErr e=NavGetDefaultDialogOptions(&options);if(e)return e;
+ options.dialogOptionFlags&=~kNavAllowMultipleFiles;LabPString(options.windowTitle,label);
+ GetPort(&port);e=NavChooseFolder(NULL,&reply.api,&options,NULL,NULL,NULL);SetPort(port);
  if(e)return e;
  e=reply.api.validRecord?LabSelection(&reply,file):userCanceledErr;NavDisposeReply(&reply.api);
  return e;

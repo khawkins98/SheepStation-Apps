@@ -1,9 +1,6 @@
 #include "report.h"
 
 #ifdef CLASSICUI_NATIVE_BUTTONS
-// Multiversal omits these non-Carbon entry points in AppearanceLib.
-extern "C" pascal LONGINT RegisterAppearanceClient(void);
-extern "C" pascal LONGINT UnregisterAppearanceClient(void);
 struct AppearanceSession {
     const bool ready=RegisterAppearanceClient()==0;
     ~AppearanceSession(){ if(ready) UnregisterAppearanceClient(); }

@@ -21,6 +21,11 @@ copies** in place. Check the count, refresh and select only the remaining
 files. The app copies one file at a time, checking both forks and Finder
 details before publishing each file. Refresh clears the group.
 
+If the source changed, refresh with Command-U and select the file again.
+If a folder moved or its disk changed, choose both folders again. Check
+the original destination for a partial copy before retrying. SheepCommander
+leaves the temporary file alone when it cannot identify that folder.
+
 ## Create a folder or rename an item
 
 Activate the pane you want to change. Choose **File > New Folder**
@@ -98,6 +103,13 @@ then switch back to Left and repeat the group copy. Check that Right
 contains all three copies and the unchanged Preserved file. Create a
 folder, then try renaming it to Bravo. Check the message, cancel with
 Escape and confirm both items still have their original names.
+
+On a fresh pair of folders, select two files and Command-click one to
+leave a single selection. In Finder, move the remaining file aside and
+put another file under its old name. Return to SheepCommander and press
+Command-K. Check for a source warning and an empty destination. Refresh,
+then rename the destination folder in Finder. Copy should ask you to
+choose the folders again before it writes anything.
 
 For the host comparison checks, run from the Apps checkout.
 

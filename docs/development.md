@@ -32,12 +32,23 @@ For a conventional utility, `family_app(Name Source Code)` in
 `apps/Name/Icons.r`, Standard.r and a four-byte creator. It selects the
 document library only for SheepEdit. Use `add_application` directly for
 a different resource layout, a new document app or an isolated experiment.
-Give each Rez input a unique basename. See SheepMonitor for tracking
-included resources on rebuild. Keep [generated artwork](artwork.md) in Apps
-so ordinary builds need no LFS download.
+The locked Retro68 fork gives each target separate resource outputs and tracks
+nested Rez includes. Reference the original `.r` files directly; no renamed
+copies or flattened includes are needed. Keep [generated artwork](artwork.md)
+in Apps so ordinary builds need no LFS download.
 
-For `TEGetPoint`, include [ToolboxPPC.h](../kit/SheepKit/ToolboxPPC.h)
-before any Multiversal header, including indirect imports through LabKit.h. It declares the structure return and checks selected Navigation Services layouts. It does not patch the installed SDK. Keep 68K and other compilers outside the override. Retest the original function declaration, line metrics and editor under both appearances when updating the compiler.
+The pinned compiler supplies the public `Point` result for
+`TEGetPoint`; include the ordinary Multiversal headers. The declaration probe
+checks C and C++ on both 68K and PowerPC without an application override.
+[LabSave.h](../kit/SheepKit/LabSave.h) retains the Navigation layout checks and
+separate reply storage until its classic contract is established. Retest text
+geometry and editor navigation when updating the compiler. Run `make toolchain` to build the locked fork locally. Clean the build tree
+when switching toolchain revisions so CMake cannot reuse older objects.
+
+Appearance functions, theme constants and control-data access also come from
+the generated interfaces. The classic control-data interface takes `Ptr`;
+pass tab metadata with an explicit byte-pointer cast. These bindings use CFM
+and do not establish availability on every classic system version.
 
 ## UI baseline
 
@@ -54,7 +65,7 @@ For a first scriptable utility, follow [the recording exercise](recordable-first
 | Status | Use |
 | --- | --- |
 | Default | Pinned Retro68 PowerPC build, host tests, verified optical media and Finder copy. [Local Apple Events](recordable-views.md) work in participating apps without a host bridge. |
-| Optional | [LaunchAPPL](#shortening-the-build-and-launch-cycle) shortens the edit cycle with a dedicated scratch share. [CodeWarrior](#phase-c-forkscope-comparison) is a private debugger or comparison build. PressView uses the pinned Classic SDK with Swift and Retro68. |
+| Optional | [LaunchAPPL](#shortening-the-build-and-launch-cycle) shortens the edit cycle with a dedicated scratch share. [CodeWarrior](#phase-c-forkscope-comparison) is a private debugger or comparison build. PressView uses the pinned Classic SDK with Swift and Retro68. [Native Rust PowerPC](rust-ppc.md) (`make first-app-rust`) adds an opt-in `#![no_std]` Rust build targeting `powerpc-ibm-aix` (`tools/rust-ppc.lock`), keeping ordinary C builds independent of Rust. |
 | Experimental | [SheepOverview](sheep-overview.md) requires cooperating apps for document switching. Treat AppleBridge remote control and host window gestures as separate lab work. No server, host integration or gesture support is assumed here. REALbasic trials use expiring demo builds. |
 
 Keep IDE files and launch helpers off user media. Verify an edited build

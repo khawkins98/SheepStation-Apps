@@ -1,0 +1,21 @@
+# Pinned upstream source and patch digests for SheepPhoto headless engine (M1)
+repo=https://github.com/storytold/photocraft
+version=0.24.6
+commit=3d66f4ef4448acd3ff969884df052d4b8cacf2f7
+archive_url=https://codeload.github.com/storytold/photocraft/tar.gz/3d66f4ef4448acd3ff969884df052d4b8cacf2f7
+archive_sha256=dc0e8e247560a7e39c10e8fea774feb8cc6b93487c9132b3d5d8cdfcdc33eb50
+craft_libs_rev=5645472602bd6021c93542c3706c83d58ee1795d
+rust_toolchain=1.100.0
+wasm_target=wasm32-unknown-unknown
+zip_crate=zip-9.5.1
+zip_patch=patches/zip-9.5.1-no-wasm-js-getrandom.patch
+zip_patch_sha256=0176b9d59b2b463f1a4e32f3c3b2fb9106b5df08236904499fea341105a56b7f
+algo_patch=patches/photocraft-algo-no-craft-facade.patch
+algo_patch_sha256=54d30dac9067ccb9105ac55b13fa0dff08ead401d1d3fe4103636ee87b083fd6
+io_patch=patches/photocraft-io-format-features.patch
+io_patch_sha256=2963aa993a2c5f2d20f8f0c3f2c2afda2841caee14b62af6ea787ecf2051b508
+format_save_patch=patches/photocraft-format-low-mem-save.patch
+format_save_patch_sha256=72c9548c95bd87128190f84554bded3a58ca0639e95bf5e85f66036dfedfc0d3
+text_patch=patches/photocraft-text-no-font-manager.patch
+text_patch_sha256=edd8477ee6e419184844061ee988b106870bc402929e8c01378420ae904cb085
+abi_version=1.0

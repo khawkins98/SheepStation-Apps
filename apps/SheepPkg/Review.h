@@ -31,8 +31,9 @@ static pascal OSErr openReview(const AppleEvent *event,AppleEvent *reply,long re
 /* Never follow a stale target through a remount or rename. Keep the
    staging directory for inspection if the destination no longer matches. */
 static int reviewTargetOK(void){
- if(!reviewHash[0]||(destination.vol==reviewTarget.folder.vol&&
-    destination.id==reviewTarget.folder.id&&!checkDestination(&reviewTarget)))return 1;
+ if((!staged||!checkStage(stage,destination,&pending))&&
+    (!reviewHash[0]||(destination.vol==reviewTarget.folder.vol&&
+    destination.id==reviewTarget.folder.id&&!checkDestination(&reviewTarget))))return 1;
  if(job.active)parcelEnd(&job,userCanceledErr);
  strcpy(message,staged?"Target changed. Check the Staging folder and choose Target again.":
                         "Target changed. Choose a writable Target again.");

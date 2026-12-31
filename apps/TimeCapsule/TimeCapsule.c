@@ -20,6 +20,8 @@ static int trustedPractice(uint32_t version,const char *hex){
 static Folder vault;
 static int offset,selected=1,entries,pending,versions[Limit+1],state,readyVersion;
 #include "History.h"
+#include "Recovery.h"
+static Recovery recovery;
 static char statusLine[180];
 static Parcel work;
 static FSSpec package(int v){
@@ -71,29 +73,30 @@ static OSErr blocked(const char *item,const char *next,OSErr error){
  return error;
 }
 static OSErr scan(void){
+ recovery=(Recovery){0};
  entries=pending=readyVersion=0;
  OSErr e=locate();
- if(e)return blocked("Vault","Check the Vault folder and volume. Press Command-U to retry.",e);
+ if(e)return blocked("Vault","Check the Vault folder and disk.",e);
  RecordV1 r;CInfoPBRec pb;
  int gap=0;char item[32];
  for(int i=1;i<=Limit;i++){
   FSSpec f=journal(i);e=fileInfo(&f,&pb);
   if(e==fnfErr){if(!gap)gap=i;continue;}
   sprintf(item,"Entry %03d",i);
-  if(e)return blocked(item,"Cannot read this entry. Check the volume and refresh.",e);
+  if(e)return blocked(item,"Cannot read entry. Check the disk.",e);
   if(gap){
    sprintf(item,"Entry %03d",gap);
-   return blocked(item,"Missing entry. Preserve Vault and check your backup.",Unmanaged);
+   return blocked(item,"Entry missing. Check your backup.",Unmanaged);
   }
   e=checkedRecord(f,records+i,versions+i,0,NULL);
-  if(e)return blocked(item,"Check SheepPkg Receipt against your backup. Keep the whole Vault.",e);
+  if(e)return blocked(item,"Compare SheepPkg Receipt with your backup.",e);
   entries=i;
  }
  if(entries){
   e=checkedRecord(journal(entries),records+entries,versions+entries,1,NULL);
   if(e){
    sprintf(item,"Entry %03d",entries);
-   return blocked(item,"Cannot verify SheepMonitor. Keep Vault and check your backup.",e);
+   return blocked(item,"Cannot verify SheepMonitor. Check your backup.",e);
   }
  }
  for(int i=1;i<=2;i++){
@@ -101,12 +104,13 @@ static OSErr scan(void){
   e=fileInfo(&f,&pb);
   if(e==fnfErr)continue;
   const char *leaf=i==1?"Draft":"Ready";
-  if(e)return blocked(leaf,"Cannot read this folder. Check the volume and refresh.",e);
-  if(pending)return blocked("Draft and Ready","Both stages exist. Keep Vault intact and check your backup.",Unmanaged);
+  if(e)return blocked(leaf,"Cannot read folder. Check the disk.",e);
+  if(pending)return blocked("Draft and Ready","Both stages exist. Check your backup.",Unmanaged);
   pending=i;
   e=checkedRecord(f,&r,&readyVersion,1,NULL);
-  if(e)return blocked(leaf,"Check SheepMonitor and SheepPkg Receipt. Keep both before retrying.",e);
+  if(e)return blocked(leaf,"Check SheepMonitor and SheepPkg Receipt.",e);
  }
+ if(pending)recovery=(Recovery){vault,entries,pending,r};
  return 0;
 }
 static void refresh(void){
@@ -226,8 +230,18 @@ static void command(int id){
   if(!state&&id==Newer&&offset>=5)offset-=5;
   chooseEntry(entries-offset);return;
  }
+ /* Disabled menu items also have single-key shortcuts. Rechecking an
+    invalid Vault must never turn that keystroke into a write. */
+ int wasBlocked=state!=0||((id==Publish||id==Stage||id==DraftOnly)&&
+                          (pending||entries==Limit));
+ Recovery shown=recovery;
  reload();
- if(state||id==Reload)return;
+ if(state||wasBlocked||id==Reload)return;
+ if(id==Recover&&!sameRecovery(&shown,&recovery)){
+  if(pending)strcpy(statusLine,"Recovery changed. Review the new stage before pressing R again.");
+  else strcpy(statusLine,"Nothing to recover. Check the latest entry.");
+  refresh();return;
+ }
  RecordV1 r;OSErr e=0;
  if(id==ShowFile&&entries){
   Folder here;
@@ -244,7 +258,7 @@ static void command(int id){
    e=stream(selected,CheckOne,vault,&r);
    if(!e)e=stageRelease(selected,&r);
   }
-  if(!e&&id!=DraftOnly)e=advance(id!=Stage,id==Recover?NULL:&r);
+  if(!e&&id!=DraftOnly)e=advance(id!=Stage,id==Recover?&shown.receipt:&r);
   reload();
   if(!e&&!state&&!pending)sprintf(statusLine,"Entry %03d committed. Version %d verified in both forks.",entries,versions[entries]);
  }
@@ -307,7 +321,7 @@ static void vaultPaint(void){
   label(298,296,b);
  }
  font(12,bold,fg);clipped(16,362,W-33,statusLine);
- font(10,0,fg);label(16,376,state?"Install and Recover are paused. Check the named item before pressing Command-U.":preview?"Restore creates a new entry from the matching package. Escape cancels.":
+ font(10,0,fg);label(16,376,state?"Keep Vault intact. Check your backup, then press Command-U to retry.":preview?"Restore creates a new entry from the matching package. Escape cancels.":
      "Stage pauses before commit. Recover finishes the installation. Earlier copies stay in Vault.");
  familyFooter(W,H,state?"Keep Vault intact. Command-U checks again.":preview?"Review the highlighted source before restoring.":pending?"Recovery required. Earlier copies remain available.":"1 or 2 selects a release. Left and Right browse entries.",state?FamilyRust:pending?FamilyHoney:FamilySage);
 }

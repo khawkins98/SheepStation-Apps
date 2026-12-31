@@ -1,4 +1,4 @@
-#include "ToolboxPPC.h"
+#include "LabSave.h"
 #include "LabKit.h"
 #include "Forks.h"
 #include "Family.h"
@@ -55,10 +55,10 @@ static void selectCue(int i){
 }
 static char *leaf(int i){return cueLeaf(&show[i]);}
 static OSErr choose(FSSpec *f,const char *labelText){
- LabOptions opt={0};LabReply rep={0};GrafPtr port;
- OSErr e=NavGetDefaultDialogOptions(&opt.api);if(e)return e;
- opt.api.dialogOptionFlags&=~(1UL<<7);LabPString(opt.api.windowTitle,labelText);
- inDialog=1;GetPort(&port);e=NavGetFile(NULL,&rep.api,&opt.api,NULL,NULL,NULL,NULL,NULL);SetPort(port);inDialog=0;
+ NavDialogOptions opt={0};LabReply rep={0};GrafPtr port;
+ OSErr e=NavGetDefaultDialogOptions(&opt);if(e)return e;
+ opt.dialogOptionFlags&=~kNavAllowMultipleFiles;LabPString(opt.windowTitle,labelText);
+ inDialog=1;GetPort(&port);e=NavGetFile(NULL,&rep.api,&opt,NULL,NULL,NULL,NULL,NULL);SetPort(port);inDialog=0;
  if(!e){e=rep.api.validRecord?LabSelection(&rep,f):userCanceledErr;NavDisposeReply(&rep.api);}
  return e;
 }
@@ -225,14 +225,26 @@ static OSErr openScore(FSSpec *file,int interactive){
  dirty=0;documentName(file);
  memcpy(show,temp,k*sizeof(Cue));count=k;selectCue(0);frames=0;checkLinks(CheckList);remember(file);transport();return noErr;
 }
-static OSErr appendClip(FSSpec *file,int relink){
+/* Launching CueSheet can take long enough for a different WAV to
+   acquire the exported name. Do not change the show in that case. */
+static int sameClip(FSSpec *file,long expected){
+ CInfoPBRec pb;
+ return !expected||(!fileInfo(file,&pb)&&!is_directory(&pb)&&
+        pb.hFileInfo.ioDirID==expected);
+}
+static OSErr appendCheckedClip(FSSpec *file,int relink,long expected){
  char path[256];
  if(!relink&&count>=Max){msg("All 24 slots used. Remove a cue or open another show.");return paramErr;}
+ if(!sameClip(file,expected))return fnfErr;
  if(!pathFor(file,path)){msg("Check the disk or move the WAV to a shorter path and try again.");return paramErr;}
  if(cueStreamCheck(file)){msg("Check the file and choose a readable PCM WAV.");return paramErr;}
+ if(!sameClip(file,expected))return fnfErr;
  if(!relink){sel=count++;show[sel].note[0]=0;}
  strcpy(show[sel].path,path);show[sel].unavailable=0;dirty=1;frames=0;selectCue(sel);
  msg(relink?"Relinked. Note preserved.":"Cue added.");return noErr;
+}
+static OSErr appendClip(FSSpec *file,int relink){
+ return appendCheckedClip(file,relink,0);
 }
 #include "Drop.h"
 #include "Handoff.h"
@@ -241,8 +253,14 @@ static pascal OSErr addSelection(const AppleEvent *event,AppleEvent *reply,long 
  if(inDialog||channel||editing)return errAEEventNotHandled;
  FSSpec file;
  OSErr e=siblingFile(event,&file);
- if(e||!file.name[0])return paramErr;
- e=appendClip(&file,0);
+ if(e||!file.name[0]||memchr(file.name+1,0,file.name[0])||
+    memchr(file.name+1,':',file.name[0]))return paramErr;
+ long expected=0;DescType type;Size length;
+ e=AEGetParamPtr((AppleEvent *)event,'cnid',typeWildCard,&type,(Ptr)&expected,sizeof expected,&length);
+ /* WaveDeck 5 and 6 sent only the file. */
+ if(e==errAEDescNotFound)expected=0;
+ else if(e||type!=typeSInt32||length!=sizeof expected||!expected)return paramErr;
+ e=appendCheckedClip(&file,0,expected);
  if(!e)msg("WaveDeck cue added. Save a copy of this show to keep it.");
  return e;
 }
@@ -408,10 +426,6 @@ static void draw(void){
  else if(channel){
   label(85,405,"Live file");clipped(136,405,W-148,show[playing].path);
  }else label(85,405,"Select a row to arm a cue. Go plays it once.");
- /* Restore the window brush for the Control Manager checkbox. */
- unsigned long bg=LabSurface();
- RGBColor surface={(bg>>16)*257,((bg>>8)&255)*257,(bg&255)*257};
- RGBBackColor(&surface);
 }
 static unsigned idle(void){
  if(front&&editing){style();TEIdle(text);}

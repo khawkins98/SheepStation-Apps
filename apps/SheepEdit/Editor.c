@@ -70,11 +70,11 @@ static void windowTitle(void){
  LabPString(name,title);SetWTitle(LabWindow(),name);
 }
 static int confirmDiscard(void){
- LabOptions opt={0};GrafPtr port;UInt32 reply=0;
- if(NavGetDefaultDialogOptions(&opt.api))return 0;
- LabPString(opt.api.savedFileName,title);
- GetPort(&port);OSErr e=NavAskDiscardChanges(&opt.api,&reply,NULL,NULL);SetPort(port);
- return !e&&reply==1;
+ NavDialogOptions opt={0};GrafPtr port;NavAskDiscardChangesResult reply=0;
+ if(NavGetDefaultDialogOptions(&opt))return 0;
+ LabPString(opt.savedFileName,title);
+ GetPort(&port);OSErr e=NavAskDiscardChanges(&opt,&reply,NULL,NULL);SetPort(port);
+ return !e&&reply==kNavAskDiscardChanges;
 }
 static int height(void){return (**doc).lineHeight>0?(**doc).lineHeight:16;}
 static void range(void){
@@ -144,29 +144,29 @@ static pascal OSErr receiveFile(const AppleEvent *event,AppleEvent *reply,long r
  return e?e:openText(&file);
 }
 static void chooseText(void){
- LabOptions opt={0};LabReply rep={0};FSSpec f;GrafPtr port;
- OSErr e=NavGetDefaultDialogOptions(&opt.api);
+ NavDialogOptions opt={0};LabReply rep={0};FSSpec f;GrafPtr port;
+ OSErr e=NavGetDefaultDialogOptions(&opt);
  if(!e){
-  opt.api.dialogOptionFlags&=~(1UL<<7);LabPString(opt.api.windowTitle,"Open script or source text");
-  GetPort(&port);e=NavGetFile(NULL,&rep.api,&opt.api,NULL,NULL,NULL,NULL,NULL);SetPort(port);
+  opt.dialogOptionFlags&=~kNavAllowMultipleFiles;LabPString(opt.windowTitle,"Open script or source text");
+  GetPort(&port);e=NavGetFile(NULL,&rep.api,&opt,NULL,NULL,NULL,NULL,NULL);SetPort(port);
   if(!e){e=rep.api.validRecord?LabSelection(&rep,&f):userCanceledErr;NavDisposeReply(&rep.api);}
  }
  if(!e)openText(&f);else note("Open canceled or unavailable. Current source retained.");
 }
 static void saveText(int mode){
- LabOptions opt={0};LabReply rep={0};GrafPtr port;
+ NavDialogOptions opt={0};LabReply rep={0};GrafPtr port;
  int direct=mode==SaveCurrent&&current.id;
  int dialog=0,replacing=direct;
  FSSpec f=current.file;
  int length=snapshot();
  OSErr e=0;
  if(!direct){
-  e=NavGetDefaultDialogOptions(&opt.api);
+  e=NavGetDefaultDialogOptions(&opt);
   if(e){note("Save dialog unavailable.");return;}
   char suggestion[32];suggestCopyName(suggestion,title);
-  LabPString(opt.api.windowTitle,mode==SaveCopy?"Save a Copy (new name only)":"Save As");
-  LabPString(opt.api.savedFileName,mode==SaveCopy?suggestion:title);
-  GetPort(&port);e=NavPutFile(NULL,&rep.api,&opt.api,NULL,'TEXT','ttxt',NULL);SetPort(port);
+  LabPString(opt.windowTitle,mode==SaveCopy?"Save a Copy (new name only)":"Save As");
+  LabPString(opt.savedFileName,mode==SaveCopy?suggestion:title);
+  GetPort(&port);e=NavPutFile(NULL,&rep.api,&opt,NULL,'TEXT','ttxt',NULL);SetPort(port);
   if(!e){
    dialog=1;replacing=rep.api.replacing;
    e=!rep.api.validRecord?userCanceledErr:replacing&&mode==SaveCopy?dupFNErr:LabSelection(&rep,&f);
@@ -185,6 +185,10 @@ static void saveText(int mode){
    note(finish?"File written. Check the destination in Finder.":replacing?"Saved changes.":"Saved a new Mac text file.");
   }
  }else if(e==dupFNErr)note("Name in use. Try a new name or replace with Save As.");
+ else if(e==CheckExchange){
+  current.id=0;
+  snprintf(status,sizeof status,"Check %s beside the saved file. Save a Copy before continuing.",backupLeaf);LabRefresh();
+ }
  else if(e==StaleSource)note("File changed on disk. Save a Copy under a new name before reopening.");
  else if(e==NotPlain)note("Cannot replace this file or its resources. Save a Copy with a new name.");
  else if(e==userCanceledErr)note("Save canceled. Changes retained.");
@@ -204,8 +208,8 @@ static CoveredBand coveredBy(LabPalette *p){
 static void centerSelection(int a){
  /* TESelView can leave the first row of a selection below the last
     fully visible baseline. Center its start, including soft wraps. */
- /* Multiversal declares TEGetPoint as a scalar. Avoid relying on that
-    result ABI. The TERec ends with a variable-length row offset table. */
+ /* Use the bounded row table for palette-aware centering, independent
+    of the limited range of screen-coordinate Points. */
  int row=0,rows=(**doc).nLines;
  LONGINT storage=GetHandleSize((Handle)doc);
  if(storage>0&&rows>0&&offsetof(TERec,lineStarts)+sizeof(short)*(size_t)rows<=(size_t)storage){

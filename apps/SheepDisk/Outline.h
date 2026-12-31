@@ -64,9 +64,9 @@ static void alignRight(int right,int y,char *text){
 static void rowBytes(int right,int y,Bytes bytes){
  char value[40];
  format(bytes,value);
- if(TextWidth(value,0,strlen(value))>73)decimal(bytes,value);
+ if(TextWidth(value,0,strlen(value))>73)snprintf(value,sizeof value,"%llu",(unsigned long long)(bytes));
  if(TextWidth(value,0,strlen(value))>73){
-  decimal(bytes/(1024*1024),value);
+  snprintf(value,sizeof value,"%llu",(unsigned long long)(bytes/(1024*1024)));
   strcat(value," MB");
  }
  alignRight(right,y,value);

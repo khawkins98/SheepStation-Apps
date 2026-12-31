@@ -34,6 +34,9 @@ static void finishName(void){
  if(!legalName(leaf)){
   strcpy(message,"Use 1 to 31 characters. Avoid colons and leading or trailing spaces.");LabRefresh();return;
  }
+ if(!currentPane(p)){
+  strcpy(message,"Folder changed. Cancel and choose the folder again.");LabRefresh();return;
+ }
  Entry *v=p->rows+p->sel;
  if(naming==RenameItem&&!strcmp(leaf,v->name)){nameMode(0);return;}
  OSErr e=checkTarget(p->dir,leaf);
@@ -90,10 +93,12 @@ static void advanceBatch(OSErr e){
  if(!e)snprintf(message,sizeof message,"Copied and verified %d files. Both folders refreshed.",batchDone);
  else{
   const char *why=task.cleanup?"Check for a partial file":e==userCanceledErr?"Canceled":
-   e==dupFNErr?"Name in use":e==Different?"Source changed":e==dskFulErr?"Disk full":"Check folder access";
+   e==ChangedFolder?"Choose both folders again":e==dupFNErr?"Name in use":e==Different?"Source changed":e==dskFulErr?"Disk full":"Check folder access";
   snprintf(message,sizeof message,"%d of %d copied. %s (%d) at %.31s.",batchDone,p->group.count,why,e,p->rows[p->sel].name);
  }
- batching=0;refresh();buttons();
+ batching=0;
+ if(e!=ChangedFolder)refresh();
+ buttons();
 }
 static void beginBatch(void){
  Pane *p=panes+side,*other=panes+1-side;

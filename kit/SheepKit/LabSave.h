@@ -5,11 +5,27 @@
 #ifdef __cplusplus
 extern "C" {
 #endif
-/* Multiversal declares the leading fields only. Apple Navigation.h reserves
-   the tail for extensions. NavigationLib writes full records even on cancel. */
-pascal OSErr NavGetDefaultDialogOptions(NavDialogOptions *);
-typedef union { NavDialogOptions api; unsigned char storage[2048]; } LabOptions;
+/* The generated options record is complete. Keep the separate
+   reply storage until its classic interface contract is established. */
 typedef union { NavReplyRecord api; unsigned char storage[256]; } LabReply;
+/* Check every Navigation caller, including C++ and indirect users. */
+#include <stddef.h>
+#ifdef __cplusplus
+#define LAB_ABI_ASSERT static_assert
+#else
+#define LAB_ABI_ASSERT _Static_assert
+#endif
+LAB_ABI_ASSERT(sizeof(Point)==4 && offsetof(Point,h)==2,"Point layout");
+LAB_ABI_ASSERT(sizeof(NavDialogOptions)==2048 && sizeof(LabReply)==256,"Navigation storage");
+LAB_ABI_ASSERT(offsetof(NavDialogOptions,dialogOptionFlags)==2 &&
+               offsetof(NavDialogOptions,windowTitle)==266 &&
+               offsetof(NavDialogOptions,savedFileName)==1034 &&
+               offsetof(NavDialogOptions,popupExtension)==1550,"Options layout");
+LAB_ABI_ASSERT(offsetof(NavReplyRecord,validRecord)==2 &&
+               offsetof(NavReplyRecord,selection)==6 &&
+               offsetof(NavReplyRecord,keyScript)==14 &&
+               offsetof(NavReplyRecord,fileTranslation)==16,"Reply layout");
+#undef LAB_ABI_ASSERT
 static void LabPString(Str255 dst,const char *s){
  size_t n=strlen(s);if(n>255)n=255;dst[0]=(unsigned char)n;memcpy(dst+1,s,n);
 }
@@ -20,14 +36,14 @@ static OSErr LabSelection(LabReply *reply,FSSpec *file){
  return e;
 }
 static inline OSErr LabSaveBytes(const char *suggestedName,const void *text,LONGINT length,OSType creator,OSType kind,FSSpec *saved){
- LabOptions options; LabReply reply; FSSpec file; GrafPtr port;
+ NavDialogOptions options; LabReply reply; FSSpec file; GrafPtr port;
  OSErr e; int16_t ref; LONGINT n=length;
  memset(&reply,0,sizeof(reply));memset(&options,0,sizeof(options));
- e=NavGetDefaultDialogOptions(&options.api);if(e)return e;
- LabPString(options.api.savedFileName,suggestedName);
- LabPString(options.api.windowTitle,saved?"Save a copy":"Save report");
+ e=NavGetDefaultDialogOptions(&options);if(e)return e;
+ LabPString(options.savedFileName,suggestedName);
+ LabPString(options.windowTitle,saved?"Save a copy":"Save report");
  GetPort(&port);
- e=NavPutFile(NULL,&reply.api,&options.api,NULL,kind,creator,NULL);
+ e=NavPutFile(NULL,&reply.api,&options,NULL,kind,creator,NULL);
  SetPort(port);
  if(e)return e;
  if(!reply.api.validRecord)e=userCanceledErr;

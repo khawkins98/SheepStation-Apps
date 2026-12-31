@@ -9,7 +9,7 @@ static int blocked[SearchCount];
 static OSErr slotFile(int i,FSSpec *file,int create){
     Str255 name;
     short vol;LONGINT dir;
-    OSErr err=FindFolder(-32768,kPreferencesFolderType,create,&vol,&dir);
+    OSErr err=FindFolder(kOnSystemDisk,kPreferencesFolderType,create,&vol,&dir);
     if(err)return err;
     char leaf[]="Scout Search 1";leaf[sizeof leaf-2]+=i;
     LabPString(name,leaf);

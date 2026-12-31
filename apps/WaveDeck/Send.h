@@ -4,17 +4,17 @@
 #include "Owned.h"
 #include "Handoff.h"
 
-static OSErr saveRange(FSSpec *file,int *retained){
- LabOptions options={0};LabReply reply={0};GrafPtr port;
- OSErr e=NavGetDefaultDialogOptions(&options.api);
+static OSErr saveRange(FSSpec *file,int *retained,long *catalogID){
+ NavDialogOptions options={0};LabReply reply={0};GrafPtr port;
+ OSErr e=NavGetDefaultDialogOptions(&options);
  if(e)return e;
  /* Only one export format. Avoid a kind-string lookup for the type menu
     on systems without a registered WAV translator (Navigation.h). */
- options.api.dialogOptionFlags|=1UL; /* kNavNoTypePopup */
- LabPString(options.api.windowTitle,"Save a new WAV for CueSheet");
- LabPString(options.api.savedFileName,"Selection.wav");
+ options.dialogOptionFlags|=kNavNoTypePopup;
+ LabPString(options.windowTitle,"Save a new WAV for CueSheet");
+ LabPString(options.savedFileName,"Selection.wav");
  GetPort(&port);
- e=NavPutFile(NULL,&reply.api,&options.api,NULL,'WAVE','TVOD',NULL);
+ e=NavPutFile(NULL,&reply.api,&options,NULL,'WAVE','TVOD',NULL);
  SetPort(port);
  if(e)return e;
  if(!reply.api.validRecord)e=userCanceledErr;
@@ -44,6 +44,7 @@ static OSErr saveRange(FSSpec *file,int *retained){
    if(!e)e=NavCompleteSave(&reply.api,0);
    if(!e)e=checkFileOwner(&owner,file);
    if(e)*retained=1;
+   else *catalogID=owner.id;
   }
  }
  NavDisposeReply(&reply.api);
@@ -54,14 +55,15 @@ static void sendClip(void){
  pauseClip();
  FSSpec file={0};
  int retained=0;
- OSErr e=saveRange(&file,&retained);
+ long catalogID=0;
+ OSErr e=saveRange(&file,&retained,&catalogID);
  if(retained)strcpy(status,"Check the file before retrying. No cue sent.");
  else if(e==userCanceledErr)strcpy(status,"Canceled. Selection kept.");
  else if(e==dupFNErr)strcpy(status,"Name in use. Save with a new name.");
  else if(e)snprintf(status,sizeof status,"Save error %d. Check the folder before retrying.",e);
  else{
-  e=sendSibling("CueSheet",'CuSh','clip',&file);
-  if(e)strcpy(status,"WAV saved. Check CueSheet. Use Add WAV if missing.");
+  e=sendSiblingItem("CueSheet",'CuSh','clip',&file,NULL,catalogID);
+  if(e)strcpy(status,"WAV saved. Check file and cue list before adding.");
   else strcpy(status,"Cue added. Save a copy of the show in CueSheet.");
  }
  redraw();

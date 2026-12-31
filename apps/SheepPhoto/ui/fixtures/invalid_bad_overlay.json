@@ -1,0 +1,15 @@
+{
+  "version": "1.0",
+  "doc_handle": 1,
+  "doc_rev": 2,
+  "guides": [
+    { "axis": "h", "pos": 1e309, "color": "#0088FF" }
+  ],
+  "selection_bounds": {
+    "empty": false,
+    "x": 0.0,
+    "y": 0.0,
+    "w": 100.0,
+    "h": 100.0
+  }
+}

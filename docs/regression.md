@@ -19,10 +19,24 @@ them. Existing out directories stay untouched.
 
 To compare CueSheet alone, run `make package` in two clean checkouts of
 the same commit. Run `python3 tests/compare.py FIRST/out SECOND/out`
-with the two output paths. HFS dates can change the disc hash even when
-the application and audio match.
+with the two output paths. The MacBinary header stores creation and
+modification dates at offsets 91–98 and their header CRC at 124–125
+(zero-based). The comparison validates both CRCs and rejects changes
+elsewhere in the file. On the disc it permits only creation and modification
+dates in the two HFS master directory blocks and in catalog file and folder
+records. A catalog split can leave a copy of the empty Player directory
+in unused leaf space. The comparison recognizes only the complete empty
+Player entry following the 54-byte directory thread in the first leaf's
+free space. Its two dates must both match the live directory's creation
+time, and the parent, name and directory ID must agree. Other unused
+bytes must match. The report counts changed bytes by record type. Run
+`python3 tests/corruption.py` after packaging to check that changes outside
+these fields still fail, even alongside legitimate date differences.
 
-The compiler probe prints an expected invalid initializer diagnostic for the unmodified PowerPC declaration. It also requires successful compilation with SheepKit on PPC and the stock scalar declaration on 68K. Investigate any change before updating the toolchain. This probe cannot establish runtime compatibility.
+The compiler probe requires the generated `TEGetPoint` Point-result declaration
+to compile as C/C++ at O0/O2 on both architectures, without a local override.
+Compilation does not establish runtime compatibility. Keep native TextEdit
+geometry and application guest observations separate from these checks.
 
 For PressView use two independent clean checkouts of the same commit. In each, run `CLASSIC_SDK=/path/to/classic-sdk make extended`. In the first checkout set `second` to the other checkout path and `digest` to the first build’s trusted manifest SHA-256.
 
@@ -54,9 +68,19 @@ For each appearance use a separate writable Mac OS 9.2.2 clone. Record guest ver
 | PressCheck and optional PressView | Put identically named files on different pages of a job with over 32 rows. Swap equal-length resource forks and rename a third file. Check both changed digests in File Info, one addition and one removal. Export, accept the baseline on the removed row, then rescan for zero changes. Cycle the same four rows with Command-J in PressView. Favorite both names and check their paths survive an invalid Open. |
 | SheepCommander and SheepArchive | Compare original, copy and restored file by both forks, type, creator and flags. Repeat with a collision and corrupted package. Verify existing files remain intact. |
 | SheepPkg and TimeCapsule | Use separate empty targets. Install, upgrade and roll back. Verify the receipt and both forks. Quit after staging, relaunch and recover. Distinguish staged recovery from interruption during a write. |
-| SheepFetch | Offline, [check palette restoration](#sheepfetch-palette-restoration) and reject an invalid list. In a separate controlled session use a trusted endpoint and independent length and SHA-256. Test a mismatch, then a good download. Record actual network settings. |
+| SheepFetch | Offline, [check palette restoration](#sheepfetch-palette-restoration) and reject an invalid list. In a separate controlled session use a trusted endpoint and independent length and SHA-256. Test a mismatch, then a good download. Require terminal completion as well as exact bytes; exercise the final empty buffer and confirm a stalled or empty delivery does not reset the timeout. Cancel a transfer and retry, checking cleanup and existing files. Record actual network settings. |
 
 Check keyboard navigation, disabled controls, long names, narrow layouts and custom content under each appearance. Quit normally, confirm guest shutdown and review error transitions. Recheck the input image digest.
+
+### SheepEdit replacement saves
+
+Use disposable plain-text fixtures. Open one, change its text and lock the
+original in Finder. Save must fail, preserve the original bytes and leave
+the edited document modified. Cancel an overwrite choice and check the same
+state. Unlock the original and retry; after shutdown verify the saved bytes.
+Check a destination already held open for writing separately. Host doubles
+cover denied exclusive access and close failures after exchange; those do
+not establish every filesystem or concurrent-writer behavior.
 
 ### Failure and recovery checks
 
@@ -191,7 +215,7 @@ pushes to main. It checks the Retro68 digest format, pulls that image, then
 runs the compiler without networking. Docker writes as the runner so the
 temporary checkouts can be removed. To reproduce the ownership check on Linux
 with the image cached, run `make regression DOCKER_USER="--user $(id -u):$(id -g) -e HOME=/tmp"`.
-The workflow uploads no images. It covers the portable suite and installer.
+The workflow uploads no images. It covers the portable suite, the installer and the [guest tools bundle](guest-tools.md).
 Extended builds, managed catalog illustrations and guest tests remain separate.
 
 ## Release rehearsal

@@ -339,21 +339,12 @@ static void details(const Item *it)
     else warnLine("Fork lengths unavailable or outside classic range.");
 }
 
-/* Retro68's pinned newlib omits 64-bit printf support. Pass strings instead. */
-static void decimal(uint64_t n, char out[21])
-{
-    char *p=out+20;
-    *p=0;
-    do { *--p='0'+n%10; n/=10; } while (n);
-    memmove(out,p,(size_t)(out+21-p));
-}
-
 static void formatSize(uint64_t n,int human,char out[24])
 {
     static const char *units[]={"B","KiB","MiB","GiB","TiB","PiB","EiB"};
     unsigned unit=0;
     uint64_t scale=1;
-    if (!human) { decimal(n,out); return; }
+    if (!human) { snprintf(out,24,"%llu",(unsigned long long)n); return; }
     while (unit<6 && n/scale>=1024) { ++unit; scale*=1024; }
     if (!unit) snprintf(out,24,"%lu B",(unsigned long)n);
     else snprintf(out,24,"%lu.%lu %s",(unsigned long)(n/scale),
@@ -361,43 +352,17 @@ static void formatSize(uint64_t n,int human,char out[24])
 }
 
 #ifndef ENGINE_HOST_TEST
-/* Apple FL07 / FL08 and SheepStation GuestSystemReport's PPC32 adapter.
-   PBHGetVInfo's scaled block counts cannot establish true HFS+ capacity.
-   The 68K register call must carry all of D0, D1 and A0 so that the trap
-   runs synchronously with a stack parameter block. */
-#pragma pack(push,2)
-typedef struct {
-    HVolumeParam legacy;
-    UInt32 totalHi,totalLo,freeHi,freeLo;
-} VolumeBlock;
-#pragma pack(pop)
-_Static_assert(TARGET_CPU_PPC && sizeof(void*)==4 && __BYTE_ORDER__==__ORDER_BIG_ENDIAN__,
-               "Extended capacity requires Classic PPC32 CFM");
-_Static_assert(__builtin_offsetof(HVolumeParam,pfiller2)==24 &&
-               __builtin_offsetof(VolumeBlock,totalHi)==122 &&
-               __builtin_offsetof(VolumeBlock,freeHi)==130 && sizeof(VolumeBlock)==138,
-               "XVolumeParam layout");
-extern long CallOSTrapUniversalProc(UniversalProcPtr trap, ProcInfoType info, ...);
-enum {
-    kVolumeCall=kRegisterBased | (kTwoByteCode << 4)
-      | ((kFourByteCode | (kRegisterD0 << 2)) << 11)
-      | ((kFourByteCode | (kRegisterD1 << 2)) << 16)
-      | ((kFourByteCode | (kRegisterA0 << 2)) << 21)
-};
-_Static_assert(kVolumeCall==0x02671822,"Synchronous FSDispatch");
-
 static int capacity(short ref,uint64_t *total,uint64_t *available)
 {
-    VolumeBlock pb;
+    XVolumeParam pb;
     long attrs;
-    if (Gestalt(gestaltFSAttr,&attrs) || !(attrs & (1L<<5))) return 0;
+    if (Gestalt(gestaltFSAttr,&attrs) || !(attrs & (1L<<gestaltFSSupports2TBVols))) return 0;
     memset(&pb,0,sizeof pb);
-    pb.legacy.ioVRefNum=ref;
-    if ((OSErr)CallOSTrapUniversalProc(GetOSTrapAddress(_FSDispatch),kVolumeCall,
-             (UInt32)0x12,(UInt32)_FSDispatch,&pb)) return 0;
-    *total=((uint64_t)pb.totalHi<<32)|pb.totalLo;
-    *available=((uint64_t)pb.freeHi<<32)|pb.freeLo;
-    return pb.legacy.ioVRefNum==ref && *total && *available<=*total;
+    pb.ioVRefNum=ref;
+    if (PBXGetVolInfoSync(&pb)) return 0;
+    *total=((uint64_t)pb.ioVTotalBytes.hi<<32)|pb.ioVTotalBytes.lo;
+    *available=((uint64_t)pb.ioVFreeBytes.hi<<32)|pb.ioVFreeBytes.lo;
+    return pb.ioVRefNum==ref && *total && *available<=*total;
 }
 #endif
 

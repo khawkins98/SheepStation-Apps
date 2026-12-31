@@ -124,6 +124,23 @@ int main(void){
  assert(run(PackTree)==InsideSource);
  int out=add(root,"Out",1);
  assert(!inspectDestination((Folder){1,out},&target));
+ /* Moving Sub after inventory must stop the pack before a byte from
+    its new location is included in an Incomplete folder. */
+ treeMode=PackTree;
+ assert(!treeBegin(PackTree));
+ while(slot<5)assert(!treeStep());
+ disk[sub].path.parID=root;disk[sub].pb.dirInfo.ioDrParID=root;
+ int before=last;
+ assert(treeStep()!=noErr&&!piece.active&&last==before);
+ disk[sub].path.parID=source;disk[sub].pb.dirInfo.ioDrParID=source;
+ /* Substituting another Letter with the same size and timestamp
+    cannot be hidden by swapping the original back before finishTree. */
+ assert(!treeBegin(PackTree));
+ while(slot<5)assert(!treeStep());
+ disk[file].pb.hFileInfo.ioDirID++;
+ before=last;
+ assert(treeStep()==SourceChanged&&!piece.active&&last==before);
+ disk[file].pb.hFileInfo.ioDirID--;
  assert(!run(PackTree));
  int packed=find(out,"Notes Packed");assert(packed);
  assert(run(PackTree)==dupFNErr);

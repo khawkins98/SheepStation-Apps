@@ -1,0 +1,199 @@
+--- a/crates/format/src/store.rs
++++ b/crates/format/src/store.rs
+@@ -1155,77 +1155,129 @@
+     /// [`Self::save_zip`] with `limit` (bytes, entries) in place of [`ZIP_LIMIT`]: an archive that
+     /// the full-size composite would take past either is saved without that composite.
+     fn save_zip_within(&mut self, doc: &Document, opts: &SaveOptions, limit: (u64, usize)) -> Result<(Vec<u8>, SaveStats)> {
+-        let generation = photocraft_raster::spill::read_error_generation();
+-        // Another thread encodes the previews while the document is collected and its new
+-        // objects are compressed on all cores (zstd dominates a full save).
+-        let (previews, prepared) = beside(
+-            opts.thumbnail.is_some() || opts.composite.is_some() || opts.full_composite.is_some(),
+-            || previews(opts),
+-            || -> Result<_> {
+-                let p = self.prepare(doc, opts)?;
+-                let todo: Vec<(&String, &Object)> = p.objects.iter().filter(|(path, _)| !self.compressed.contains_key(*path)).collect();
+-                let fresh: HashMap<String, Arc<Vec<u8>>> = par_compress(&todo)?.into_iter().map(|(path, data)| (path.clone(), data)).collect();
+-                Ok((p, fresh))
+-            },
+-        );
+-        let (mut p, mut fresh) = prepared?;
+-        let mut previews = previews?;
+-        p.match_previews(&previews)?;
+-        let mut stats = p.stats;
+-        let mut entries = Vec::with_capacity(p.objects.len());
+-        let mut compressor: Option<ObjectEncoder> = None;
+-        for (path, obj) in &p.objects {
+-            let (key, data) = match self.compressed.remove_entry(path) {
+-                Some((key, data)) => {
+-                    if matches!(obj, Object::Tile(..)) {
+-                        stats.tiles_reused += 1;
+-                    }
+-                    (Some(key), data)
+-                }
+-                None => {
+-                    match obj {
+-                        Object::Tile(..) => stats.tiles_written += 1,
+-                        Object::Blob(_) => stats.blobs_written += 1,
+-                    }
+-                    (None, fresh.remove(path).unwrap_or_else(|| Arc::new(obj.compressed(compressor.get_or_insert_with(ObjectEncoder::new)))))
+-                }
+-            };
+-            entries.push((path, key, data));
+-        }
+-        // A STORE entry takes a 30-byte local header plus its name and data, and a 46-byte central
+-        // directory record plus its name again; the archive ends with a 22-byte end record. The
+-        // full-size composite is left out rather than fail a save that fits without it.
+-        let stored = |name: &str, len: usize| 76 + 2 * name.len() as u64 + len as u64;
+-        let total = 22
+-            + stored(MANIFEST, p.manifest.len())
+-            + previews.iter().map(|(name, data)| stored(name, data.len())).sum::<u64>()
+-            + entries.iter().map(|(path, _, data)| stored(path, data.len())).sum::<u64>();
+-        let mut manifest = p.manifest;
+-        if (total > limit.0 || 1 + previews.len() + entries.len() > limit.1)
+-            && let Some(at) = previews.iter().position(|(name, _)| *name == FULL_COMPOSITE)
++        #[cfg(target_arch = "wasm32")]
+         {
+-            previews.remove(at);
+-            manifest = manifest_json(&p.model, false)?;
+-            stats.manifest_bytes = manifest.len();
++            // Single-pass streaming STORE writer on wasm32: avoids retaining 4 concurrent copies
++            // of compressed tiles (fresh + entries + ZipBundleWriter + self.compressed).
++            let generation = photocraft_raster::spill::read_error_generation();
++            let mut previews = previews(opts)?;
++            let mut p = self.prepare(doc, opts)?;
++            p.match_previews(&previews)?;
++            let mut stats = p.stats;
++            self.compressed.clear();
++
++            let mut out = Vec::new();
++            let mut writer = craft_zip::Writer::to_writer(std::io::Cursor::new(&mut out));
++            let mut encoder = ObjectEncoder::new();
++            let mut manifest = p.manifest;
++            if 1 + previews.len() + p.objects.len() > limit.1
++                && let Some(at) = previews.iter().position(|(name, _)| *name == FULL_COMPOSITE)
++            {
++                previews.remove(at);
++                manifest = manifest_json(&p.model, false)?;
++                stats.manifest_bytes = manifest.len();
++            }
++            let stored = |name: &str, len: usize| 76 + 2 * name.len() as u64 + len as u64;
++            let mut total: u64 = 22 + stored(MANIFEST, manifest.len());
++            if total > limit.0 {
++                return Err(FormatError::LimitExceeded(format!("zip exceeds {} bytes", limit.0)));
++            }
++            writer.add(MANIFEST, &manifest, craft_zip::Compression::Stored).map_err(|e| FormatError::Unsupported(format!("zip: {e}")))?;
++            for (name, data) in &previews {
++                total = total.saturating_add(stored(name, data.len()));
++                if total > limit.0 {
++                    return Err(FormatError::LimitExceeded(format!("zip exceeds {} bytes", limit.0)));
++                }
++                writer.add(name, data, craft_zip::Compression::Stored).map_err(|e| FormatError::Unsupported(format!("zip: {e}")))?;
++            }
++            // `p.objects` is already a BTreeMap, so iteration is deterministic without sorting.
++            for (path, obj) in &p.objects {
++                match obj {
++                    Object::Tile(..) => stats.tiles_written += 1,
++                    Object::Blob(_) => stats.blobs_written += 1,
++                }
++                let data = obj.compressed(&mut encoder);
++                total = total.saturating_add(stored(path, data.len()));
++                if total > limit.0 {
++                    return Err(FormatError::LimitExceeded(format!("zip exceeds {} bytes", limit.0)));
++                }
++                writer.add(path, &data, craft_zip::Compression::Stored).map_err(|e| FormatError::Unsupported(format!("zip: {e}")))?;
++            }
++            writer.finish_into().map_err(|e| FormatError::Unsupported(format!("zip: {e}")))?;
++            if out.len() as u64 > limit.0 {
++                return Err(FormatError::LimitExceeded(format!("zip exceeds {} bytes", limit.0)));
++            }
++            scratch_ok(doc, generation)?;
++            return Ok((out, stats));
+         }
+-        // The shared bundle crate owns the ZIP wire format and validates every stored object.
+-        let mut z = craft_pcraft_bundle::ZipBundleWriter::default();
+-        z.set_manifest(manifest).map_err(bundle_error)?;
+-        for (name, data) in &previews {
+-            z.set_preview(name, data.clone()).map_err(bundle_error)?;
+-        }
+-        let mut next = HashMap::with_capacity(entries.len());
+-        let mut cached_bytes = 0usize;
+-        for (path, key, data) in entries {
+-            z.add_stored_object(path, data.as_ref().clone(), 1 << 30).map_err(bundle_error)?;
+-            if data.capacity() <= self.compressed_budget.saturating_sub(cached_bytes) {
+-                cached_bytes += data.capacity();
+-                next.insert(key.unwrap_or_else(|| path.clone()), data);
++        #[cfg(not(target_arch = "wasm32"))]
++        {
++            let generation = photocraft_raster::spill::read_error_generation();
++            let (previews, prepared) = beside(
++                opts.thumbnail.is_some() || opts.composite.is_some() || opts.full_composite.is_some(),
++                || previews(opts),
++                || -> Result<_> {
++                    let p = self.prepare(doc, opts)?;
++                    let todo: Vec<(&String, &Object)> = p.objects.iter().filter(|(path, _)| !self.compressed.contains_key(*path)).collect();
++                    let fresh: HashMap<String, Arc<Vec<u8>>> = par_compress(&todo)?.into_iter().map(|(path, data)| (path.clone(), data)).collect();
++                    Ok((p, fresh))
++                },
++            );
++            let (mut p, mut fresh) = prepared?;
++            let mut previews = previews?;
++            p.match_previews(&previews)?;
++            let mut stats = p.stats;
++            let mut entries = Vec::with_capacity(p.objects.len());
++            let mut compressor: Option<ObjectEncoder> = None;
++            for (path, obj) in &p.objects {
++                let (key, data) = match self.compressed.remove_entry(path) {
++                    Some((key, data)) => {
++                        if matches!(obj, Object::Tile(..)) {
++                            stats.tiles_reused += 1;
++                        }
++                        (Some(key), data)
++                    }
++                    None => {
++                        match obj {
++                            Object::Tile(..) => stats.tiles_written += 1,
++                            Object::Blob(_) => stats.blobs_written += 1,
++                        }
++                        (None, fresh.remove(path).unwrap_or_else(|| Arc::new(obj.compressed(compressor.get_or_insert_with(ObjectEncoder::new)))))
++                    }
++                };
++                entries.push((path, key, data));
++            }
++            let stored = |name: &str, len: usize| 76 + 2 * name.len() as u64 + len as u64;
++            let total = 22
++                + stored(MANIFEST, p.manifest.len())
++                + previews.iter().map(|(name, data)| stored(name, data.len())).sum::<u64>()
++                + entries.iter().map(|(path, _, data)| stored(path, data.len())).sum::<u64>();
++            let mut manifest = p.manifest;
++            if (total > limit.0 || 1 + previews.len() + entries.len() > limit.1)
++                && let Some(at) = previews.iter().position(|(name, _)| *name == FULL_COMPOSITE)
++            {
++                previews.remove(at);
++                manifest = manifest_json(&p.model, false)?;
++                stats.manifest_bytes = manifest.len();
+             }
++            let mut z = craft_pcraft_bundle::ZipBundleWriter::default();
++            z.set_manifest(manifest).map_err(bundle_error)?;
++            for (name, data) in &previews {
++                z.set_preview(name, data.clone()).map_err(bundle_error)?;
++            }
++            let mut next = HashMap::with_capacity(entries.len());
++            let mut cached_bytes = 0usize;
++            for (path, key, data) in entries {
++                z.add_stored_object(path, data.as_ref().clone(), 1 << 30).map_err(bundle_error)?;
++                if data.capacity() <= self.compressed_budget.saturating_sub(cached_bytes) {
++                    cached_bytes += data.capacity();
++                    next.insert(key.unwrap_or_else(|| path.clone()), data);
++                }
++            }
++            scratch_ok(doc, generation)?;
++            self.compressed = next;
++            Ok((z.finish().map_err(bundle_error)?, stats))
+         }
+-        scratch_ok(doc, generation)?;
+-        self.compressed = next;
+-        Ok((z.finish().map_err(bundle_error)?, stats))
+     }
+ 
+     /// Save into a directory bundle: reuses only valid existing objects,

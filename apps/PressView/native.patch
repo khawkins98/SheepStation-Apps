@@ -1,8 +1,8 @@
 diff --git a/Apps/ClassicUI/Button.cpp b/Apps/ClassicUI/Button.cpp
-index dbe63ea..b51a4bf 100644
+index dbe63ea..e6605da 100644
 --- a/Apps/ClassicUI/Button.cpp
 +++ b/Apps/ClassicUI/Button.cpp
-@@ -216,11 +216,89 @@ ButtonView::ButtonView(const std::string& title, ActionCallback action)
+@@ -216,11 +216,87 @@ ButtonView::ButtonView(const std::string& title, ActionCallback action)
  }
  
  ButtonView::~ButtonView() {
@@ -22,14 +22,12 @@ index dbe63ea..b51a4bf 100644
 +    mNative = nullptr;
 +    if (!mWantsNative || !mOwner || mIsDefault || mTitle.size() > 255) return;
 +
-+    // Control Manager reference, standard Appearance push button, CDEF 23.
-+    // Retro68 Multiversal lacks kControlPushButtonProc. The caller registers
-+    // with Appearance Manager before opting in. Allocation failure uses SDK art.
-+    constexpr short kAppearancePushButton = 368;
++    // The caller registers with Appearance Manager before opting in.
++    // Allocation failure uses SDK art.
 +    Str255 name;
 +    copyTitle(name);
 +    mNative = NewControl(mOwner, &mNativeFrame, name, mVisible, 0, 0, 1,
-+                         kAppearancePushButton, 0);
++                         kControlPushButtonProc, 0);
 +    if (mNative && !mEnabled) HiliteControl(mNative, 255);
 +}
 +
@@ -92,7 +90,7 @@ index dbe63ea..b51a4bf 100644
      // Grow the frame around the button rather than shrinking the button
      // inside its ring, so a default button matches the others beside it.
      float delta = (isDefault ? 2 : -2) * kDefaultRingInset;
-@@ -232,6 +310,13 @@ void ButtonView::setDefault(bool isDefault) {
+@@ -232,6 +308,13 @@ void ButtonView::setDefault(bool isDefault) {
  }
  
  void ButtonView::draw(const Rect& parentBounds) {
@@ -106,7 +104,7 @@ index dbe63ea..b51a4bf 100644
      Rect bounds = absoluteFrame();
  
      PenNormal();
-@@ -274,7 +359,8 @@ void ButtonView::drawButtonTitle(const Rect& frame) {
+@@ -274,7 +357,8 @@ void ButtonView::drawButtonTitle(const Rect& frame) {
      TextFont(0);
      TextSize(12);
      TextFace(0);
@@ -116,7 +114,7 @@ index dbe63ea..b51a4bf 100644
      else ForeColor(blackColor);
      short textWidth = TextWidth(mTitle.c_str(), 0, mTitle.length());
      MoveTo(frame.left + (frame.right - frame.left - textWidth) / 2, frame.top + 14);
-@@ -292,7 +378,17 @@ void ButtonView::drawButtonTitle(const Rect& frame) {
+@@ -292,7 +376,17 @@ void ButtonView::drawButtonTitle(const Rect& frame) {
  bool ButtonView::handleClick(Point localPt) {
      Rect bounds = absoluteFrame();
      if (!PtInRect(localPt, &bounds)) return false;
@@ -135,7 +133,7 @@ index dbe63ea..b51a4bf 100644
      // Show pressed state
      mHilited = true;
      setNeedsRedraw();
-@@ -332,6 +428,18 @@ bool ButtonView::handleClick(Point localPt) {
+@@ -332,6 +426,18 @@ bool ButtonView::handleClick(Point localPt) {
  }
  
  void ButtonView::press() {
@@ -403,3 +401,51 @@ index b3904bc..5408391 100644
      message(FATAL_ERROR "Select the Retro68 toolchain, or use -DCLASSIC_SDK_NATIVE=ON for preview")
    endif()
    add_library(classic_sdk_atomics STATIC Apps/ClassicUI/atomic_compat.c)
+diff --git a/Runtime/MultiversalCompat.h b/Runtime/MultiversalCompat.h
+index 22f4f46..46cd09c 100644
+--- a/Runtime/MultiversalCompat.h
++++ b/Runtime/MultiversalCompat.h
+@@ -57,9 +57,6 @@ enum { zoomNoGrow = 12 };
+ #endif
+ 
+ // Folder Manager constants (not in Multiversal Interfaces)
+-#ifndef kOnSystemDisk
+-enum { kOnSystemDisk = -32768 };
+-#endif
+ #ifndef kCreateFolder
+ enum { kCreateFolder = 1 };
+ #endif
+@@ -75,14 +72,6 @@ typedef LONGINT KeyMap[4];
+ // the Multiversal Interfaces.
+ typedef Rect ListBounds;
+ 
+-// The Time Manager's microsecond clock (Timer.h in Apple's interfaces).
+-#ifndef __CLASSIC_UNSIGNED_WIDE__
+-#define __CLASSIC_UNSIGNED_WIDE__
+-typedef struct UnsignedWide {
+-    unsigned long hi;
+-    unsigned long lo;
+-} UnsignedWide;
+-#endif
+ // _Microseconds returns the count in A0:D0; store it through the argument.
+ pascal void Microseconds(UnsignedWide* microTickCount) M68K_INLINE(0xA193, 0x225F, 0x22C8, 0x2280);
+ 
+@@ -215,18 +204,4 @@ inline void Delay(LONGINT n, unsigned long* ftp) {
+     if (ftp) *ftp = static_cast<unsigned long>(tmp);
+ }
+ 
+-// TEGetPoint: Multiverse.h returns LONGINT, but Classic code expects Point.
+-// On 68k, Point (v:short, h:short) packs into a 32-bit long (v in high word,
+-// h in low word). Provide a Point-returning wrapper via macro.
+-// Note: Multiverse.h is already included via <Quickdraw.h> above, so the
+-// original TEGetPoint declaration is already processed before this macro.
+-static inline Point _TEGetPoint_asPoint(INTEGER offset, TEHandle hTE) {
+-    LONGINT result = TEGetPoint(offset, hTE);
+-    Point pt;
+-    pt.v = static_cast<INTEGER>((result >> 16) & 0xFFFF);
+-    pt.h = static_cast<INTEGER>(result & 0xFFFF);
+-    return pt;
+-}
+-#define TEGetPoint(offset, hTE) _TEGetPoint_asPoint(offset, hTE)
+-
+ #endif  // __cplusplus

@@ -1,0 +1,24 @@
+{
+  "ui_version": "1.0",
+  "app_id": "org.sheepstation.badwidget",
+  "app_name": "BadWidget",
+  "menus": [
+    {
+      "id": "menu_file",
+      "label": "File",
+      "items": [
+        { "id": "file_quit", "label": "Quit", "kind": "item", "shortcut": "Q", "cmd": 32767 }
+      ]
+    }
+  ],
+  "dock_panels": [
+    {
+      "id": "panel_bad",
+      "title": "Bad",
+      "tab_group": "main",
+      "widgets": [
+        { "id": "w_unknown", "type": "sparkline_3d", "label": "Unsupported" }
+      ]
+    }
+  ]
+}

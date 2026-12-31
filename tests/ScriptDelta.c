@@ -3,27 +3,13 @@
 #include "Platinum.h"
 #include <stdio.h>
 #include <string.h>
-/* Inside Macintosh, Interapplication Communication ch.10. Multiversal omits
-   these declarations; AppleScriptLib supplies the classic CFM entry points. */
-extern pascal ComponentInstance OpenDefaultComponent(OSType, OSType);
-extern pascal long CloseComponent(ComponentInstance);
-extern pascal long OSALoad(ComponentInstance, const AEDesc *, long, long *);
-extern pascal long OSAExecute(ComponentInstance, long, long, long, long *);
-extern pascal long OSADisplay(ComponentInstance, long, DescType, long,
-                              AEDesc *);
-extern pascal long OSADispose(ComponentInstance, long);
-extern pascal long OSACompile(ComponentInstance, const AEDesc *, long, long *);
-extern pascal long OSAStore(ComponentInstance, long, DescType, long, AEDesc *);
-extern pascal long OSASetActiveProc(ComponentInstance, UniversalProcPtr, long);
-extern pascal long OSAScriptError(ComponentInstance, OSType, DescType,
-                                  AEDesc *);
 static char linesOut[16][128];
 static int count;
 static void test(const char *labelText,const char *source,int run){
- ComponentInstance c=OpenDefaultComponent('osa ','ascr');
- AEDesc src={typeNull,NULL},text={typeNull,NULL};long id=0,val=0;
- long e=c?AECreateDesc(typeChar,source,strlen(source),&src):paramErr;
- if(!e)e=OSACompile(c,&src,0,&id);
+ ComponentInstance c=OpenDefaultComponent(kOSAComponentType,'ascr');
+ AEDesc src={typeNull,NULL},text={typeNull,NULL};OSAID id=kOSANullScript,val=kOSANullScript;
+ OSAError e=c?AECreateDesc(typeChar,source,strlen(source),&src):paramErr;
+ if(!e)e=OSACompile(c,&src,kOSAModeNull,&id);
  char *line=linesOut[count++];
  snprintf(line,128,"%s     %s",labelText,e?"compile error":"compiled");
  if(e){
@@ -38,8 +24,8 @@ static void test(const char *labelText,const char *source,int run){
    AEDisposeDesc(&range);
   }
  }else if(run){
-  e=OSAExecute(c,id,0,0,&val);
-  if(!e)e=OSADisplay(c,val,typeChar,0,&text);
+  e=OSAExecute(c,id,kOSANullScript,kOSAModeNull,&val);
+  if(!e)e=OSADisplay(c,val,typeChar,kOSAModeNull,&text);
   if(e)snprintf(line,128,"%s     runtime error %ld",labelText,e);
   else if(text.dataHandle){
    long n=GetHandleSize(text.dataHandle);

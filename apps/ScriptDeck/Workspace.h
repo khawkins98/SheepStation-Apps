@@ -54,7 +54,7 @@ static void refreshDeck(void) {
   LabRefresh();
 }
 
-static void arm(int index) {
+static void showTarget(int index) {
   target = index;
   if (target < first) first = target;
   if (target >= first + visibleScripts) first = target - visibleScripts + 1;
@@ -62,13 +62,19 @@ static void arm(int index) {
   FSSpec *file = &library[index];
   Str255 parent;
   CInfoPBRec pb;
-  ready = sourceMode[index] ? readSourceText(file,&reviewed,source) : reviewFile(file,&reviewed);
   if (!catalog(file->vRefNum,file->parID,parent,-1,&pb))
     snprintf(folder,sizeof folder,"%.*s",parent[0],(char *)parent+1);
   else snprintf(folder,sizeof folder,"Folder ID %ld",(long)file->parID);
   strcpy(status, ready ? "Check the script before running. It can change files and control other apps."
-                       : "File unavailable. Select it again after restoring it.");
+                       : sent[index].revision[0] ? resend : "File unavailable. Select it again after restoring it.");
   refreshDeck();
+}
+
+static void arm(int index) {
+  FSSpec *file = &library[index];
+  ready = sent[index].revision[0] ? readSourceText(file,&reviewed,source) &&
+                                    matchesSource(&sent[index],source) : reviewFile(file,&reviewed);
+  showTarget(index);
 }
 
 /* Keep a busy session bounded. Adding examples cannot evict the Run script.
@@ -84,11 +90,11 @@ static int remember(const FSSpec *file) {
     libraryCount--;
     memmove(library + remove, library + remove + 1,
             (libraryCount - remove) * sizeof(FSSpec));
-    memmove(sourceMode + remove, sourceMode + remove + 1, libraryCount - remove);
+    memmove(sent + remove, sent + remove + 1, (libraryCount - remove) * sizeof *sent);
     if (target > remove) target--;
   }
   library[libraryCount] = *file;
-  sourceMode[libraryCount] = 0;
+  sent[libraryCount].revision[0] = 0;
   return libraryCount++;
 }
 static int selectScript(FSSpec *file) {
@@ -99,7 +105,7 @@ static int selectScript(FSSpec *file) {
     return 0;
   }
   int index = remember(file);
-  sourceMode[index] = 0;
+  sent[index].revision[0] = 0;
   arm(index);
   return 1;
 }
@@ -197,6 +203,7 @@ static void draw(void) {
     clipped(299,66,310,b);
     if (ready)
       snprintf(b,sizeof b,"Folder     %s",folder);
+    else if (sent[target].revision[0]) strcpy(b,"Run is disabled. Send the source again from SheepEdit.");
     else strcpy(b,"Run is disabled. Choose a script to review it.");
   } else {
     label(299,66,"None selected");
@@ -214,7 +221,14 @@ static void draw(void) {
   if (!r) {
     label(231,134,target < 0 ? "Getting started" : "Before you run");
     font(12,0,paper);
-    label(231,168,target < 0 ? "Start with New Sample." : ready && sourceMode[target] ? "Command-R compiles and runs this source." : ready ? "Command-R runs the selected script." : "Select the script again.");
+    const char *hint = "Start with New Sample.";
+    if (target >= 0) {
+      if (sent[target].revision[0])
+        hint = ready ? "Command-R compiles and runs this source." : "Use Command-T in SheepEdit.";
+      else
+        hint = ready ? "Command-R runs the selected script." : "Select the script again.";
+    }
+    label(231,168,hint);
     font(10,0,paper);
     label(231,193,target < 0 ? "New Sample creates a 24-cue rehearsal schedule." : "Scripts can change files and control other applications.");
     label(231,211,"Command-period requests Stop. Cooperative limit: 600 ticks.");

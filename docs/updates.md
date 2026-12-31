@@ -74,14 +74,22 @@ The updater expects a complete local set of 16 packages. These are development r
 
 Trust starts with the updater binary. SHA-256 pins detect substitutions but do not authenticate the publisher. The updater leaves Apple's preferences, control panel and system software alone. Existing suite folders elsewhere are outside this catalog. A future installer should register one managed destination and preserve prior release pins across builds. Never infer ownership from a Finder name alone.
 
+## Recovery update
+
+If you installed the full catalog from `4101d2e`, quit the apps and
+replace SheepPkg and Packages together on a disposable copy. Keep Installed.
+Expect nine upgrades. Update SheepDisk with Scout, WaveDeck with CueSheet
+and SheepEdit with ScriptDeck so both ends check the handoff. The other
+three upgrades are SheepCommander, SheepArchive and TimeCapsule.
+Check again after installation. Expect no remaining offers.
+
 ## Everyday app update
 
 On a disposable copy with all current releases from `4ba91f9`, quit the
 apps and replace SheepPkg and Packages together. Leave Installed in place.
 Check for ten upgrades. SheepDisk, SheepEdit, SheepCommander, SheepArchive,
 SheepFetch, Scout, ScriptDeck, WaveDeck, CueSheet and TimeCapsule each
-have an upgrade. WaveDeck advances from 4 to 6. If you already installed
-the ten upgrades from `5ce0606`, expect just WaveDeck 6. Install both ends of a handoff before trying it.
+have an upgrade. WaveDeck advances from 4 to 6. In the move from `5ce0606` to `4101d2e`, only WaveDeck changed. Install both ends of a handoff before trying it.
 A second check should show no offers. Roll back Scout, check for its
 single offer and reinstall it before [trying the search](search.md).
 
@@ -91,7 +99,7 @@ The 14 packages in that update advance one version from the catalog built at `50
 
 ## Native family update
 
-For the current upgrade count, see [Everyday app update](#everyday-app-update). The older releases below explain which receipts the manager can recognize.
+For the current upgrade count, see [Recovery update](#recovery-update). The older releases below explain which receipts the manager can recognize.
 
 SheepShell, SheepDisk, WaveDeck, SheepCommander, SheepEdit, Scout, SheepArchive, SheepFetch, ScriptDeck, CueSheet, TimeCapsule, PressCheck and PressView received [second releases](family.md). The manager recognizes exactly the thirteen corresponding version 1 package digests from the earlier illustrated catalog after checking the receipt, Finder identity and both installed forks. These old digests never authorize downloads. The [recovery tools](family.md#phase-c-recovery-tools) update four applications. SheepMonitor 3, ScriptDeck 2, SheepFetch 2 and 3, SheepArchive 2, SheepCommander 2 and CueSheet 2 are also recognized by exact receipt digest for rollback. SheepMonitor versions 1 and 2 remain in the catalog for the Vault exercises and receipt checks. Discover skips both practice entries. Arbitrary earlier development builds remain outside this path.
 

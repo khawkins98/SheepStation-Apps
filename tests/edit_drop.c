@@ -10,8 +10,31 @@ typedef uint32_t OSType;
 typedef unsigned char Boolean;
 typedef void *WindowPtr,*GrafPtr,*RgnHandle,*ProcPtr,*UniversalProcPtr,*Ptr;
 typedef int ConnectionID,SymClass,Point,Rect;
+typedef void *DragRef;
+typedef uint16_t DragTrackingMessage;
+typedef UniversalProcPtr DragTrackingHandlerUPP,DragReceiveHandlerUPP;
+enum {kDragTrackingEnterWindow=2,kDragTrackingInWindow=3,
+      kDragTrackingLeaveWindow=4,kDragTrackingLeaveHandler=5,dragNotAcceptedErr=-1857};
+extern OSErr InstallTrackingHandler(DragTrackingHandlerUPP,WindowPtr,void *);
+extern OSErr InstallReceiveHandler(DragReceiveHandlerUPP,WindowPtr,void *);
+extern OSErr RemoveTrackingHandler(DragTrackingHandlerUPP,WindowPtr);
+extern OSErr RemoveReceiveHandler(DragReceiveHandlerUPP,WindowPtr);
+extern OSErr CountDragItems(DragRef,unsigned short *);
+extern OSErr GetDragItemReferenceNumber(DragRef,unsigned short,unsigned long *);
+extern OSErr GetFlavorDataSize(DragRef,unsigned long,OSType,LONGINT *);
+extern OSErr GetFlavorData(DragRef,unsigned long,OSType,void *,LONGINT *,unsigned long);
+extern OSErr GetDragMouse(DragRef,Point *,Point *);
+extern OSErr ShowDragHilite(DragRef,RgnHandle,Boolean);
+extern OSErr HideDragHilite(DragRef);
+#define NewDragTrackingHandlerUPP(p) ((DragTrackingHandlerUPP)(p))
+#define NewDragReceiveHandlerUPP(p) ((DragReceiveHandlerUPP)(p))
+#define DisposeDragTrackingHandlerUPP(p) DisposeRoutineDescriptor(p)
+#define DisposeDragReceiveHandlerUPP(p) DisposeRoutineDescriptor(p)
+
 typedef char Str255[256];
 typedef struct {short vRefNum;int32_t parID;unsigned char name[64];} __attribute__((packed)) FSSpec;
+typedef struct {OSType fileType,fileCreator;unsigned short fdFlags;FSSpec fileSpec;} HFSFlavor;
+enum {flavorTypeHFS='hfs '};
 typedef struct {struct {struct {OSType fdType;unsigned short fdFlags;} ioFlFndrInfo;
  LONGINT ioFlLgLen;} hFileInfo;int folder;} CInfoPBRec;
 enum {noErr,kPowerPCArch,kReferenceCFrag,uppAEEventHandlerProcInfo,DocCap=24576};

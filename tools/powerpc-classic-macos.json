@@ -1,0 +1,18 @@
+{
+  "arch": "powerpc",
+  "llvm-target": "powerpc-ibm-aix",
+  "binary-format": "xcoff",
+  "archive-format": "gnu",
+  "cpu": "604",
+  "data-layout": "E-m:a-p:32:32-Fi32-i64:64-n32-f64:32:64",
+  "max-atomic-width": 32,
+  "os": "none",
+  "is-like-aix": true,
+  "panic-strategy": "abort",
+  "target-endian": "big",
+  "target-pointer-width": 32,
+  "target-c-int-width": 32,
+  "has-thread-local": false,
+  "relocation-model": "pic",
+  "linker-flavor": "gnu-cc"
+}

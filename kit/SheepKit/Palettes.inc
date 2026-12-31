@@ -1,7 +1,6 @@
 /* Included only by LabKit clients linked with the classic WindowsLib.
    The Toolbox owns stacking. Each view reads its document at paint time. */
-extern pascal LONGINT CreateNewWindow(UInt32,UInt32,const Rect *,WindowPtr *);
-enum { FloatingClass=5, CloseAttribute=1, WindowMenu=131 };
+enum { WindowMenu=131 };
 static MenuHandle paletteMenu;
 static LabPalette *views[4];
 static int viewCount;
@@ -13,7 +12,7 @@ static int viewCount;
 static int palettePrefs(LabPalette *p,PalettePrefs *settings,int write){
  FSSpec f;FInfo info;short vol,ref;LONGINT dir;
  Str255 name;LabPString(name,p->prefs);
- if(FindFolder(-32768,kPreferencesFolderType,write,&vol,&dir))return 0;
+ if(FindFolder(kOnSystemDisk,kPreferencesFolderType,write,&vol,&dir))return 0;
  OSErr e=FSMakeFSSpec(vol,dir,name,&f);
  LONGINT count=sizeof *settings;
  if(e==fnfErr&&write){
@@ -79,7 +78,7 @@ int LabPaletteOpen(LabPalette *p,const char *name,char key,const char *prefs,
  p->prefs=prefs;p->creator=creator;p->title=name;p->paint=paint;
  visible=restoreView(screen,&r,x,y,w,h,visible,palettePrefs(p,&saved,0)?&saved:NULL);
  SetRect(&p->bounds,0,0,w,h);
- if(CreateNewWindow(FloatingClass,CloseAttribute,&r,&p->window)||!p->window)return 0;
+ if(CreateNewWindow(kFloatingWindowClass,kWindowCloseBoxAttribute,&r,&p->window)||!p->window)return 0;
  LabPString(title,name);SetWTitle(p->window,title);
  views[viewCount++]=p;p->item=viewCount;
  char item[]="View/X";item[5]=key;LabPString(title,item);AppendMenu(paletteMenu,title);

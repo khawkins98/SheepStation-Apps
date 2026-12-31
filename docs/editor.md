@@ -35,6 +35,11 @@ If the destination is locked, full or unavailable, try a writable folder
 on another volume. Avoid editing the same file from another application
 while saving.
 
+If SheepEdit asks you to check another file starting
+with `SheepEdit`, keep both. A different edit may have arrived during
+the save. Save your text under a fresh name, then compare the files in
+that folder before removing anything.
+
 SheepEdit saves with classic Mac line endings. The
 [document limits and navigation shortcuts](family.md#sheepedit) still
 apply. A replacement exceeding 24 KiB or 900 lines leaves the document
@@ -55,4 +60,6 @@ untouched.
 
 If no position is available, read the diagnostic and switch back to
 SheepEdit. If you have changed files, reopen the matching saved source
-before using Command-L. A changed script needs a fresh review before Run.
+before using Command-L. If the source changed after you sent it, selecting
+its row again leaves Run disabled. Check the latest saved text in
+SheepEdit, then press Command-T to send that version.
