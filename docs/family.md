@@ -15,6 +15,7 @@ and even code. Two files with the same sizes can still differ.
 | Edit a script and find the saved copy | [SheepEdit](#sheepedit) to edit, [Scout](#scout) to search and reveal in Finder |
 | Inspect memory use | [SheepMonitor](#sheepmonitor) |
 | Download or install a package | [SheepFetch](#sheepfetch) to verify a download, [SheepPkg](#sheeppkg) to install it |
+| Edit a photo without a helper | [NativePhoto](native-photo.md), a standalone experiment for blending and saving JPEG, PNG and BMP images |
 | Check a print job before delivery | [PressCheck](#presscheck) to compare files, [PressView](#pressview) to review the report |
 | Listen to a clip or run a show | [WaveDeck](#wavedeck) for one track at a time, [CueSheet](#cuesheet) for a sequence with notes |
 | Run a compiled AppleScript | [ScriptDeck](#scriptdeck) |

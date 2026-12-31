@@ -120,6 +120,19 @@ if(BUILD_BATCH_IMAGE)
     target_link_libraries(SheepBatchImage SheepKit "${RUST_PPC_LIB}")
 endif()
 
+option(BUILD_NATIVE_PHOTO "Build the standalone PowerPC photo editor" OFF)
+if(BUILD_NATIVE_PHOTO)
+    # Rez runs in the build directory. NativePhoto.r embeds both notices.
+    configure_file(examples/NativePhoto/LICENSE-MIT LICENSE-MIT COPYONLY)
+    configure_file(examples/NativePhoto/LICENSE-STB LICENSE-STB COPYONLY)
+    add_application(NativePhoto examples/NativePhoto/NativePhoto.c
+                    examples/NativePhoto/port.c examples/NativePhoto/Codec.c examples/NativePhoto/NativePhoto.r
+                    TYPE APPL CREATOR NPh9)
+    target_include_directories(NativePhoto SYSTEM PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/stb")
+    target_compile_options(NativePhoto PRIVATE -ffp-contract=off -fno-builtin-sqrt)
+    target_link_libraries(NativePhoto SheepKit MathLib)
+endif()
+
 # A fresh token ties the guest result to this invocation of tools/ppc_probe.py.
 if(DEFINED PPC_PROBE_ID)
     if(NOT PPC_PROBE_ID MATCHES "^[0-9a-f]+$")

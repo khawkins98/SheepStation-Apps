@@ -38,6 +38,10 @@ test:
 	build/batch_image_c_ref
 	cc -std=c11 -Wall -Wextra -Werror -DRUST_ABI_HOST_ORACLE_ONLY -Ikit/SheepKit tests/rust_abi_host.c -o build/rust_abi_host_oracle
 	build/rust_abi_host_oracle
+	cc -std=c11 -Wall -Wextra -Werror -ffp-contract=off tests/native_photo.c examples/NativePhoto/port.c -lm -o build/native_photo
+	build/native_photo
+	cc -std=c11 -Wall -Wextra -Werror -Wno-multichar -Wno-unused-function -Itests/native_photo -Ikit/SheepKit tests/native_save.c examples/NativePhoto/port.c -lm -o build/native_save
+	build/native_save
 	python3 tests/volume_icons.py
 	python3 -B tests/test_guest_report_capacity.py
 	python3 -B tools/guest_contract.py --check
@@ -350,3 +354,16 @@ guest-tools: check-toolchain
 	python3 -I -B tools/guest_tools_verify.py out/guest-tools
 test-guest-tools: check-toolchain
 	python3 -B tests/guest_tools_build.py
+
+.PHONY: native-photo
+native-photo: doctor
+	@mkdir -p build/native-photo
+	python3 -B tools/native_photo_deps.py
+	cc -std=c11 -O2 -Wall -Wextra -Werror -Wno-unused-function -ffp-contract=off -isystem build/native-photo/stb tests/native_codec.c examples/NativePhoto/port.c -lm -o build/native-photo/test-codec
+	build/native-photo/test-codec
+	docker run --rm --pull=never $(DOCKER_USER) --platform linux/amd64 --network=none \
+		-v "$(CURDIR):/src:ro" -v "$(CURDIR)/build/native-photo:/src/build" \
+		-w /src "$(IMAGE)" sh -ec 'cmake -S . -B build -DBUILD_NATIVE_PHOTO=ON \
+		-DCMAKE_TOOLCHAIN_FILE=/Retro68-build/toolchain/powerpc-apple-macos/cmake/retroppc.toolchain.cmake \
+		-DCMAKE_BUILD_TYPE=Release && cmake --build build --parallel 2 --target NativePhoto_APPL'
+	python3 -B tools/first_app.py --native-photo
