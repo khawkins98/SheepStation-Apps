@@ -85,7 +85,10 @@ stores that city only on a Mac that has no location yet.
 
 SheepStation owns the headers in [kit/GuestTools](../kit/GuestTools). They hold
 the host signature, the host call opcode, the common Toolbox helpers and the
-restart request that the setup wizard answers.
+restart request that the setup wizard answers. In shared headers v3,
+`gt_find_app` (used by `Open Start Page`) skips ejected volumes via
+`gt_is_ejected` in `guest_tools_common.h` so Mac OS does not prompt to reinsert
+an ejected disc.
 `make test` checks the copies and looks for duplicated values. Never edit the
 copies. Change them in SheepStation, raise the version there, then sync a commit.
 
