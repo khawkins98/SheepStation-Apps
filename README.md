@@ -9,8 +9,8 @@ or [investigate disk usage](docs/investigations.md) across three apps.
   If someone sent you a build, [verify it first](#verify-and-develop).
 - **Play [Harbor Watch](docs/harbor-watch.md).** Repair lighthouse walls and
   sink enemy ships in a standalone game for Mac OS 9 or your browser.
-- **Edit a photo locally.** [NativePhoto](docs/native-photo.md) blends JPEG, PNG and BMP images
-  and saves a full-resolution copy on the PowerPC.
+- **Try a photo editing experiment.** [NativePhoto](docs/native-photo.md) blends JPEG, PNG
+  and BMP images and saves a full-resolution copy on the PowerPC. Use it only on pictures you trust.
 - **Build your first app.** The [SheepKit tutorial](docs/first-app.md)
   takes you from a fresh clone to a working counter and verified disc
   without building the suite.

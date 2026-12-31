@@ -8,8 +8,10 @@ preferred memory partition (28 MiB minimum).
 
 **Try it only on pictures you trust.** Files are decoded inside the application,
 so a damaged or hostile picture can still hang or crash it and lose your
-unsaved edits. The [stb image library](https://github.com/nothings/stb#readme)
-warns that its security fixes can take a long time.
+unsaved edits. A damaged JPEG can also open with wrong colors or with a flat
+color where data is missing, so look at it before you save a copy. The
+[stb image library](https://github.com/nothings/stb#readme) warns that its
+security fixes can take a long time.
 
 Keep the [PhotoCraft](../examples/NativePhoto/LICENSE-MIT) and
 [stb](../examples/NativePhoto/LICENSE-STB) notices with copies of the code.
@@ -58,7 +60,8 @@ tests before cross-compilation.
    within the crop. Reopen the copy to verify it. Existing files are protected.
 
 PNG preserves transparency and uses stored DEFLATE blocks to limit heap
-use, so files can be large. JPEG and BMP flatten onto white. Keep originals
-for later edits. Export omits profiles, metadata, layers and history.
-The editor uses 8-bit channels and ignores EXIF orientation. It has no
-painting tools or project file.
+use, so files can be large. JPEG and BMP flatten onto white. If your photo
+has an alpha channel, the app still asks before it discards edits that you
+saved only in a flattened copy. Keep originals for later edits. Export omits
+profiles, metadata, layers and history. The editor uses 8-bit channels and
+ignores EXIF orientation. It has no painting tools or project file.
