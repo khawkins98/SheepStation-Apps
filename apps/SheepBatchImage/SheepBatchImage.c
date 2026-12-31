@@ -549,8 +549,7 @@ static const char *failureText(int32_t error)
 }
 
 /* Gives up on a job whose workers should have ended long ago. A worker stuck in
-   a loop takes so much time that the Finder ignores the mouse and keyboard while
-   this application is in the background, so waiting longer is not an option.
+   a loop never ends by itself, and no other file can be converted until it has.
    Ending the task is safe because a worker owns no memory or locks. Its
    termination message still has to arrive before the buffers are used again. */
 static void stopWorkers(void)
