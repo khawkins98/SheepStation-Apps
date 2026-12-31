@@ -56,34 +56,41 @@ Read from source and tested at the commit in [w2c2.lock](w2c2.lock).
 | **Failing to create an instance** | Calls `abort`, or uses a null table | The app gets an error code |
 | **Knowing which job trapped** | `trap()` receives only the reason | Looked up by task ID |
 
-The entry check needs a two-line change to the translator,
-[w2c2-function-enter.patch](w2c2-function-enter.patch). It compares the stack
-pointer with a limit. To stop a job, the app raises that limit so the next check
-fails. The task then unwinds and ends itself, so nothing calls `MPTerminateTask`.
-A check can fail only after its frame exists. `guest_build.sh` therefore measures
-the largest frame and refuses a build that comes near the reserve.
+Two small changes to the translator make this practical.
 
-## What the checks cost
-
-PowerPC instructions executed by the translated module, from `cost_check.sh`.
-`stock` is w2c2 with its own checks. Percentages compare with `stock`.
-`entry` adds the stack check, `entry-loop` adds the stop check at loop heads, and
-`depth` is the usual depth counter, shown for comparison.
-
-| Work | unchecked | stock | entry | entry-loop | depth |
-|---|---:|---:|---:|---:|---:|
-| work: loops, one call | 342732 (-61.3%) | 885812 (+0.0%) | 885815 (+0.0%) | 936267 (+5.7%) | 885824 (+0.0%) |
-| calls: 1973 tiny calls | 12602 (+0.0%) | 12602 (+0.0%) | 39393 (+212.6%) | 37463 (+197.3%) | 45694 (+262.6%) |
-| recurse: 201 nested calls | 2128 (+0.0%) | 2128 (+0.0%) | 3035 (+42.6%) | 3035 (+42.6%) | 6038 (+183.7%) |
-| edit: one short loop | 36905 (-37.9%) | 59449 (+0.0%) | 59452 (+0.0%) | 67648 (+13.8%) | 59460 (+0.0%) |
-
-A module that does its work in loops pays almost nothing for the stack check. One
-made of tiny calls can pay three times as much, because the check also stops the
-compiler from merging calls. The counts say nothing about speed on real hardware.
+- [w2c2-function-enter.patch](w2c2-function-enter.patch) adds a macro at the start
+  of each generated function. Here it compares the stack pointer with a limit. To
+  stop a job, the app raises that limit so the next check fails. The task then
+  unwinds and ends itself, so nothing calls `MPTerminateTask`. The check runs after
+  the function's frame exists, so `guest_build.sh` measures the largest frame and
+  refuses a build that comes near the reserve.
+- [w2c2-narrow-bounds.patch](w2c2-narrow-bounds.patch) compares memory bounds in 32
+  bits instead of 64. It is only for memories smaller than 4 GiB. The offset carry
+  is still checked.
 
 A C or Rust module also keeps a second stack inside its own memory. Link with
 `--stack-first` so that overflowing it traps. With `--no-stack-first` a test
 overflow went unreported.
+
+## What the checks cost
+
+PowerPC instructions executed by the translated module, from `cost_check.sh`.
+`stock` is w2c2 with its own checks and the percentages compare with it. `narrow`
+uses 32-bit bounds. `entry` adds the stack check to that, and `all` adds the stop
+check at loop heads, which is what the guest runs. `depth` replaces the stack
+check with a depth counter, for comparison.
+
+| Work | unchecked | stock | narrow | entry | all | depth |
+|---|---:|---:|---:|---:|---:|---:|
+| work: loops, one call | 342732 (-61%) | 885812 (+0%) | 502529 (-43%) | 502532 (-43%) | 575213 (-35%) | 502541 (-43%) |
+| calls: 1973 tiny calls | 12602 (+0%) | 12602 (+0%) | 12602 (+0%) | 39393 (+213%) | 37463 (+197%) | 45694 (+263%) |
+| recurse: 201 nested calls | 2128 (+0%) | 2128 (+0%) | 2128 (+0%) | 3035 (+43%) | 3035 (+43%) | 6038 (+184%) |
+| edit: one short loop | 36905 (-38%) | 59449 (+0%) | 47149 (-21%) | 47152 (-21%) | 53303 (-10%) | 47160 (-21%) |
+
+Work done in loops pays almost nothing for the stack check. A module made of tiny
+calls can pay three times as much, because every call must set up a stack frame
+before it can check. Checking only functions that can recurse would avoid most of
+that, and is not done here. The counts say nothing about speed on real hardware.
 
 ## Limits
 

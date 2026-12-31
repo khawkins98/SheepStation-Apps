@@ -43,6 +43,11 @@ register unsigned long cm_stack_register __asm__("r1");
 #define W2C2_LOOP_START CM_CHECK(instance)
 #endif
 
+/* Job memory is far below 4 GiB, so bounds can be compared in 32 bits. */
+#ifndef CM_WIDE_BOUNDS
+#define W2C2_MEMORY_BELOW_4GB
+#endif
+
 /* w2c2 calls the C allocator from memory.grow and table.grow, which run inside
  * the worker. Mac OS 9 workers must not reach the Memory Manager. */
 void *cm_calloc(size_t count, size_t size);

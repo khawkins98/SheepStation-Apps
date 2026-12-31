@@ -1,0 +1,26 @@
+diff --git a/w2c2/w2c2_base.h b/w2c2/w2c2_base.h
+index 8a9c81d..8058fe4 100644
+--- a/w2c2/w2c2_base.h
++++ b/w2c2/w2c2_base.h
+@@ -1073,10 +1073,21 @@ wasmMemoryCheckRangeSize(
+ ) {
+     /* Comparing the end address lets the compiler simplify bounded Wasm32 accesses.
+      * Detect overflow for callers that pass arbitrary U64 ranges. */
++#ifdef W2C2_MEMORY_BELOW_4GB
++    /* For 32-bit hosts whose memories never reach 65536 pages.
++     * Every bound then fits in 32 bits and only the carry needs the high word.
++     * A 4 GiB memory would appear empty here, so every access would trap. */
++    const U32 size32 = (U32)size;
++    const U32 count32 = (U32)count;
++    if ((U32)(address >> 32) != 0 || count32 > size32 || (U32)address > size32 - count32) {
++        trap(trapMemoryOutOfBounds);
++    }
++#else
+     const U64 end = address + count;
+     if (end < address || end > size) {
+         trap(trapMemoryOutOfBounds);
+     }
++#endif
+ }
+ 
+ static

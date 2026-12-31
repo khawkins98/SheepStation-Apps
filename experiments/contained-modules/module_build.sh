@@ -11,7 +11,7 @@ if [[ ! -d "$out/w2c2/.git" ]]; then
     git clone -q https://github.com/turbolent/w2c2 "$out/w2c2"
 fi
 git -C "$out/w2c2" checkout -q -f --detach "$W2C2_COMMIT"
-git -C "$out/w2c2" apply "$here/w2c2-function-enter.patch"
+git -C "$out/w2c2" apply "$here/w2c2-function-enter.patch" "$here/w2c2-narrow-bounds.patch"
 sources=()
 for f in "$out"/w2c2/w2c2/*.c; do case "$f" in *test*) ;; *) sources+=("$f") ;; esac; done
 cc -O1 -w -DHAS_GETOPT=1 -DHAS_UNISTD=1 -DHAS_LIBGEN=1 -DHAS_STRDUP=1 -DHAS_STRNDUP=1 \

@@ -13,4 +13,4 @@ function(add_probe target arm)
 endfunction()
 
 add_probe(ContainedChecked checked CM_LOOP_CHECK)
-add_probe(ContainedStock stock CM_NO_ENTRY_CHECK)
+add_probe(ContainedStock stock CM_NO_ENTRY_CHECK CM_WIDE_BOUNDS)

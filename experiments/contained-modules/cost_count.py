@@ -7,7 +7,7 @@ import sys
 from unicorn import UC_ARCH_PPC, UC_HOOK_CODE, UC_MODE_32, UC_MODE_BIG_ENDIAN, Uc
 from unicorn import ppc_const as ppc
 
-ARMS = ("unchecked", "stock", "entry", "entry-loop", "depth")
+ARMS = ("unchecked", "stock", "narrow", "entry", "all", "depth")
 # name, index in cost_bench.c, a, b, expected result from cases.txt
 WORK = (("work: loops, one call", 0, 1, 4, 0x708394), ("calls: 1973 tiny calls", 1, 15, 0, 610),
         ("recurse: 201 nested calls", 2, 200, 1, 0xCF4A6539), ("edit: one short loop", 3, 4096, 1, 4096))
@@ -81,7 +81,7 @@ def main():
             rows[name].append(count)
     for name, counts in rows.items():
         stock = counts[ARMS.index("stock")]
-        print(f"| {name} | " + " | ".join(f"{c} ({100 * (c - stock) / stock:+.1f}%)" for c in counts) + " |")
+        print(f"| {name} | " + " | ".join(f"{c} ({100 * (c - stock) / stock:+.0f}%)" for c in counts) + " |")
 
 
 if __name__ == "__main__":

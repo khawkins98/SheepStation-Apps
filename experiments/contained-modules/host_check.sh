@@ -15,7 +15,7 @@ build() { # build ARM FLAGS...
         "$out/gen/cases.c" "$here/contained.c" "$here/host_test.c" -o "$out/host-$arm"
 }
 build checked -DW2C2_RUNTIME_CHECKS=1 -DCM_LOOP_CHECK
-build stock -DW2C2_RUNTIME_CHECKS=1 -DCM_NO_ENTRY_CHECK
+build stock -DW2C2_RUNTIME_CHECKS=1 -DCM_NO_ENTRY_CHECK -DCM_WIDE_BOUNDS
 build unchecked -DW2C2_RUNTIME_CHECKS=0 -DCM_NO_ENTRY_CHECK
 # Controls: the arms without a check are expected to miss cases.
 "$out/host-stock" && { echo "stock arm missed nothing, so the stack cases prove nothing" >&2; exit 1; }

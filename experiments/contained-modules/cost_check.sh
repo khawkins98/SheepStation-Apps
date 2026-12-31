@@ -15,8 +15,9 @@ docker run --rm --pull=never --platform linux/amd64 --network=none \
                 -Wl,-bE:/tmp/keep -Wl,-bpT:0x01000000 -Wl,-bpD:0x02000000 -o /out/$arm.xcoff; }
         printf "bench_exports\nbench_open\nbench_call\n" >/tmp/keep
         build unchecked -DW2C2_RUNTIME_CHECKS=0 -DCM_NO_ENTRY_CHECK
-        build stock -DW2C2_RUNTIME_CHECKS=1 -DCM_NO_ENTRY_CHECK
+        build stock -DW2C2_RUNTIME_CHECKS=1 -DCM_NO_ENTRY_CHECK -DCM_WIDE_BOUNDS
+        build narrow -DW2C2_RUNTIME_CHECKS=1 -DCM_NO_ENTRY_CHECK
         build entry -DW2C2_RUNTIME_CHECKS=1
-        build entry-loop -DW2C2_RUNTIME_CHECKS=1 -DCM_LOOP_CHECK
+        build all -DW2C2_RUNTIME_CHECKS=1 -DCM_LOOP_CHECK
         build depth -DW2C2_RUNTIME_CHECKS=1 -DCM_NO_ENTRY_CHECK -DCM_DEPTH_CHECK -include /src/cost_depth.h'
 "$2" -I "$here/cost_count.py" "$out/cost"
