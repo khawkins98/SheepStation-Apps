@@ -4,8 +4,16 @@ Open, edit and save a JPEG, PNG or BMP entirely inside Mac OS 9.2.2. This standa
 PowerPC experiment uses QuickDraw and a C port of the
 [PhotoCraft 0.24.6 CPU compositor](https://github.com/storytold/photocraft/blob/3d66f4ef4448acd3ff969884df052d4b8cacf2f7/crates/color/src/blend.rs#L649).
 The application needs no helper, server or network. It has a 32 MiB
-preferred memory partition (28 MiB minimum). Keep the [MIT notice](../examples/NativePhoto/LICENSE-MIT)
-with copies of the compositor.
+preferred memory partition (28 MiB minimum).
+
+**Try it only on pictures you trust.** Files are decoded inside the application,
+so a damaged or hostile picture can still hang or crash it and lose your
+unsaved edits. The [stb image library](https://github.com/nothings/stb#readme)
+warns that its security fixes can take a long time.
+
+Keep the [PhotoCraft](../examples/NativePhoto/LICENSE-MIT) and
+[stb](../examples/NativePhoto/LICENSE-STB) notices with copies of the code.
+The built application carries both as `TEXT` resources 128 and 129.
 
 ## Build and try it
 
@@ -23,10 +31,11 @@ The build verifies the two forks and Finder metadata on
 writable disk. Present the demo disk as read-only media, copy NativePhoto
 to the guest desktop, eject the disk and launch the copy.
 
-The first NativePhoto build downloads two public-domain
-[stb headers](https://github.com/nothings/stb/tree/21866938dc8288aec83f31bb02e655a0d3847cd7).
-The build checks their SHA-256 digests, caches them under
-`build/native-photo/stb` and runs the host codec tests before cross-compilation.
+The first NativePhoto build downloads two
+[stb headers](https://github.com/nothings/stb/tree/21866938dc8288aec83f31bb02e655a0d3847cd7),
+offered under MIT or as public domain. The build checks their SHA-256
+digests, caches them under `build/native-photo/stb` and runs the host codec
+tests before cross-compilation.
 
 1. Choose **Open Photo** (Command-O). Use a JPEG, PNG, uncompressed Windows
    24-bit BMP or V5 BGRA bitmap. Keep each side within 4096 pixels, the

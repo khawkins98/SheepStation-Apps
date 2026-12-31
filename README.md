@@ -159,7 +159,11 @@ Copyright 2026 Ken Hawkins and the SheepStation contributors. Project-owned
 source code is licensed under the GNU General Public License, version 2 or,
 at your option, any later version. See [LICENSE](LICENSE). Third-party code
 retains its own terms. PressView uses Classic SDK and Yoga. See their
-[license notices](apps/PressView/SDK-LICENSE).
+[license notices](apps/PressView/SDK-LICENSE). NativePhoto adapts
+[PhotoCraft](https://github.com/storytold/photocraft) blending code
+([MIT notice](examples/NativePhoto/LICENSE-MIT)) and builds with Sean Barrett's
+[stb](https://github.com/nothings/stb) image headers
+([notice](examples/NativePhoto/LICENSE-STB)).
 
 The original application, document and volume icon artwork, including the
 Rez resources that encode it, is licensed under

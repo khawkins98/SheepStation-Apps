@@ -122,6 +122,9 @@ endif()
 
 option(BUILD_NATIVE_PHOTO "Build the standalone PowerPC photo editor" OFF)
 if(BUILD_NATIVE_PHOTO)
+    # Rez runs in the build directory. NativePhoto.r embeds both notices.
+    configure_file(examples/NativePhoto/LICENSE-MIT LICENSE-MIT COPYONLY)
+    configure_file(examples/NativePhoto/LICENSE-STB LICENSE-STB COPYONLY)
     add_application(NativePhoto examples/NativePhoto/NativePhoto.c
                     examples/NativePhoto/port.c examples/NativePhoto/Codec.c examples/NativePhoto/NativePhoto.r
                     TYPE APPL CREATOR NPh9)
