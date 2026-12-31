@@ -1,0 +1,72 @@
+name: Rebuild the batch converter
+# Rebuild SheepBatchImage on machines the maintainer does not control and compare
+# it with tools/batch-image.expected.json. See docs/rust-ppc.md for what a pass means.
+on:
+  pull_request:
+    paths: &inputs
+      - '.github/workflows/batch-image-repro.yml'
+      - 'CMakeLists.txt'
+      - 'apps/SheepBatchImage/**'
+      - 'kit/**'
+      - 'tools/batch-image.expected.json'
+      - 'tools/batch_image_repro.py'
+      - 'tools/powerpc-classic-macos.json'
+      - 'tools/retro68.*'
+      - 'tools/rust-ppc.lock'
+      - 'tools/rust_ppc.py'
+      - 'tools/verify.py'
+  push:
+    branches: [main]
+    paths: *inputs
+  schedule:
+    # Notice each month if the compiler or container can no longer be downloaded.
+    - cron: '17 5 3 * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  rust:
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Compile the Rust half on macOS arm64
+        run: |
+          set -euo pipefail
+          TOOLCHAIN="$(sed -n 's/^rust_toolchain=//p' tools/rust-ppc.lock)"
+          rustup toolchain install "$TOOLCHAIN" --profile minimal --component rust-src
+          python3 -B tools/batch_image_repro.py rust | tee "$RUNNER_TEMP/result"
+          tail -1 "$RUNNER_TEMP/result" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: rust-half
+          path: build/batch-image-rust/rust-half.a
+          if-no-files-found: error
+          retention-days: 7
+
+  link-and-compare:
+    needs: rust
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: rust-half
+          path: build/batch-image-rust
+      - name: Link with the pinned Retro68 image and compare both forks
+        run: |
+          set -euo pipefail
+          # Pull by digest. A tag can be moved to a different compiler build.
+          IMAGE="$(python3 -c 'import json; print(json.load(open("tools/batch-image.expected.json"))["retro68_image"])')"
+          docker pull --quiet --platform linux/amd64 "$IMAGE"
+          docker tag "$IMAGE" "$(cat tools/retro68.lock)"
+          DOCKER_USER="--user $(id -u):$(id -g) -e HOME=/tmp" \
+            python3 -B tools/batch_image_repro.py link | tee "$RUNNER_TEMP/result"
+          grep -A2 -E '^(MATCH|DIFFERENT)' "$RUNNER_TEMP/result" >> "$GITHUB_STEP_SUMMARY"

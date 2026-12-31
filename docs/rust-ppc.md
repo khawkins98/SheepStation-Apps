@@ -113,9 +113,44 @@ When comparing builds between two independent machines of the same declared OS
 and architecture (`macos`/`arm64`, `aarch64-apple-darwin`), compare `pef_sha256`,
 `application.data`, and `application.resource` separately from `macbinary_sha256`
 and `dsk_sha256`, because MacBinary creation/modification timestamps and HFS
-volume dates vary by build clock. Cross-host-platform reproducibility (for
-example Linux `x86_64` vs macOS `arm64`) is `UNMEASURED` and must be reported
-separately.
+volume dates vary by build clock.
+
+### Checking the batch converter on GitHub's machines
+
+The [Rebuild the batch converter](../.github/workflows/batch-image-repro.yml)
+workflow builds `SheepBatchImage` from a clean clone. A GitHub-hosted Apple
+Silicon Mac compiles the Rust half. A Linux runner links it with the Retro68
+image, pulled by digest. The run fails if the executable or resource fork
+differs from [tools/batch-image.expected.json](../tools/batch-image.expected.json).
+On a Mac with Docker, repeat the check with:
+
+```sh
+python3 -B tools/batch_image_repro.py rust
+python3 -B tools/batch_image_repro.py link
+```
+
+A pass shows that this source, compiled by the pinned tools on a machine we do
+not control, gives the recorded application. It rules out uncommitted files,
+leftover build products and local paths as the cause of the recorded hashes. It
+uses the same compiler downloads and the same container image as our own builds,
+so it cannot reveal a fault or a back door in those. It does not run the
+application, and an edit that never reaches the binary, such as a comment, still
+passes.
+
+If you change the application on purpose, the check fails until you record the
+new hashes. Repeat the guest checks first, because the old results belong to the
+old binary.
+
+### Building the Rust half on Linux
+
+The result depends on the host, though the machine code does not. The pinned
+nightly on Linux arm64 and x86-64 produced the same instructions, data and
+relocations as on macOS arm64, but a different `pef_sha256`. Cargo includes the
+host triple when it names the build script of `compiler_builtins`, which changes
+the crate ID in that library's symbol names. PowerPC traceback tables carry those
+names into the executable. With that one ID set to the macOS value, both Linux
+builds matched the recorded hash. `batch_image_repro.py` therefore refuses to
+build the Rust half on another host.
 
 ## Licenses
 
