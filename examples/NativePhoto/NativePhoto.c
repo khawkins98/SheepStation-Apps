@@ -377,6 +377,9 @@ static OSErr saveBitmap(int format) {
                     OSErr closed = FSClose(ref);
                     if (!err)
                         err = count != n ? ioErr : closed;
+                    /* Closing leaves the copy in the disk cache. */
+                    if (!err)
+                        err = FlushVol(NULL, file.vRefNum);
                 }
                 if (err)
                     FSpDelete(&file);
@@ -391,9 +394,12 @@ static OSErr saveBitmap(int format) {
 }
 static int saveCopy(int format) {
     OSErr err = saveBitmap(format);
-    if (!err)
+    /* A flattened copy of a transparent photo leaves the transparency unsaved. */
+    int complete = format == SaveImage || base.channels != 4;
+    if (!err && complete)
         saved = history[cursor];
-    syncControls(!err ? "Saved a full-resolution copy. Your original is unchanged."
+    syncControls(!err && !complete ? "Saved on white. Save a PNG copy to keep the transparency."
+                 : !err                   ? "Saved a full-resolution copy. Your original is unchanged."
                  : err == userCanceledErr ? "Save canceled."
                  : err == dupFNErr        ? "Choose a new name. Existing files are protected."
                                           : "Save failed. Check free memory and disk space.");

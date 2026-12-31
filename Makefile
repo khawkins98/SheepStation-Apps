@@ -40,6 +40,8 @@ test:
 	build/rust_abi_host_oracle
 	cc -std=c11 -Wall -Wextra -Werror -ffp-contract=off tests/native_photo.c examples/NativePhoto/port.c -lm -o build/native_photo
 	build/native_photo
+	cc -std=c11 -Wall -Wextra -Werror -Wno-multichar -Wno-unused-function -Itests/native_photo -Ikit/SheepKit tests/native_save.c examples/NativePhoto/port.c -lm -o build/native_save
+	build/native_save
 	python3 tests/volume_icons.py
 	python3 -B tests/test_guest_report_capacity.py
 	python3 -B tools/guest_contract.py --check
