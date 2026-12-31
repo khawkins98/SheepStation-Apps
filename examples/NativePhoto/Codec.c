@@ -7,6 +7,13 @@
 #define STBI_NO_THREAD_LOCALS
 #define STBI_NO_SIMD
 #define STBI_MAX_DIMENSIONS 4096
+/* A damaged JPEG can end before every block is decoded. stb then returns the
+   rest of its buffers as they came from the heap, which would show parts of an
+   earlier picture, so give it cleared memory. realloc needs no clearing: stb
+   grows only PNG data and reads back no more than it has written. */
+#define STBI_MALLOC(n) calloc(1, n)
+#define STBI_REALLOC(p, n) realloc(p, n)
+#define STBI_FREE(p) free(p)
 #define STB_IMAGE_IMPLEMENTATION
 #include <stb_image.h>
 
@@ -66,7 +73,7 @@ static int intactPNG(const BytePixel *data, int n) {
         if (stbiw__crc32((unsigned char *)data + i + 4, len + 4) != big32(data + i + 8 + len))
             return 0;
         if (!memcmp(data + i + 4, "IEND", 4))
-            return !len && i + 12 == n;
+            return !len;
         i += 12 + len;
     }
     return 0;
@@ -74,10 +81,9 @@ static int intactPNG(const BytePixel *data, int n) {
 BytePixel *decodePhoto(const BytePixel *data, int n, Bitmap *image) {
     if (n < 12 || n > MaxBytes)
         return NULL;
-    if (!memcmp(data, "\211PNG\r\n\032\n", 8)) {
-        if (!intactPNG(data, n))
-            return NULL;
-    } else if (data[0] != 255 || data[1] != 216 || data[n - 2] != 255 || data[n - 1] != 217)
+    /* stb itself refuses a JPEG without its end marker. Cameras and web servers
+       can add bytes after a complete picture, so both formats ignore them. */
+    if (!memcmp(data, "\211PNG\r\n\032\n", 8) && !intactPNG(data, n))
         return NULL;
     int w, h, c;
     if (!stbi_info_from_memory(data, n, &w, &h, &c) || w < 1 || h < 1 || w > 4096 || h > 4096 ||
