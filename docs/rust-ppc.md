@@ -127,9 +127,11 @@ differs from [tools/batch-image.expected.json](../tools/batch-image.expected.jso
 On a Mac with Docker, repeat the check with:
 
 ```sh
-python3 -B tools/batch_image_repro.py rust
-python3 -B tools/batch_image_repro.py link
+python3 -B tools/batch_image_repro.py rust &&
+  python3 -B tools/batch_image_repro.py link
 ```
+
+`rust` deletes the previous build first, and `link` compiles the C half again.
 
 A pass shows that this source, compiled by the pinned tools on a machine we do
 not control, gives the recorded application. It rules out uncommitted files,
@@ -142,6 +144,10 @@ passes.
 If you change the application on purpose, the check fails until you record the
 new hashes. Repeat the guest checks first, because the old results belong to the
 old binary.
+
+One pull request can change the source and the recorded hashes together, and the
+check then passes. It cannot tell whether anyone repeated the guest checks, so
+look for that evidence when reviewing a change to `batch-image.expected.json`.
 
 ### Building the Rust half on Linux
 

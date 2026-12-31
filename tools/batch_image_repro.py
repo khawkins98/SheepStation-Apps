@@ -26,6 +26,9 @@ ARCHIVE = BUILD / "rust-half.a"
 
 
 def build_rust() -> int:
+    # Delete the last build before anything can refuse to run. Otherwise `link`
+    # would find the old archive and report a match for source nobody compiled.
+    shutil.rmtree(BUILD, ignore_errors=True)
     lock = rust_ppc.load_lock()
     target = rust_ppc.verify_target_spec(ROOT, lock)
     rust = rust_ppc.verify_rust_toolchain(ROOT, lock)
@@ -36,8 +39,6 @@ def build_rust() -> int:
     if rust["host"] != lock["declared_host_triple"]:
         print(f"Run this half on {lock['declared_host_triple']}, not {rust['host']}", file=sys.stderr)
         return 1
-    # An incremental build could hide a stale object, so always start empty.
-    shutil.rmtree(BUILD, ignore_errors=True)
     built = rust_ppc.build_rust_staticlib(ROOT, lock, rust, target, BUILD, preset=PRESET)
     shutil.copyfile(built["raw_archive"], ARCHIVE)
     print(f"Rust archive on {rust['host']}: sha256={built['raw_archive_sha256']}")
@@ -45,6 +46,11 @@ def build_rust() -> int:
 
 
 def link_and_compare() -> int:
+    if not ARCHIVE.is_file():
+        print(f"Missing {ARCHIVE.relative_to(ROOT)}. Run the rust half first.", file=sys.stderr)
+        return 1
+    # Recompile the C half too. An incremental build could hide a stale object.
+    shutil.rmtree(BUILD / "cmake", ignore_errors=True)
     expected = json.loads(EXPECTED.read_text(encoding="utf-8"))
     retro = rust_ppc.verify_retro68_toolchain(ROOT, rust_ppc.load_lock())
     linked = rust_ppc.repack_and_link_retro68(ROOT, retro, ARCHIVE, BUILD, preset=PRESET)
