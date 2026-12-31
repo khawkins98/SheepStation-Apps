@@ -66,8 +66,9 @@ Before creating `apps/SheepBatchImage/filter/`, we evaluated reusing
   The buffers are reused only when every started task has ended.
 - **Cancel and quit:** `Esc`, `Cmd-.` and **Cancel** drop the current job and
   wait up to one second for its workers; idle time finishes the wait if needed.
-  Quit and Shut Down wait up to three seconds and then go ahead, because Mac OS
-  ends an application's tasks when it quits. Any open `BatchTmp <8hex>.part`
+  Quit and Shut Down do the same, then ask any worker still running to end and
+  wait up to two more seconds. After that the application quits anyway, and Mac
+  OS ends what is left. Any open `BatchTmp <8hex>.part`
   file is deleted via `deleteOwned` on failure, cancellation, or quit.
 
 ## When a worker fails
@@ -81,6 +82,21 @@ Before creating `apps/SheepBatchImage/filter/`, we evaluated reusing
 
 None of these writes an output file, not even a partial one.
 
+The buffers are used again only after Mac OS has confirmed that every worker
+ended. Ending a worker in the middle of its reply is untested on Mac OS. If the
+application gets no idle time for five seconds, for example because the emulator
+was paused, the 10 seconds start again.
+
+Shut Down was tested in SheepStation in the state of the last row, with a worker
+that never sleeps. Chosen once, it quit the application, and the Mac powered off
+two seconds later.
+
+If a test's first pointer move after startup goes straight to the left edge of
+the screen, SheepStation can leave the pointer at -1,-1, and the next menu may
+not open. The same happened with an unrelated program that was idle, so the
+converter is not the cause. A move to the middle of the screen brings the pointer
+back. We have not tried this with a real mouse.
+
 This is recovery from mistakes, not protection. A worker shares memory with the
 application, so a wild write can still damage it. In Serial mode the filter runs
 on the application thread, where a panic still quits the application.
@@ -92,8 +108,8 @@ whose workers fail on purpose, chosen by the input's file name (see
 ## Build, test, and first use
 
 ```sh
-make test                 # Rust-free checks including C11 reference odd-width oracle
-make test-batch-image     # cargo test + Rust-vs-C parity (widths 1,3,5,7,17,63,64) + 100x cancel drain + failing workers
+make test                 # Rust-free checks: C11 reference odd-width oracle, and the scheduler with 100 cancels, failing workers and a clock jump
+make test-batch-image     # cargo test + Rust-vs-C parity (widths 1,3,5,7,17,63,64)
 make batch-image-rust     # Build out/batch-image-rust/SheepBatchImage.dsk + build-receipt.json
 python3 -B tests/batch_image_forks.py
 make batch-image-faults   # Test build only: workers that fail on purpose

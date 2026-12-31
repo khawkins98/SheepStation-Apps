@@ -550,8 +550,10 @@ static const char *failureText(int32_t error)
 
 /* Gives up on a job whose workers should have ended long ago. A worker stuck in
    a loop never ends by itself, and no other file can be converted until it has.
-   Ending the task is safe because a worker owns no memory or locks. Its
-   termination message still has to arrive before the buffers are used again. */
+   MPTerminateTask only asks. The buffers are used again only after Mac OS has
+   confirmed with a termination message that the worker ended. A worker holds no
+   memory or locks of its own, but ending one in the middle of its reply, inside
+   MPNotifyQueue, is untested on Mac OS. */
 static void stopWorkers(void)
 {
     g_stopping = 1;
@@ -1085,14 +1087,21 @@ static void onKey(int character)
     }
 }
 
-/* Always agrees. Refusing would also stop Shut Down, and Mac OS ends this
-   application's tasks when it quits, so even a stuck worker is no reason to. */
+/* Always agrees, because refusing would also stop Shut Down. Workers that are
+   still running after Cancel's wait are asked to end first. If one does not end
+   in time, quitting goes ahead and leaves it to Mac OS. */
 int LabMayClose(int interactive)
 {
     (void)interactive;
     FAULT_TEST(batch_fault_log("asked to quit"));
     cancelBatch();
-    waitForWorkers(kQuitWaitTicks);
+    if (g_engine.in_flight_tasks > 0u && !g_engine.quarantined) {
+        if (!g_stopping) {
+            stopWorkers();
+        }
+        waitForWorkers(kQuitWaitTicks);
+        FAULT_TEST(batch_fault_log_pulse("quit"));
+    }
     return 1;
 }
 
@@ -1105,7 +1114,8 @@ void LabDocumentDispose(void)
 {
     FAULT_TEST(batch_fault_log("quitting"));
     cleanupOwnedTemp();
-    /* If a worker is still running, Mac OS frees its memory after ending it. */
+    /* While a worker may still be running, its buffers and queues stay as they
+       are. LabMayClose has already asked it to end and waited. */
     if (batch_engine_can_reclaim(&g_engine)) {
         if (g_src_buf != NULL) {
             sheep_rt_free(g_src_buf);

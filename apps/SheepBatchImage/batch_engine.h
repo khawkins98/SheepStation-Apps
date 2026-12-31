@@ -70,6 +70,7 @@ typedef struct BatchEngineState {
     uint8_t quarantined; /* Permanent: a task may still be using the buffers. */
     uint8_t wait_armed;
     uint32_t wait_since;
+    uint32_t wait_seen; /* When batch_engine_wait_expired last looked. */
     uint32_t wait_in_flight;
     int32_t last_error;
     BatchTileTask tiles[kBatchMaxTiles];
@@ -371,18 +372,23 @@ static inline int32_t batch_engine_on_termination(
 
 /* True once no task has ended for `limit` ticks while some still should. Read
    all waiting messages first, so a slow application is not taken for a stuck
-   worker. */
+   worker. Call it at every idle moment. After half the limit without a call the
+   wait starts again, because the tick count may have jumped while nothing ran,
+   as when the emulator is paused or the Mac sleeps. */
 static inline int batch_engine_wait_expired(BatchEngineState *eng, uint32_t now, uint32_t limit)
 {
     if (eng == NULL || eng->quarantined || eng->in_flight_tasks == 0u) {
         return 0;
     }
-    if (!eng->wait_armed || eng->wait_in_flight != eng->in_flight_tasks) {
+    if (!eng->wait_armed || eng->wait_in_flight != eng->in_flight_tasks ||
+        (uint32_t)(now - eng->wait_seen) >= limit / 2u) {
         eng->wait_armed = 1u;
         eng->wait_since = now;
+        eng->wait_seen = now;
         eng->wait_in_flight = eng->in_flight_tasks;
         return 0;
     }
+    eng->wait_seen = now;
     return ((uint32_t)(now - eng->wait_since) >= limit) ? 1 : 0;
 }
 
