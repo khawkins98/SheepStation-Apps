@@ -59,6 +59,10 @@ int32_t sheep_batch_filter_tile(
 
 uint32_t sheep_batch_crc32(const uint8_t *buf, uint32_t len);
 
+/* The caller must provide this. The filter calls it after a Rust panic, on
+   whichever thread it was running, and expects it not to return. */
+void sheep_batch_abort(void);
+
 #ifdef __cplusplus
 }
 #endif

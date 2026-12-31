@@ -6,6 +6,7 @@
  *   - Multi-tile parity across tile counts 1, 2, 4, 7, 16.
  *   - Invalid dimension, stride, BMP header, overlap, and OOM refusal checks.
  *   - 100-cancellation + out-of-order stale job_id + quit-during-work drain stress test.
+ *   - Workers that reply normally, never, twice, or too late, and tasks that never end.
  */
 #ifndef _POSIX_C_SOURCE
 #define _POSIX_C_SOURCE 200112L
@@ -19,7 +20,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-void sheep_rt_abort(void)
+void sheep_batch_abort(void)
 {
     abort();
 }
@@ -140,12 +141,14 @@ static int test_rust_vs_c_parity(void)
                 int32_t rc = sheep_batch_filter_tile(
                     t->src, t->src_len, t->dst, t->dst_len,
                     t->width, t->tile_rows, t->stride);
-                int ready = 0;
-                if (batch_engine_on_completion(&eng, t->job_id, t->tile_idx, rc, &ready) != BATCH_OK) {
+                int replied = kBatchJobPending, ended = kBatchJobPending;
+                if (batch_engine_on_completion(&eng, t->job_id, t->tile_idx, rc, &replied) != BATCH_OK ||
+                    batch_engine_on_termination(&eng, t->job_id, t->tile_idx, 0, &ended) != BATCH_OK) {
                     free(src); free(rust_dst); free(c_dst);
                     return 1;
                 }
-                if ((k + 1u == eng.tiles_total) != (ready == 1)) {
+                if (replied != kBatchJobPending ||
+                    ended != ((k + 1u == eng.tiles_total) ? kBatchJobReady : kBatchJobPending)) {
                     free(src); free(rust_dst); free(c_dst);
                     return 1;
                 }
@@ -271,10 +274,18 @@ static int test_100_cancellations_and_stale_drain(void)
             return 1;
         }
 
-        /* Drain remaining stale completions out of order. */
+        /* Late replies change nothing. Only the end of every task frees the buffers. */
         for (uint32_t t = eng.tiles_total; t > ((iter & 1u) ? 1u : 0u); --t) {
-            int ready = 0;
-            if (batch_engine_on_completion(&eng, old_job, t - 1u, BATCH_OK, &ready) != BATCH_OK || ready) {
+            int outcome = kBatchJobPending;
+            if (batch_engine_on_completion(&eng, old_job, t - 1u, BATCH_OK, &outcome) != BATCH_OK || outcome) {
+                free(src); free(dst);
+                return 1;
+            }
+        }
+        for (uint32_t t = eng.tiles_total; t > 0u; --t) {
+            int outcome = kBatchJobPending;
+            if (batch_engine_can_reclaim(&eng) ||
+                batch_engine_on_termination(&eng, old_job, t - 1u, 0, &outcome) != BATCH_OK || outcome) {
                 free(src); free(dst);
                 return 1;
             }
@@ -332,7 +343,7 @@ static void test_budget_free(void *ptr, void *ctx)
     }
 }
 
-static int test_oom_changed_input_collision_and_quit_drain(void)
+static int test_oom_changed_input_and_collision(void)
 {
     /* 1. OOM / low-memory pre-allocation refusal keeps existing live buffer intact. */
     {
@@ -389,54 +400,220 @@ static int test_oom_changed_input_collision_and_quit_drain(void)
         }
     }
 
-    /* 3. Quit-during-work drain: quit_pending refuses new plan & blocks reclaim until drained. */
-    {
-        uint32_t w = 17u, h = 8u;
-        uint32_t stride = sheep_batch_row_stride(w);
-        uint32_t px_len = stride * h;
-        uint8_t src[52 * 8], dst[52 * 8];
-        BatchEngineState eng;
-        uint32_t job_id;
-        memset(src, 0x22, sizeof(src));
-        batch_engine_init(&eng);
+    printf("[PASS] OOM refusal, scan/publish changed-input, and collision checks\n");
+    return 0;
+}
 
-        if (batch_engine_plan_tiles(&eng, src, px_len, dst, px_len, w, h, stride, 4u) != BATCH_OK) {
-            return 1;
-        }
-        job_id = eng.current_job_id;
-        batch_engine_mark_dispatched(&eng, eng.tiles_total);
+#define CHECK(cond) \
+    do { \
+        if (!(cond)) { \
+            fprintf(stderr, "[FAIL] %s, line %d: %s\n", __func__, __LINE__, #cond); \
+            return 1; \
+        } \
+    } while (0)
 
-        eng.quit_pending = 1u;
-        batch_engine_begin_cancel(&eng);
-        if (batch_engine_can_reclaim(&eng) != 0) {
-            fprintf(stderr, "Reclaim allowed during quit_pending with in-flight workers\n");
-            return 1;
-        }
-        for (uint32_t t = 0u; t < eng.tiles_total; ++t) {
-            int ready = 0;
-            if (batch_engine_on_completion(&eng, job_id, t, BATCH_OK, &ready) != BATCH_OK || ready) {
-                return 1;
-            }
-        }
-        if (!batch_engine_can_reclaim(&eng) ||
-            batch_engine_plan_tiles(&eng, src, px_len, dst, px_len, w, h, stride, 4u) != BATCH_ERR_BUSY) {
-            fprintf(stderr, "Quit-pending drain or post-quit dispatch guard failed\n");
-            return 1;
+static uint8_t g_src[52 * 8], g_dst[52 * 8];
+
+/* Plans four tiles, all running, and returns the job ID, or 0 if refused. */
+static uint32_t start_job(BatchEngineState *eng)
+{
+    if (batch_engine_plan_tiles(eng, g_src, sizeof(g_src), g_dst, sizeof(g_dst),
+                                17u, 8u, 52u, 4u) != BATCH_OK) {
+        return 0u;
+    }
+    batch_engine_mark_dispatched(eng, eng->tiles_total);
+    return eng->current_job_id;
+}
+
+static int reply(BatchEngineState *eng, uint32_t job, uint32_t tile)
+{
+    int outcome = 0;
+    (void)batch_engine_on_completion(eng, job, tile, BATCH_OK, &outcome);
+    return outcome;
+}
+
+static int end_task(BatchEngineState *eng, uint32_t job, uint32_t tile, int32_t status)
+{
+    int outcome = 0;
+    (void)batch_engine_on_termination(eng, job, tile, status, &outcome);
+    return outcome;
+}
+
+static int finish_normally(BatchEngineState *eng, uint32_t job)
+{
+    int outcome = 0;
+    for (uint32_t i = 0u; i < 4u; ++i) {
+        outcome |= reply(eng, job, i);
+        outcome |= end_task(eng, job, i, 0);
+    }
+    return outcome;
+}
+
+static int test_normal_run(void)
+{
+    BatchEngineState eng;
+    uint32_t job;
+    batch_engine_init(&eng);
+    job = start_job(&eng);
+    CHECK(job != 0u);
+    CHECK(finish_normally(&eng, job) == kBatchJobReady);
+    CHECK(batch_engine_can_reclaim(&eng) && eng.jobs_failed == 0u);
+    CHECK(start_job(&eng) == job + 1u);
+    printf("[PASS] Normal run finishes and the next job starts\n");
+    return 0;
+}
+
+/* Tile 2 ends without a reply. The other three finish. */
+static int test_missing_reply(void)
+{
+    BatchEngineState eng;
+    uint32_t job;
+    int outcome = 0;
+    batch_engine_init(&eng);
+    job = start_job(&eng);
+    for (uint32_t i = 0u; i < 4u; ++i) {
+        if (i != 2u) {
+            outcome |= reply(&eng, job, i);
         }
     }
+    for (uint32_t i = 0u; i < 4u; ++i) {
+        outcome |= end_task(&eng, job, i, 0);
+    }
+    CHECK(outcome != kBatchJobReady);
+    CHECK(batch_engine_can_reclaim(&eng));
+    CHECK(outcome == kBatchJobFailed && eng.last_error == BATCH_ERR_LOST);
+    job = start_job(&eng);
+    CHECK(job != 0u && finish_normally(&eng, job) == kBatchJobReady);
+    printf("[PASS] Missing reply fails its job and the next job works\n");
+    return 0;
+}
 
-    printf("[PASS] OOM refusal, scan/publish changed-input, collision, and quit_pending drain checks\n");
+/* Tile 0 replies twice while tile 3 is still running. */
+static int test_repeated_reply(void)
+{
+    BatchEngineState eng;
+    uint32_t job;
+    int outcome = 0;
+    batch_engine_init(&eng);
+    job = start_job(&eng);
+    outcome |= reply(&eng, job, 0u);
+    outcome |= reply(&eng, job, 0u);
+    outcome |= reply(&eng, job, 1u);
+    outcome |= reply(&eng, job, 2u);
+    CHECK(outcome == kBatchJobPending);
+    CHECK(!batch_engine_can_reclaim(&eng));
+    /* A repeated termination must not stand in for a missing one either. */
+    outcome |= end_task(&eng, job, 0u, 0);
+    outcome |= end_task(&eng, job, 0u, 0);
+    outcome |= end_task(&eng, job, 1u, 0);
+    outcome |= end_task(&eng, job, 2u, 0);
+    CHECK(outcome == kBatchJobPending && eng.in_flight_tasks == 1u);
+    outcome |= reply(&eng, job, 3u);
+    outcome |= end_task(&eng, job, 3u, 0);
+    CHECK(outcome == kBatchJobReady && eng.tiles_done == 4u);
+    printf("[PASS] Repeated messages change nothing\n");
+    return 0;
+}
+
+/* Messages from an earlier job arrive while the next one is running. */
+static int test_late_reply(void)
+{
+    BatchEngineState eng;
+    uint32_t old_job, job;
+    int outcome = 0;
+    batch_engine_init(&eng);
+    old_job = start_job(&eng);
+    batch_engine_begin_cancel(&eng);
+    for (uint32_t i = 0u; i < 4u; ++i) {
+        CHECK(start_job(&eng) == 0u);
+        outcome |= end_task(&eng, old_job, i, 0);
+    }
+    job = start_job(&eng);
+    CHECK(outcome == kBatchJobPending && job != 0u && job != old_job);
+    outcome |= finish_normally(&eng, old_job);
+    outcome |= reply(&eng, job, 4u);
+    outcome |= end_task(&eng, job, 99u, 0);
+    CHECK(outcome == kBatchJobPending && eng.in_flight_tasks == 4u && eng.tiles_done == 0u);
+    CHECK(finish_normally(&eng, job) == kBatchJobReady);
+    printf("[PASS] Late messages and unknown tiles change nothing\n");
+    return 0;
+}
+
+static int test_panic_and_partial_start(void)
+{
+    BatchEngineState eng;
+    uint32_t job;
+    int outcome = 0;
+    batch_engine_init(&eng);
+    job = start_job(&eng);
+    outcome |= end_task(&eng, job, 0u, BATCH_ERR_PANIC);
+    CHECK(outcome == kBatchJobPending && !batch_engine_can_reclaim(&eng));
+    for (uint32_t i = 1u; i < 4u; ++i) {
+        outcome |= reply(&eng, job, i);
+        outcome |= end_task(&eng, job, i, 0);
+    }
+    CHECK(outcome == kBatchJobFailed && eng.last_error == BATCH_ERR_PANIC);
+
+    /* Only two of four workers could be started. */
+    CHECK(batch_engine_plan_tiles(&eng, g_src, sizeof(g_src), g_dst, sizeof(g_dst),
+                                  17u, 8u, 52u, 4u) == BATCH_OK);
+    batch_engine_mark_dispatched(&eng, 2u);
+    batch_engine_fail(&eng, BATCH_ERR_START);
+    job = eng.current_job_id;
+    CHECK(reply(&eng, job, 0u) == kBatchJobPending && end_task(&eng, job, 0u, 0) == kBatchJobPending);
+    CHECK(reply(&eng, job, 1u) == kBatchJobPending && end_task(&eng, job, 1u, 0) == kBatchJobFailed);
+    CHECK(eng.last_error == BATCH_ERR_START && eng.jobs_failed == 2u);
+    CHECK(batch_engine_can_reclaim(&eng));
+    printf("[PASS] A panic or a worker that never started fails only its job\n");
+    return 0;
+}
+
+static int test_task_that_never_ends(void)
+{
+    enum { kLimit = 600 };
+    BatchEngineState eng;
+    uint32_t job, now = 0xFFFFFF00u; /* The tick count wraps during this test. */
+    batch_engine_init(&eng);
+    CHECK(!batch_engine_wait_expired(&eng, now, kLimit));
+    job = start_job(&eng);
+    for (uint32_t i = 0u; i < 4u; ++i) {
+        (void)reply(&eng, job, i);
+    }
+    CHECK(!batch_engine_wait_expired(&eng, now, kLimit));
+    now += kLimit - 1u;
+    CHECK(!batch_engine_wait_expired(&eng, now, kLimit));
+    /* Another task ending restarts the wait. */
+    CHECK(end_task(&eng, job, 1u, 0) == kBatchJobPending);
+    now += 1u;
+    CHECK(!batch_engine_wait_expired(&eng, now, kLimit));
+    now += kLimit;
+    CHECK(batch_engine_wait_expired(&eng, now, kLimit));
+
+    batch_engine_quarantine(&eng);
+    CHECK(eng.last_error == BATCH_ERR_STUCK && eng.jobs_failed == 1u);
+    CHECK(!batch_engine_wait_expired(&eng, now + kLimit, kLimit));
+    /* Even if the tasks do end later, the buffers stay out of use. */
+    for (uint32_t i = 0u; i < 4u; ++i) {
+        CHECK(end_task(&eng, job, i, 0) == kBatchJobPending);
+    }
+    batch_engine_begin_cancel(&eng);
+    CHECK(!batch_engine_can_reclaim(&eng) && start_job(&eng) == 0u);
+    printf("[PASS] A task that never ends is set aside after the wait\n");
     return 0;
 }
 
 int main(void)
 {
-    if (test_rust_vs_c_parity() != 0 ||
-        test_invalid_inputs_rejected() != 0 ||
-        test_100_cancellations_and_stale_drain() != 0 ||
-        test_oom_changed_input_collision_and_quit_drain() != 0) {
+    /* Run every test, so one failure does not hide the rest. */
+    int failed = test_rust_vs_c_parity() + test_invalid_inputs_rejected() +
+                 test_100_cancellations_and_stale_drain() +
+                 test_oom_changed_input_and_collision() + test_normal_run() +
+                 test_missing_reply() + test_repeated_reply() + test_late_reply() +
+                 test_panic_and_partial_start() + test_task_that_never_ends();
+    if (failed != 0) {
+        fprintf(stderr, "%d SheepBatchImage host test(s) failed\n", failed);
         return 1;
     }
-    printf("All SheepBatchImage host Rust-vs-C and cancellation drain tests passed\n");
+    printf("All SheepBatchImage host tests passed\n");
     return 0;
 }

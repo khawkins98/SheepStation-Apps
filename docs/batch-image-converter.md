@@ -55,27 +55,48 @@ Before creating `apps/SheepBatchImage/filter/`, we evaluated reusing
 ## Thread ownership and cancellation draining
 
 - **Application thread:** Owns all `LabKit`/`SheepKit` UI (`LabBeginSized` `624x408` fitting cleanly inside a `640x480` desktop), QuickDraw painting, Navigation Services dialogs, File Manager I/O (`Destination.h`, `Owned.h`, `Forks.h`), scan-time input snapshots (`BatchInputSnapshot` + `OwnedFile`), and pre-allocated heap buffers (`sheep_rt_alloc` / `sheep_rt_free`).
-- **MP workers (`MPLibrary`):** Resolved dynamically via CFM (`_MPIsFullyInitialized`,
-  `MPCreateTask`, `MPExit`, `MPCreateQueue`, `MPDeleteQueue`, `MPNotifyQueue`,
-  `MPWaitOnQueue`). Workers execute `sheep_batch_filter_tile` exclusively over
-  strictly disjoint pre-allocated tile slices (`[y_start * stride .. y_end * stride)`,
-  so no `&mut [u8]` aliases across workers) and post `(job_id, tile_idx, status)`
-  to `reply_q` before exiting.
-- **Cancellation and quit drain (`apps/SheepBatchImage/batch_engine.h`):**
-  Every dispatch and every cancellation (`Esc`, `Cmd-.`, **Cancel** button, or
-  `Cmd-Q`/close/Finder Quit via `LabMayClose`) increments monotonic
-  `current_job_id`. Completion replies with `job_id != current_job_id` are
-  counted and discarded as stale. Buffers and `reply_q` are never freed until
-  `in_flight_tasks == 0`, and any open `BatchTmp <8hex>.part` temp file is
-  deleted via `deleteOwned` on failure, cancellation, or quit.
+- **MP workers (`MPLibrary`):** Resolved dynamically via CFM. Workers execute
+  `sheep_batch_filter_tile` exclusively over strictly disjoint pre-allocated
+  tile slices (`[y_start * stride .. y_end * stride)`, so no `&mut [u8]` aliases
+  across workers), post `(job_id, tile_idx, status)` to `g_reply_q`, and end.
+- **Two messages per worker (`apps/SheepBatchImage/batch_engine.h`):** Mac OS
+  posts `(job_id, tile_idx, exit status)` to a second queue, `g_ended_q`, when a
+  task ends for any reason. The application records both messages on the tile
+  they name. Repeated messages, and messages from an earlier job, change nothing.
+  The buffers are reused only when every started task has ended.
+- **Cancel and quit:** `Esc`, `Cmd-.` and **Cancel** drop the current job and
+  wait up to one second for its workers; idle time finishes the wait if needed.
+  Quit and Shut Down wait up to three seconds and then go ahead, because Mac OS
+  ends an application's tasks when it quits. Any open `BatchTmp <8hex>.part`
+  file is deleted via `deleteOwned` on failure, cancellation, or quit.
+
+## When a worker fails
+
+| What happens | What the user sees | What still works |
+| --- | --- | --- |
+| A worker ends without replying | `Failed: worker gave no result` on that file | The batch goes on to the next file |
+| The Rust filter panics in a worker | `Failed: filter crashed` on that file | The batch goes on to the next file |
+| No worker has ended for 10 seconds, so the application asks Mac OS to end those still running | `Failed: worker stopped responding` on that file | The batch goes on to the next file |
+| Even that does not end them within 2 seconds | The same, and a request to quit and reopen | Quit and Shut Down only, because a worker may still write to the buffers |
+
+None of these writes an output file, not even a partial one.
+
+This is recovery from mistakes, not protection. A worker shares memory with the
+application, so a wild write can still damage it. In Serial mode the filter runs
+on the application thread, where a panic still quits the application.
+
+`make batch-image-faults` builds a separate copy in `out/batch-image-faults`
+whose workers fail on purpose, chosen by the input's file name (see
+`apps/SheepBatchImage/batch_faults.h`). It is for tests only.
 
 ## Build, test, and first use
 
 ```sh
 make test                 # Rust-free checks including C11 reference odd-width oracle
-make test-batch-image     # cargo test + Rust-vs-C parity (widths 1,3,5,7,17,63,64) + 100x cancel drain
+make test-batch-image     # cargo test + Rust-vs-C parity (widths 1,3,5,7,17,63,64) + 100x cancel drain + failing workers
 make batch-image-rust     # Build out/batch-image-rust/SheepBatchImage.dsk + build-receipt.json
 python3 -B tests/batch_image_forks.py
+make batch-image-faults   # Test build only: workers that fail on purpose
 ```
 
 In Mac OS 9.2.2 (1 CPU, Hybrid/WebView/net/shares disabled):

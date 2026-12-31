@@ -205,7 +205,7 @@ edge-test: doctor
 		-DCMAKE_BUILD_TYPE=Release && cmake --build build --parallel 2 --target EdgeTest_APPL'
 	python3 -B tools/warm.py build/edges/EdgeTest.bin
 
-.PHONY: first-app check-rust-ppc-toolchain first-app-rust test-rust-ppc rust-abi test-rust-abi test-rust-abi-negative batch-image-rust test-batch-image
+.PHONY: first-app check-rust-ppc-toolchain first-app-rust test-rust-ppc rust-abi test-rust-abi test-rust-abi-negative batch-image-rust batch-image-faults test-batch-image
 first-app: doctor
 	@mkdir -p build/first-app
 	docker run --rm --pull=never --platform linux/amd64 --network=none \
@@ -235,6 +235,9 @@ test-rust-abi-negative:
 
 batch-image-rust: doctor check-rust-ppc-toolchain
 	python3 -B tools/rust_ppc.py --build --preset batch-image-rust
+
+batch-image-faults: doctor check-rust-ppc-toolchain
+	python3 -B tools/rust_ppc.py --build --preset batch-image-faults
 
 test-batch-image:
 	python3 -B tests/batch_image_host.py

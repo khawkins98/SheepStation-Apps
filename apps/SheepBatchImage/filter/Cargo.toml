@@ -9,6 +9,10 @@ publish = false
 name = "sheep_batch_filter"
 crate-type = ["staticlib"]
 
+[features]
+# Only for `make batch-image-faults`. Never enable it in a released build.
+faults = []
+
 [profile.release]
 opt-level = 2
 panic = "abort"
