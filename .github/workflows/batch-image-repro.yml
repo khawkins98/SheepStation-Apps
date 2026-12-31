@@ -5,7 +5,10 @@ on:
   pull_request:
     paths: &inputs
       - '.github/workflows/batch-image-repro.yml'
+      # Cargo reads settings from here too, although the folder does not exist today.
+      - '.cargo/**'
       - 'CMakeLists.txt'
+      - 'family.cmake'
       - 'apps/SheepBatchImage/**'
       - 'kit/**'
       - 'tools/batch-image.expected.json'
