@@ -36,6 +36,8 @@ test:
 	python3 -B tests/batch_image_forks.py --synthetic
 	cc -std=c11 -Wall -Wextra -Werror -Iapps/SheepBatchImage -Iapps/SheepBatchImage/filter tests/batch_image_c_ref.c -o build/batch_image_c_ref
 	build/batch_image_c_ref
+	cc -std=c11 -Wall -Wextra -Werror -Iapps/SheepBatchImage -Iapps/SheepBatchImage/filter tests/batch_engine_host.c -o build/batch_engine_host
+	build/batch_engine_host
 	cc -std=c11 -Wall -Wextra -Werror -DRUST_ABI_HOST_ORACLE_ONLY -Ikit/SheepKit tests/rust_abi_host.c -o build/rust_abi_host_oracle
 	build/rust_abi_host_oracle
 	python3 tests/volume_icons.py
