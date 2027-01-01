@@ -58,9 +58,11 @@ if(BUILD_SHEEP_UPDATE)
     file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/PanelIcon.r" CONTENT "${badge}")
     family_app(SheepPkg Packages ShP1 updates/Update.c "${CMAKE_CURRENT_BINARY_DIR}/PanelIcon.r")
     target_compile_definitions(SheepPkg PRIVATE SHEEP_CENTER=1)
+    target_include_directories(SheepPkg PRIVATE kit/GuestTools)
     target_link_libraries(SheepPkg ObjectSupportLib)
 else()
     family_app(SheepPkg Packages ShP1)
+    target_include_directories(SheepPkg PRIVATE kit/GuestTools)
 endif()
 # Both editor targets compile the same palette-aware event loop. Keep the
 # opt-in sharing protocol confined to the separate lab target.

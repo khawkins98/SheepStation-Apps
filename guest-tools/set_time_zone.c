@@ -1,12 +1,15 @@
 /*
- * "Set Time Zone": SheepStation Guest Tools helper (#3769).
+ * "Set Time Zone": SheepStation Guest Tools helper (#3769, #434).
  *
- * Reads the host-generated "Host Time Zone" document beside this application, shows the
- * guest's current MachineLocation GMT offset and DST state alongside the host's, and on
- * explicit user confirmation updates MachineLocation.u.gmtDelta via WriteLocation. If the file
- * gives the host zone's reference city and this Mac has no location yet, it also stores that
- * city: Time Synchronizer calls an offset without a known city "not valid" after a restart.
- * It never replaces a stored location. Installs no INITs or background software.
+ * When running on SheepStation, queries the host's current GMT offset, DST state, and
+ * time zone name via the guarded host call, falling back to the host-generated
+ * "Host Time Zone" document beside this application on older SheepStation builds or
+ * non-SheepStation Macs. Shows the guest's current MachineLocation GMT offset and DST
+ * state alongside the host's, and on explicit user confirmation updates
+ * MachineLocation.u.gmtDelta via WriteLocation. If the file gives the host zone's
+ * reference city and this Mac has no location yet, it also stores that city: Time
+ * Synchronizer calls an offset without a known city "not valid" after a restart. It
+ * never replaces a stored location. Installs no INITs or background software.
  */
 #include "guest_tools_common.h"
 
@@ -36,7 +39,13 @@ extern pascal void WriteLocation(const MachineLocation *loc);
 enum {
     kMaxGmtOffsetSeconds = 86400,
     kMaxLatitudeSeconds = 90 * 3600,
-    kMaxLongitudeSeconds = 180 * 3600
+    kMaxLongitudeSeconds = 180 * 3600,
+    kTzQueryMagic = 0x53040000u,
+    kTzQueryFlagValid = 1u,
+    kTzQueryFlagDst = 2u,
+    kTzNameQueryMagic = 0x53050000u,
+    kTzNameChunkBytes = 12u,
+    kTzNameMaxChunks = 3u
 };
 
 typedef struct {
@@ -47,6 +56,115 @@ typedef struct {
     SInt32 latitude_seconds;  /* arc seconds, north positive */
     SInt32 longitude_seconds; /* arc seconds, east positive */
 } HostTimezone;
+
+/*
+ * Query a SheepStation host setting over the guarded M68K_EMUL_OP_DEBUG_STR call.
+ * Guarded by gt_host_present() so real Macs, QEMU, DingusPPC, and unpatched
+ * SheepShaver builds never execute kGtHostCallOpcode.
+ */
+static Boolean query_host_setting(const char *msg, UInt32 out_regs[4])
+{
+    static UInt16 stub[] = {
+        0x2f02,            /* move.l d2,-(sp) */
+        0x2f03,            /* move.l d3,-(sp) */
+        0x2f2f, 0x000c,    /* move.l 12(sp),-(sp)  -> pstr */
+        0x42a7,            /* clr.l  -(sp)         -> dummy return slot */
+        0x7000,            /* moveq  #0,d0 */
+        0x7200,            /* moveq  #0,d1 */
+        0x7400,            /* moveq  #0,d2 */
+        0x7600,            /* moveq  #0,d3 */
+        kGtHostCallOpcode, /* M68K_EMUL_OP_DEBUG_STR */
+        0x508f,            /* addq.l #8,sp */
+        0x226f, 0x0010,    /* movea.l 16(sp),a1    -> out_regs */
+        0x22c0,            /* move.l d0,(a1)+ */
+        0x22c1,            /* move.l d1,(a1)+ */
+        0x22c2,            /* move.l d2,(a1)+ */
+        0x22c3,            /* move.l d3,(a1)+ */
+        0x261f,            /* move.l (sp)+,d3 */
+        0x241f,            /* move.l (sp)+,d2 */
+        0x4e75             /* rts */
+    };
+    static Boolean cache_synced = false;
+    Str255 pstr;
+
+    out_regs[0] = out_regs[1] = out_regs[2] = out_regs[3] = 0u;
+    if (!gt_host_present() || msg == NULL || strlen(msg) > 255) {
+        return false;
+    }
+    gt_cstr_to_pstr(msg, pstr);
+    if (!cache_synced) {
+        MakeDataExecutable(stub, sizeof stub);
+        cache_synced = true;
+    }
+    CallUniversalProc((UniversalProcPtr)(void *)stub, kGtHandshakeProcInfo, pstr, out_regs);
+    return true;
+}
+
+static Boolean query_host_timezone(HostTimezone *out)
+{
+    static const char kTzNamePrefix[] = "[SHEEPSTATION-SETTINGS]tzname:";
+    UInt32 regs[4];
+    SInt32 offset_seconds;
+    size_t name_pos = 0;
+    UInt32 chunk;
+
+    memset(out, 0, sizeof *out);
+    if (!query_host_setting("[SHEEPSTATION-SETTINGS]timezone", regs)) {
+        return false;
+    }
+    if ((regs[0] & 0xFFFF0000u) != kTzQueryMagic || (regs[0] & kTzQueryFlagValid) == 0u) {
+        return false;
+    }
+    offset_seconds = (SInt32)regs[1];
+    if (offset_seconds < -kMaxGmtOffsetSeconds || offset_seconds > kMaxGmtOffsetSeconds) {
+        return false;
+    }
+    out->gmt_offset_seconds = offset_seconds;
+    out->dst = (regs[0] & kTzQueryFlagDst) != 0u;
+    out->has_city = false;
+
+    for (chunk = 0; chunk < kTzNameMaxChunks; chunk++) {
+        char req[sizeof kTzNamePrefix + 2];
+        UInt32 total_len;
+        UInt32 chunk_len;
+        UInt32 i;
+        size_t prefix_len = sizeof kTzNamePrefix - 1;
+
+        memcpy(req, kTzNamePrefix, prefix_len);
+        req[prefix_len] = (char)('0' + chunk);
+        req[prefix_len + 1] = '\0';
+        if (!query_host_setting(req, regs)) {
+            break;
+        }
+        if ((regs[0] & 0xFFFF0000u) != kTzNameQueryMagic) {
+            break;
+        }
+        total_len = (regs[0] >> 8) & 0xFFu;
+        chunk_len = regs[0] & 0xFFu;
+        if (chunk_len == 0u || chunk_len > kTzNameChunkBytes) {
+            break;
+        }
+        for (i = 0; i < chunk_len; i++) {
+            UInt32 word = regs[1u + (i / 4u)];
+            unsigned char ch = (unsigned char)((word >> (24u - 8u * (i % 4u))) & 0xFFu);
+            if (ch == '\0' || name_pos >= total_len || name_pos + 1u >= sizeof out->tz_name) {
+                break;
+            }
+            if (ch >= 0x20u && ch <= 0x7Eu) {
+                out->tz_name[name_pos++] = (char)ch;
+            }
+        }
+        if (name_pos >= total_len || chunk_len < kTzNameChunkBytes ||
+            name_pos + 1u >= sizeof out->tz_name) {
+            break;
+        }
+    }
+    out->tz_name[name_pos] = '\0';
+    if (name_pos == 0u) {
+        memcpy(out->tz_name, "UTC", 4);
+    }
+    return true;
+}
 
 typedef struct {
     char *buf;
@@ -285,27 +403,36 @@ int main(void)
 
     gt_init_toolbox();
 
-    err = gt_document_beside_me((ConstStr255Param) "\pHost Time Zone", &spec);
-    if (err != noErr) {
+    if (!gt_boot_volume_is_writable()) {
         gt_alert(kAlertStopAlert,
-                 (ConstStr255Param) "\p\"Host Time Zone\" was not found beside this program.",
-                 (ConstStr255Param) "\pRun Set Time Zone from the SheepStation Guest Tools disc.");
+                 (ConstStr255Param) "\pThe startup disk is locked or read-only.",
+                 (ConstStr255Param) "\pStart up from a writable Mac OS 9 disk before running Set Time Zone.");
         return 0;
     }
 
-    err = gt_read_file_text(&spec, file_buf, sizeof file_buf, &file_len);
-    if (err != noErr) {
-        gt_alert(kAlertStopAlert,
-                 (ConstStr255Param) "\pCould not read \"Host Time Zone\".",
-                 (ConstStr255Param) "\pMake sure the Guest Tools disc is readable and try again.");
-        return 0;
-    }
+    if (!query_host_timezone(&host_tz)) {
+        err = gt_document_beside_me((ConstStr255Param) "\pHost Time Zone", &spec);
+        if (err != noErr) {
+            gt_alert(kAlertStopAlert,
+                     (ConstStr255Param) "\p\"Host Time Zone\" was not found beside this program.",
+                     (ConstStr255Param) "\pRun Set Time Zone from the SheepStation Disc.");
+            return 0;
+        }
 
-    if (file_len == 0 || file_buf[0] == '\0' || !parse_host_timezone(file_buf, file_len, &host_tz)) {
-        gt_alert(kAlertStopAlert,
-                 (ConstStr255Param) "\p\"Host Time Zone\" is missing valid time zone data.",
-                 (ConstStr255Param) "\pEject Guest Tools and choose Insert Guest Tools again in SheepStation.");
-        return 0;
+        err = gt_read_file_text(&spec, file_buf, sizeof file_buf, &file_len);
+        if (err != noErr) {
+            gt_alert(kAlertStopAlert,
+                     (ConstStr255Param) "\pCould not read \"Host Time Zone\".",
+                     (ConstStr255Param) "\pMake sure the SheepStation Disc is readable and try again.");
+            return 0;
+        }
+
+        if (file_len == 0 || file_buf[0] == '\0' || !parse_host_timezone(file_buf, file_len, &host_tz)) {
+            gt_alert(kAlertStopAlert,
+                     (ConstStr255Param) "\p\"Host Time Zone\" is missing valid time zone data.",
+                     (ConstStr255Param) "\pEject the SheepStation Disc and choose Insert SheepStation Disc again in SheepStation.");
+            return 0;
+        }
     }
 
     memset(&loc, 0, sizeof loc);

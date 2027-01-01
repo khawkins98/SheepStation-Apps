@@ -5,6 +5,7 @@
 #include "Verification.h"
 #include "PackageSelection.h"
 #include "Inbox.h"
+#include "guest_tools_common.h"
 #include <stdlib.h>
 #ifdef SHEEP_CENTER
 #include "../../updates/Manual.h"
@@ -67,6 +68,14 @@ static void discover(void){
 }
 static int canInstall(void){
  return count&&destination.id&&!job.active&&(!reviewHash[0]||items[0].verified.present);
+}
+static int volumeWritable(short vol){
+ HParamBlockRec pb;
+ memset(&pb,0,sizeof pb);
+ pb.volumeParam.ioVolIndex=0;
+ pb.volumeParam.ioNamePtr=NULL;
+ pb.volumeParam.ioVRefNum=vol;
+ return PBHGetVInfoSync(&pb)==noErr && (pb.volumeParam.ioVAtrb&0x8080)==0;
 }
 static void update(void){
  version=backup=0;
@@ -198,6 +207,10 @@ static void action(int id){
  job.cleanup=0;
  if(id==Depot){
   Folder found,target;
+  if(!gt_boot_volume_is_writable()){
+   strcpy(message,"The startup disk is locked or read-only. Start up from a writable disk.");
+   update();return;
+  }
   /* A manual package must never default to the managed Installed tree.
      Clear the old catalog on failure so Install cannot act on a stale row. */
   if(fetchWorkspace("Downloads",0,&found)||fetchWorkspace("Manual Apps",1,&target)){
@@ -225,6 +238,16 @@ static void action(int id){
  }
  if(!count)return;
  Package *p=items+choice.row;OSErr e;
+ if(id==Rollback||id==Install){
+  if(!gt_boot_volume_is_writable()){
+   strcpy(message,"The startup disk is locked or read-only. Start up from a writable disk.");
+   update();return;
+  }
+  if(!volumeWritable(destination.vol)){
+   strcpy(message,"The destination disk is locked or read-only. Choose a writable Target.");
+   update();return;
+  }
+ }
  if(id==Rollback){
   RecordV1 rec;
   e=installed(destination,p->name,1,&rec,1);
@@ -273,6 +296,12 @@ int manualSetup(void){
 int main(void){
  static const LabItem menu[]={{"Catalog...",'O',Catalog},{"SheepFetch Downloads",'H',Depot},{"Target...",'D',Target},{"Install",'I',Install},{"Roll Back",'B',Rollback},{"Verify",'V',Verify},{"Stop",'.',Stop},{"Refresh",'U',Refresh},{"Quit",'Q',LabQuit},{NULL,0,0}};
  if(!LabBeginSized("SheepPkg",&W,&H,624,414,menu))return 1;
+ if(!gt_boot_volume_is_writable()){
+  gt_alert(kAlertStopAlert,
+           (ConstStr255Param)"\pThe startup disk is locked or read-only.",
+           (ConstStr255Param)"\pStart up from a writable Mac OS 9 disk before running SheepPkg.");
+  return 0;
+ }
 #endif
  Folder base;if(appFolder(&base))return 1;
  library=sibling(base,"Packages");destination=sibling(base,"Installed");

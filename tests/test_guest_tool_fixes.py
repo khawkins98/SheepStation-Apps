@@ -49,22 +49,54 @@ ZONE = r'''
 #define pascal
 #define ReadLocation host_ReadLocation   /* the C library may have either name */
 #define WriteLocation host_WriteLocation
-typedef signed char SInt8; typedef uint8_t UInt8; typedef short OSErr;
+typedef signed char SInt8; typedef uint8_t UInt8; typedef uint16_t UInt16; typedef short OSErr;
 typedef unsigned char Str255[256]; typedef const unsigned char *ConstStr255Param;
+typedef void *UniversalProcPtr;
 typedef struct { int unused; } FSSpec;
-enum { noErr = 0, kAlertStopAlert, kAlertNoteAlert };
-static char document[512]; static int writes, installed, stops, confirm = 1;
+enum { noErr = 0, fnfErr = -43, kAlertStopAlert, kAlertNoteAlert, kGtHostCallOpcode = 0xfe67, kGtHandshakeProcInfo = 0x3f1 };
+static char document[512], last_confirm_expl[256], host_tz_name[64];
+static int writes, installed, stops, confirm = 1, doc_err = noErr;
+static unsigned char writable = 1, host_present = 0, host_tz_valid = 0, host_tz_dst = 0;
+static SInt32 host_tz_offset = 0;
+static uint32_t host_tz_magic = 0x53040000u, host_tzname_magic = 0x53050000u;
 static void gt_init_toolbox(void) {}
-static OSErr gt_document_beside_me(ConstStr255Param n, FSSpec *s) { (void)n; (void)s; return noErr; }
+static Boolean gt_boot_volume_is_writable(void) { return writable; }
+static unsigned char gt_host_present(void) { return host_present; }
+static void MakeDataExecutable(void *p, size_t n) { (void)p; (void)n; }
+static OSErr gt_document_beside_me(ConstStr255Param n, FSSpec *s) { (void)n; (void)s; return doc_err; }
 static OSErr gt_read_file_text(FSSpec *s, char *buf, size_t cap, size_t *len) {
     (void)s; snprintf(buf, cap, "%s", document); *len = strlen(buf); return noErr; }
 static void gt_alert(int kind, ConstStr255Param a, ConstStr255Param b) {
     (void)a; (void)b; stops += kind == kAlertStopAlert; }
 static Boolean gt_confirm(ConstStr255Param a, ConstStr255Param b, ConstStr255Param c, ConstStr255Param d) {
-    (void)a; (void)b; (void)c; (void)d; return confirm; }
-static void gt_cstr_to_pstr(const char *c, unsigned char *p) { (void)c; p[0] = 0; }
+    size_t n = b ? b[0] : 0; (void)a; (void)c; (void)d;
+    if (n >= sizeof last_confirm_expl) n = sizeof last_confirm_expl - 1;
+    if (b) memcpy(last_confirm_expl, b + 1, n);
+    last_confirm_expl[n] = '\0';
+    return confirm; }
+static void gt_cstr_to_pstr(const char *c, unsigned char *p) {
+    size_t n = c ? strlen(c) : 0; if (n > 255) n = 255;
+    if (n > 0) memcpy(p + 1, c, n); p[0] = (unsigned char)n; }
 static void gt_emit_guest_tools_installed(unsigned long a, Boolean b, Boolean c) {
     (void)a; (void)b; (void)c; installed++; }
+static void CallUniversalProc(UniversalProcPtr upp, uint32_t info, unsigned char *pstr, UInt32 out[4]) {
+    char q[256]; size_t n = pstr[0]; (void)upp; (void)info;
+    memcpy(q, pstr + 1, n); q[n] = '\0';
+    memset(out, 0, 4 * sizeof(UInt32));
+    if (strcmp(q, "[SHEEPSTATION-SETTINGS]timezone") == 0) {
+        if (!host_tz_valid && host_tz_magic == 0x53040000u) return;
+        out[0] = host_tz_magic | (host_tz_valid ? 1u : 0u) | (host_tz_dst ? 2u : 0u);
+        out[1] = (UInt32)host_tz_offset;
+    } else if (strncmp(q, "[SHEEPSTATION-SETTINGS]tzname:", 30) == 0) {
+        size_t chunk = (size_t)(q[30] - '0'), total = strlen(host_tz_name), off = chunk * 12u;
+        size_t clen = (off < total) ? (total - off > 12u ? 12u : total - off) : 0u;
+        if (host_tzname_magic != 0x53050000u) { out[0] = host_tzname_magic; return; }
+        out[0] = host_tzname_magic | ((UInt32)(total & 0xffu) << 8) | (UInt32)(clen & 0xffu);
+        for (size_t i = 0; i < clen; i++) {
+            out[1u + i / 4u] |= ((UInt32)(unsigned char)host_tz_name[off + i]) << (24u - 8u * (i % 4u));
+        }
+    }
+}
 /*BODY*/
 #undef main
 static MachineLocation pram; static int keeps, reads;
@@ -114,6 +146,35 @@ int main(void) {
     CHECK(run(0, 0, 1, 1) == 0 && installed == 1 && pram.latitude == 0x25585E0E);
     CHECK(run(0, 0, 0, 1) == 0 && installed == 0 && stops == 1);
     CHECK(run(0, 0, 1, 0) == 0 && installed == 0 && writes == 0);   /* Cancel */
+
+    /* Locked boot volume (e.g. Apple 9.2.2 CD) fails cleanly with no PRAM write. */
+    writable = 0;
+    CHECK(run(0, 0, 1, 1) == 0 && stops == 1 && writes == 0 && installed == 0);
+    writable = 1;
+
+    /* Guarded 0xfe67 host timezone query (multi-chunk tzname, no Host Time Zone file). */
+    host_present = 1; host_tz_valid = 1; host_tz_dst = 1; host_tz_offset = -25200;
+    snprintf(host_tz_name, sizeof host_tz_name, "America/Los_Angeles");
+    doc_err = fnfErr;
+    CHECK(run(0, 0, 1, 1) == 0 && installed == 1 && stops == 0);
+    CHECK((UInt32)pram.u.gmtDelta == 0x80FF9D90u && pram.latitude == 0 && pram.longitude == 0);
+    CHECK(strstr(last_confirm_expl, "America/Los_Angeles") != NULL);
+
+    /* 36-char max (3 chunks * 12 bytes) and empty tzname -> "UTC" fallback. */
+    snprintf(host_tz_name, sizeof host_tz_name, "123456789012345678901234567890123456");
+    CHECK(run(0, 0, 1, 1) == 0 && strstr(last_confirm_expl, "123456789012345678901234567890123456") != NULL);
+    host_tz_name[0] = '\0';
+    CHECK(run(0, 0, 1, 1) == 0 && strstr(last_confirm_expl, "(UTC)") != NULL);
+
+    /* Invalid 0xfe67 reply or out-of-range offset falls back to Host Time Zone. */
+    doc_err = noErr;
+    host_tz_offset = 86401;
+    CHECK(run(0, 0, 1, 1) == 0 && installed == 1 && pram.latitude == 0x25585E0E);
+    host_tz_offset = -25200; host_tz_valid = 0;
+    CHECK(run(0, 0, 1, 1) == 0 && installed == 1 && pram.latitude == 0x25585E0E);
+    host_tz_magic = 0x12340000u;
+    CHECK(run(0, 0, 1, 1) == 0 && installed == 1 && pram.latitude == 0x25585E0E);
+    host_present = 0; host_tz_magic = 0x53040000u;
 
     /* Apple's own values for Berlin and Zurich, from Date & Time's city list. */
     CHECK(fract(189060) == 0x25585E0E && fract(48240) == 0x09876543);
