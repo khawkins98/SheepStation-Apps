@@ -159,6 +159,7 @@ static Boolean find_named_volume(const char *target_name, short *out_vref)
         if (PBHGetVInfoSync(&pb) != noErr) {
             break;
         }
+        if (gt_is_ejected(&pb)) continue;
         if ((size_t)vname[0] == tlen && memcmp(vname + 1, target_name, tlen) == 0) {
             *out_vref = pb.volumeParam.ioVRefNum;
             return true;

@@ -148,6 +148,7 @@ static short reconnect(const Usage *tree){
   HParamBlockRec pb={0};Str255 disk;
   pb.volumeParam.ioNamePtr=disk;pb.volumeParam.ioVolIndex=index;
   if(PBHGetVInfoSync(&pb))break;
+  if(sheepkit_is_ejected(&pb))continue;
   if(pb.volumeParam.ioVCrDate!=tree->volumeDate||disk[0]!=strlen(tree->disk)||
      memcmp(disk+1,tree->disk,disk[0]))continue;
   CInfoPBRec dir={0};Str255 name;

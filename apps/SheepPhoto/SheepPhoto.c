@@ -13,6 +13,7 @@
  */
 
 #include "LabKit.h"
+#include "Volume.h"
 #include "LabSave.h"
 #include "Platinum.h"
 #include "SheepHybridCanvas.h"
@@ -609,7 +610,7 @@ static int mac_j_bind_target(void *user, int16_t vref_num, int32_t par_id)
     CInfoPBRec cat_pb;
     memset(&vol_pb, 0, sizeof(vol_pb));
     vol_pb.volumeParam.ioVRefNum = vref_num;
-    if (PBHGetVInfoSync(&vol_pb) != noErr) return SP_JE_IO;
+    if (PBHGetVInfoSync(&vol_pb) != noErr || sheepkit_is_ejected(&vol_pb)) return SP_JE_IO;
     memset(&cat_pb, 0, sizeof(cat_pb));
     cat_pb.dirInfo.ioVRefNum = vref_num;
     cat_pb.dirInfo.ioDrDirID = par_id;
@@ -629,7 +630,7 @@ static int mac_j_free_space(void *user, const char *dir, uint64_t *out_bytes)
     (void)dir;
     memset(&pb, 0, sizeof(pb));
     pb.volumeParam.ioVRefNum = ctx->vref;
-    if (PBHGetVInfoSync(&pb) != noErr) return SP_JE_IO;
+    if (PBHGetVInfoSync(&pb) != noErr || sheepkit_is_ejected(&pb)) return SP_JE_IO;
     if (pb.volumeParam.ioVAtrb & 0x8080) return SP_JE_IO;
     *out_bytes = (uint64_t)(uint32_t)pb.volumeParam.ioVFrBlk *
                  (uint64_t)(uint32_t)pb.volumeParam.ioVAlBlkSiz;
