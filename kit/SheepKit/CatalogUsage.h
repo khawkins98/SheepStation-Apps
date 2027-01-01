@@ -1,5 +1,6 @@
 #pragma once
 #include "Usage.h"
+#include "Volume.h"
 /* PBGetCatInfo enumerates alias files themselves. Resolving their targets
    here would double-count and could lead outside the selected folder. */
 static int catalogItem(short volume,long parent,int index,UsageNode *item){
@@ -27,7 +28,7 @@ static int catalogItem(short volume,long parent,int index,UsageNode *item){
 static int catalogIdentity(Usage *s){
  HParamBlockRec vol={0};CInfoPBRec pb={0};Str255 disk,name;
  vol.volumeParam.ioNamePtr=disk;vol.volumeParam.ioVRefNum=s->volume;
- if(PBHGetVInfoSync(&vol)||!disk[0]||disk[0]>63)return 0;
+ if(PBHGetVInfoSync(&vol)||sheepkit_is_ejected(&vol)||!disk[0]||disk[0]>63)return 0;
  pb.dirInfo.ioNamePtr=name;pb.dirInfo.ioVRefNum=s->volume;
  pb.dirInfo.ioDrDirID=s->items[0].id;pb.dirInfo.ioFDirIndex=-1;
  if(PBGetCatInfoSync(&pb)||name[0]>63)return 0;

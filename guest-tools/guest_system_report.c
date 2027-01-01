@@ -416,6 +416,13 @@ static void append_volumes_info(ReportBuf *rb)
         if (legacy_error != noErr) break;
 
         gt_pstr_to_cstr(vname, cname, sizeof cname);
+        if (gt_is_ejected(&vp)) {
+            rb_printf(rb, "  - %s (vRef %d): Ejected (offline)\r",
+                      cname[0] ? cname : "(unnamed)",
+                      (int)vp.volumeParam.ioVRefNum);
+            count++;
+            continue;
+        }
         query_volume_capacity(vp.volumeParam.ioVRefNum, &capacity);
         volume_bytes_decimal(capacity.total_bytes, total_text);
         volume_bytes_decimal(capacity.free_bytes, free_text);

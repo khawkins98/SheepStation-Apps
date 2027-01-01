@@ -46,6 +46,7 @@ static Boolean find_unix_volume(short *out_vref)
         vp.volumeParam.ioNamePtr = vname;
         vp.volumeParam.ioVolIndex = index;
         if (PBHGetVInfoSync(&vp) != noErr) break;
+        if (gt_is_ejected(&vp)) continue;
         if (vp.volumeParam.ioVFSID != 0 &&
             (sys_vref == 0 || vp.volumeParam.ioVRefNum != sys_vref) &&
             pstr_eq_ci(vname, "Unix")) {

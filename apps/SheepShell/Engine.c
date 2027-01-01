@@ -233,6 +233,7 @@ static OSErr rootByName(const char *wanted,Location *out)
         err=PBHGetVInfoSync(&pb);
         if (err==-35 || err==fnfErr) return wanted?kNoVolume:noErr;
         if (err) return err;
+        if (sheepkit_is_ejected(&pb)) continue;
         if (!wanted) {
             say("%c %.*s:",pb.volumeParam.ioVRefNum==cwd.volume?'*':' ',(int)name[0],(char *)name+1);
         } else if (name[0]==n && contains((char *)name+1,n,wanted,1)) {
@@ -383,6 +384,11 @@ static void diskFree(int human)
         err=PBHGetVInfoSync(&pb);
         if (err==-35 || err==fnfErr) return;
         if (err) { problem("df",err); return; }
+        if (sheepkit_is_ejected(&pb)) {
+            say("%*s %*s %*s   %.*s: (ejected)",width,"?",width,"?",width,"?",
+                (int)name[0],(char *)name+1);
+            continue;
+        }
         if (capacity(pb.volumeParam.ioVRefNum,&total,&available)) {
             formatSize(total,human,size);
             formatSize(total-available,human,used);

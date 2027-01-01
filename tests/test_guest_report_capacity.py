@@ -24,8 +24,13 @@ enum { noErr=0, true=1, false=0, gestaltFSAttr=1, _FSDispatch=0xA060,
  * remain in the real source and are compiled by the pinned Retro68 target. */
 typedef unsigned char Str255[256];
 typedef struct { void *ioCompletion; long pfiller2; unsigned char *ioNamePtr;
- short ioVRefNum, ioVolIndex; unsigned short ioVNmAlBlks, ioVFrBlk; long ioVAlBlkSiz; } HVolumeParam;
+ short ioVRefNum, ioVolIndex, ioVDrvInfo, ioVDRefNum, ioVFSID;
+ unsigned short ioVNmAlBlks, ioVFrBlk; long ioVAlBlkSiz; } HVolumeParam;
 typedef struct { HVolumeParam volumeParam; } HParamBlockRec;
+static Boolean gt_is_ejected(const HParamBlockRec *pb) {
+ return pb->volumeParam.ioVDrvInfo == 0 &&
+        (pb->volumeParam.ioVDRefNum > 0 || pb->volumeParam.ioVFSID == 0);
+}
 typedef struct { UInt32 hi,lo; } GTVolumeWide;
 typedef struct { HVolumeParam legacy; GTVolumeWide total_bytes,free_bytes; } GTXVolumeParam;
 static long fs_attr;
@@ -53,10 +58,19 @@ static void rb_printf(ReportBuf *b,const char *fmt,...) {
 static void gt_pstr_to_cstr(const unsigned char *p,char *out,size_t cap) {
  assert(cap>p[0]);memcpy(out,p+1,p[0]);out[p[0]]=0;
 }
+static int include_ejected;
 static OSErr PBHGetVInfoSync(HParamBlockRec *p) {
- if(p->volumeParam.ioVolIndex!=1)return -35;
- memcpy(p->volumeParam.ioNamePtr,"\006Glider",7);p->volumeParam.ioVRefNum=-7;
- p->volumeParam.ioVNmAlBlks=12288;p->volumeParam.ioVFrBlk=99;p->volumeParam.ioVAlBlkSiz=4096;return noErr;
+ if (p->volumeParam.ioVolIndex == 1) {
+  memcpy(p->volumeParam.ioNamePtr,"\006Glider",7);p->volumeParam.ioVRefNum=-7;
+  p->volumeParam.ioVDrvInfo=4;p->volumeParam.ioVDRefNum=-65;p->volumeParam.ioVFSID=0;
+  p->volumeParam.ioVNmAlBlks=12288;p->volumeParam.ioVFrBlk=99;p->volumeParam.ioVAlBlkSiz=4096;return noErr;
+ }
+ if (include_ejected && p->volumeParam.ioVolIndex == 2) {
+  memcpy(p->volumeParam.ioNamePtr,"\007EjectCD",8);p->volumeParam.ioVRefNum=-8;
+  p->volumeParam.ioVDrvInfo=0;p->volumeParam.ioVDRefNum=4;p->volumeParam.ioVFSID=18504;
+  return noErr;
+ }
+ return -35;
 }
 /*PRODUCTION*/
 static void reset(void) {
@@ -84,6 +98,9 @@ int main(void) {
  assert(!strcmp(b.data,"[Mounted Volumes]\r  - Glider (vRef -7): Capacity unavailable\r\r") && !calls);
  reset();extended_error=-50;memset(&b,0,sizeof b);append_volumes_info(&b);
  assert(!strcmp(b.data,"[Mounted Volumes]\r  - Glider (vRef -7): Capacity unavailable\r\r"));
+ reset();total_bytes=6352896;free_bytes=405504;include_ejected=1;memset(&b,0,sizeof b);append_volumes_info(&b);
+ assert(calls==1 && !strcmp(b.data,"[Mounted Volumes]\r  - Glider (vRef -7): 405504 bytes free / 6352896 bytes total\r  - EjectCD (vRef -8): Ejected (offline)\r\r"));
+ include_ejected=0;
  puts("PASS production capacity query/report; runtime guest result UNMEASURED");return 0;
 }
 '''

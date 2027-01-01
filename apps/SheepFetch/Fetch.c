@@ -1,5 +1,6 @@
 #include "Selection.h"
 #include "LabKit.h"
+#include "Volume.h"
 #include "Family.h"
 #include "URLClient.h"
 #include "FetchList.h"
@@ -100,6 +101,7 @@ static void openDepot(void){
   OSErr e=PBHGetVInfoSync(&pb);
   if(e==nsvErr)break;
   if(e||i==64){match=0;break;}
+  if(sheepkit_is_ejected(&pb))continue;
   if(name[0]!=11||memcmp(name+1,"Sheep Depot",11))continue;
   if(match){match=0;break;}
   match=pb.volumeParam.ioVRefNum;
